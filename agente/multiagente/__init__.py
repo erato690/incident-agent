@@ -10,7 +10,6 @@ from agente.multiagente.contratos import (
     ChecagemFalsificavel,
     DecisaoReplanejamento,
     EnvelopeMensagem,
-    EstadoMultiagente,
     EvidenciaFato,
     ModoDeFalha,
     NomeEspecialista,
@@ -31,6 +30,7 @@ from agente.multiagente.especialistas import (
     montar_grafo_dados,
     montar_grafo_observabilidade,
 )
+from agente.multiagente.grafo import EstadoMultiagente
 from agente.multiagente.historico import (
     contar_tokens_aproximado,
     montar_no_gerenciar_historico,

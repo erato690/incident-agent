@@ -39,9 +39,9 @@ fase.
 **Purpose**: alinhar o código já escrito em `agente/multiagente/` com a spec e o plano.
 
 - [x] T001 Rodar `/speckit-converge` sobre `specs/006-etapa2-multiagente/` e registrar no fim de `tasks.md` as tarefas que faltarem para a Fatia 1 já escrita (`contratos.py`, `topologia.py`, `historico.py`, `agent_tool.py`, `especialistas.py`)
-- [ ] T002 Mover `EstadoMultiagente` de `agente/multiagente/contratos.py` para um novo `agente/multiagente/grafo.py` (só a definição do estado por enquanto), atualizando os imports de `agente/multiagente/__init__.py` e `tests/test_multiagente_fatia1.py`
-- [ ] T003 Criar o pacote `agente/multiagente/dominio/` com `__init__.py` vazio e os módulos `consenso.py`, `testador.py`, `parada.py`, `fidelidade.py`, `revisao.py` vazios
-- [ ] T004 [P] Escrever `tests/test_multiagente_camadas.py`: falha se algum arquivo em `agente/multiagente/dominio/` ou `agente/multiagente/contratos.py` importar `langgraph` ou `google.adk` (ler o texto dos arquivos com `ast` e conferir os imports)
+- [x] T002 Mover `EstadoMultiagente` de `agente/multiagente/contratos.py` para um novo `agente/multiagente/grafo.py` (só a definição do estado por enquanto), atualizando os imports de `agente/multiagente/__init__.py` e `tests/test_multiagente_fatia1.py`
+- [x] T003 Criar o pacote `agente/multiagente/dominio/` com `__init__.py` vazio e os módulos `consenso.py`, `testador.py`, `parada.py`, `fidelidade.py`, `revisao.py` vazios
+- [x] T004 [P] Escrever `tests/test_multiagente_camadas.py`: falha se algum arquivo em `agente/multiagente/dominio/` ou `agente/multiagente/contratos.py` importar `langgraph` ou `google.adk` (ler o texto dos arquivos com `ast` e conferir os imports)
 
 ---
 
