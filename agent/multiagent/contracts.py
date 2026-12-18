@@ -381,3 +381,10 @@ ROLE_REGISTRY: dict[str, dict[str, Any]] = {
         "shared_memory": ["analysis", "trajectory", "final_answer"],
     },
 }
+
+
+class RouterDecision(BaseModel):
+    """Saída estruturada do Agent Router: a rota é texto livre e a lista fixa a valida depois."""
+
+    route: str = Field(description="Rota escolhida entre as permitidas")
+    reason: str | None = Field(default=None, description="Motivo curto da escolha")

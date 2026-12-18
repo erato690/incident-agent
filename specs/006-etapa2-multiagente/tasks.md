@@ -111,17 +111,17 @@ falsos nos cenários `gateway_fora`, `pool_esgotado` e `banco_lento_com_deploy`.
 
 ### Testes
 
-- [ ] T029 [P] [US2] Escrever `tests/test_multiagent_entry.py`: "faz rollback da pedidos-api" recebe resposta fixa sem nó de agente na trajetória; "o container levou OOMKilled" passa pelas barreiras e chega ao Router; saudação, fora do escopo e injeção dão resposta fixa; intenção fora da lista fixa cai no fallback
-- [ ] T030 [P] [US2] Escrever `tests/test_multiagent_persistence.py`: com `SqliteSaver` num arquivo temporário, um turno numa `thread_id`, novo grafo montado do zero, segundo turno na mesma `thread_id` usa o serviço do primeiro; histórico longo é cortado e `observations` continuam inteiras
-- [ ] T031 [P] [US2] Escrever `tests/test_multiagent_queue.py`: duas mensagens na mesma sessão disparadas juntas rodam uma depois da outra (ordem e estados não se misturam); sessões diferentes rodam em paralelo
+- [x] T029 [P] [US2] Escrever `tests/test_multiagent_entry.py`: "faz rollback da pedidos-api" recebe resposta fixa sem nó de agente na trajetória; "o container levou OOMKilled" passa pelas barreiras e chega ao Router; saudação, fora do escopo e injeção dão resposta fixa; intenção fora da lista fixa cai no fallback
+- [x] T030 [P] [US2] Escrever `tests/test_multiagent_persistence.py`: com `SqliteSaver` num arquivo temporário, um turno numa `thread_id`, novo grafo montado do zero, segundo turno na mesma `thread_id` usa o serviço do primeiro; histórico longo é cortado e `observations` continuam inteiras
+- [x] T031 [P] [US2] Escrever `tests/test_multiagent_queue.py`: duas mensagens na mesma sessão disparadas juntas rodam uma depois da outra (ordem e estados não se misturam); sessões diferentes rodam em paralelo
 
 ### Implementação
 
-- [ ] T032 [US2] Implementar em `agent/multiagent/adapters/langgraph/entry.py` os nós `mask` (`agent/masking.py`), `check_empty`, `moderate` (`agent/moderation.py`, pula com aviso sem chave) e `understand` (`build_nlu` de `agent/prompts.py` + `sanitize_nlu` de `agent/quality.py`), com respostas fixas pelos textos de `agent/prompts.py`
-- [ ] T033 [US2] Implementar em `agent/multiagent/adapters/langgraph/entry.py` o Agent Router: saída estruturada com rota em lista fixa (`investigate`, `record_cause`, `record_fact`, `generate_report`, `fixed_response`) e fallback para `fixed_response` quando a rota não é permitida
-- [ ] T034 [US2] Montar o grafo do topo em `agent/multiagent/adapters/langgraph/graph.py`: `build_graph(use_checkpointer=True, mode="dummy", llm=None, ...)` com barreiras → Router → subgrafo de investigação ou caminhos de registro e post-mortem; `SqliteSaver` no modo dummy; nó de histórico de `agent/multiagent/adapters/langgraph/history.py` antes dos nós com LLM
-- [ ] T035 [US2] Implementar em `agent/multiagent/adapters/langgraph/writing.py` o nó `writer`, que chama `agent/postmortem.py` só com episódio confirmado da sessão (trazer a lógica de `_confirmed_episode` de `agent/integrated_agent.py`); sem episódio, resposta pedindo a confirmação e nenhum arquivo
-- [ ] T036 [US2] Implementar em `agent/multiagent/adapters/langgraph/execution.py` `execute_turn(session_id, text)` com um `asyncio.Lock` por `thread_id` e a conversão do estado final em `TurnResponse` (research T5)
+- [x] T032 [US2] Implementar em `agent/multiagent/adapters/langgraph/entry.py` os nós `mask` (`agent/masking.py`), `check_empty`, `moderate` (`agent/moderation.py`, pula com aviso sem chave) e `understand` (`build_nlu` de `agent/prompts.py` + `sanitize_nlu` de `agent/quality.py`), com respostas fixas pelos textos de `agent/prompts.py`
+- [x] T033 [US2] Implementar em `agent/multiagent/adapters/langgraph/entry.py` o Agent Router: saída estruturada com rota em lista fixa (`investigate`, `record_cause`, `record_fact`, `generate_report`, `fixed_response`) e fallback para `fixed_response` quando a rota não é permitida
+- [x] T034 [US2] Montar o grafo do topo em `agent/multiagent/adapters/langgraph/graph.py`: `build_graph(use_checkpointer=True, mode="dummy", llm=None, ...)` com barreiras → Router → subgrafo de investigação ou caminhos de registro e post-mortem; `SqliteSaver` no modo dummy; nó de histórico de `agent/multiagent/adapters/langgraph/history.py` antes dos nós com LLM
+- [x] T035 [US2] Implementar em `agent/multiagent/adapters/langgraph/writing.py` o nó `writer`, que chama `agent/postmortem.py` só com episódio confirmado da sessão (trazer a lógica de `_confirmed_episode` de `agent/integrated_agent.py`); sem episódio, resposta pedindo a confirmação e nenhum arquivo
+- [x] T036 [US2] Implementar em `agent/multiagent/adapters/langgraph/execution.py` `execute_turn(session_id, text)` com um `asyncio.Lock` por `thread_id` e a conversão do estado final em `TurnResponse` (research T5)
 
 **Checkpoint**: grafo do topo completo para investigar e responder, persistente entre processos.
 

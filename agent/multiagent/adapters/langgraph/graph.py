@@ -1,17 +1,44 @@
-"""Estado do grafo do topo e montagem do subgrafo de investigação."""
+"""Estado do grafo do topo, montagem do subgrafo de investigação e do grafo do topo."""
 
 from __future__ import annotations
 
-import operator
+import sqlite3
 from collections.abc import Callable
-from typing import Annotated, Any, TypedDict
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Any, Literal, TypedDict
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, RemoveMessage
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.graph.message import add_messages
+from langgraph.graph.message import REMOVE_ALL_MESSAGES, add_messages
 
+from agent.memory import LongTermMemory
+from agent.moderation import moderate as default_moderate
 from agent.multiagent.adapters.langgraph.consensus import evaluate as evaluate_consensus
+from agent.multiagent.adapters.langgraph.consensus import make_debate_node
+from agent.multiagent.adapters.langgraph.entry import (
+    build_moderate_node,
+    build_router,
+    build_router_node,
+    build_understand_node,
+    check_empty_node,
+    fixed_response_node,
+    mask_node,
+    respond_node,
+    route_after_gate,
+    route_after_router,
+)
+from agent.multiagent.adapters.langgraph.history import (
+    DEFAULT_MAX_TOKENS,
+    build_manage_history_node,
+)
 from agent.multiagent.adapters.langgraph.investigation import (
+    build_complete_votes_node,
+    build_dispatch_node,
+    build_enrich_node,
+    build_execute_node,
+    build_query_memory_node,
     escalation_passthrough,
     route_after_collection,
     route_after_dispatch,
@@ -20,7 +47,51 @@ from agent.multiagent.adapters.langgraph.investigation import (
     route_after_tester,
     route_after_votes,
 )
-from agent.multiagent.adapters.langgraph.synthesis import route_after_review
+from agent.multiagent.adapters.langgraph.specialists import build_specialists_agent_tools
+from agent.multiagent.adapters.langgraph.synthesis import (
+    build_review_node,
+    build_synthesize_node,
+    route_after_review,
+)
+from agent.multiagent.adapters.langgraph.tester.client import build_local_tester
+from agent.multiagent.adapters.langgraph.writing import (
+    build_writer_node,
+    record_placeholder_node,
+)
+from agent.multiagent.infra.topology import TopologyGraph
+from agent.prompts import build_nlu
+from agent.shop import ShopSource
+
+ROOT = Path(__file__).resolve().parents[4]
+CHECKPOINT_FILE = ROOT / "saida" / "checkpoints.sqlite"
+POSTMORTEM_DIR = ROOT / "saida" / "postmortem"
+DEFAULT_SCENARIO = "pool_esgotado"
+
+
+RESET = "__reset__"
+
+
+def accumulate(old: list[Any] | None, new: list[Any] | None) -> list[Any]:
+    """Reducer das listas por investigação: acrescenta, ou recomeça quando `new` abre com `RESET`.
+
+    Com checkpointer o estado atravessa os turnos da mesma `thread_id`; sem a zeragem, os achados
+    de uma investigação se somariam aos da seguinte. O nó `begin_investigation` devolve `[RESET]`.
+    """
+    new = list(new or [])
+    if new and new[0] == RESET:
+        return new[1:]
+    return [*(old or []), *new]
+
+
+def append_unique(old: list[str] | None, new: list[str] | None) -> list[str]:
+    """Reducer de `observations`: só acrescenta o que ainda não está na lista, sem nunca cortar.
+
+    O subgrafo de investigação devolve o estado inteiro ao pai; com `operator.add` as
+    observações do pai voltariam duplicadas a cada investigação.
+    """
+    merged = list(old or [])
+    merged.extend(item for item in (new or []) if item not in merged)
+    return merged
 
 
 class MultiagentState(TypedDict, total=False):
@@ -30,12 +101,13 @@ class MultiagentState(TypedDict, total=False):
     messages: Annotated[list[BaseMessage], add_messages]
     filtered_messages: list[BaseMessage]
     # Decisão D2: observações essenciais ficam fora do corte de trimming
-    observations: Annotated[list[str], operator.add]
+    observations: Annotated[list[str], append_unique]
 
     # Entrada e barreiras / roteamento
     original_message: str
     masked_message: str
     nlu: dict[str, Any] | None
+    moderation: dict[str, Any] | None
     route: str
     service: str | None
     window: str | None
@@ -49,9 +121,9 @@ class MultiagentState(TypedDict, total=False):
 
     # Coordenação da investigação (Supervisor + Especialistas + Consenso + Testador)
     supervisor_messages: Annotated[list[BaseMessage], add_messages]
-    envelopes: Annotated[list[dict[str, Any]], operator.add]
-    findings: Annotated[list[dict[str, Any]], operator.add]
-    trajectory: Annotated[list[dict[str, Any]], operator.add]
+    envelopes: Annotated[list[dict[str, Any]], accumulate]
+    findings: Annotated[list[dict[str, Any]], accumulate]
+    trajectory: Annotated[list[dict[str, Any]], accumulate]
     round_number: int
     max_rounds: int
     executed_specialists: list[str]
@@ -79,6 +151,7 @@ class MultiagentState(TypedDict, total=False):
     human_approval: dict[str, Any] | None
     writing_auditor_verdict: dict[str, Any] | None
     final_answer: str
+    investigation_started_at: str
 
 
 Node = Callable[[dict[str, Any]], dict[str, Any]]
@@ -131,3 +204,143 @@ def build_investigation_graph(
         "review", route_after_review, {"synthesize": "synthesize", "end": END}
     )
     return graph.compile(checkpointer=checkpointer)
+
+
+# --- grafo do topo -------------------------------------------------------------------------
+
+
+PER_INVESTIGATION_RESET: dict[str, Any] = {
+    "analysis": None,
+    "consensus": None,
+    "debate_votes": [],
+    "tester_verdict": None,
+    "tester_rejections": 0,
+    "rejected_hypotheses": [],
+    "human_hint": None,
+    "human_option": None,
+    "used_hint": False,
+    "inconclusive": False,
+    "audit_review": None,
+    "synthesis_attempts": 0,
+    "unreviewed": False,
+}
+
+
+def begin_investigation(state: dict[str, Any]) -> dict[str, Any]:
+    """Zera o que é de uma investigação só (achados, envelopes, trajetória, mensagens do
+    Supervisor), para a próxima da mesma `thread_id` não herdar a anterior."""
+    return {
+        "findings": [RESET],
+        "envelopes": [RESET],
+        "trajectory": [RESET],
+        "supervisor_messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)],
+        "investigation_started_at": datetime.now().isoformat(),
+        **PER_INVESTIGATION_RESET,
+    }
+
+
+def build_default_investigation(
+    llm: Any, scenario: str = DEFAULT_SCENARIO, memory: LongTermMemory | None = None
+):
+    """Subgrafo de investigação sobre o cenário gravado, com o `llm` em todos os papéis."""
+    source = ShopSource.recorded(scenario)
+    tools = build_specialists_agent_tools(llm, source)
+    return build_investigation_graph(
+        enrich=build_enrich_node(TopologyGraph()),
+        dispatch=build_dispatch_node(llm, tools),
+        execute=build_execute_node(tools),
+        query_memory=build_query_memory_node(memory),
+        complete_votes=build_complete_votes_node(tools),
+        debate=make_debate_node(llm),
+        tester=build_local_tester(llm, source),
+        synthesize=build_synthesize_node(llm),
+        review=build_review_node(llm),
+    )
+
+
+def _sqlite_saver(path: Path | str) -> SqliteSaver:
+    file = Path(path)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    return SqliteSaver(sqlite3.connect(file, check_same_thread=False))
+
+
+def _checkpointer(use_checkpointer: bool, mode: str, path: Path | str) -> Any:
+    if not use_checkpointer:
+        return None
+    if mode != "dummy":
+        raise NotImplementedError("checkpointer do modo production (Postgres) ainda não existe")
+    return _sqlite_saver(path)
+
+
+def _add_entry_nodes(graph: StateGraph, parts: dict[str, Any]) -> None:
+    graph.add_node("mask", mask_node)
+    graph.add_node("check_empty", check_empty_node)
+    graph.add_node("moderate", build_moderate_node(parts["moderate"]))
+    graph.add_node("manage_history", build_manage_history_node(max_tokens=parts["max_tokens"]))
+    graph.add_node("understand", build_understand_node(parts["nlu"]))
+    graph.add_node("router", build_router_node(parts["router"]))
+    graph.add_node("fixed_response", fixed_response_node)
+
+
+def _add_paths(graph: StateGraph, parts: dict[str, Any]) -> None:
+    graph.add_node("begin_investigation", begin_investigation)
+    graph.add_node("investigate", parts["investigation"])
+    graph.add_node("respond", respond_node)
+    graph.add_node("record", record_placeholder_node)
+    graph.add_node("writer", build_writer_node(parts["memory"], parts["postmortem_folder"]))
+
+
+def _add_edges(graph: StateGraph) -> None:
+    gate = {"fixed_response": "fixed_response"}
+    graph.add_edge(START, "mask")
+    graph.add_edge("mask", "check_empty")
+    graph.add_conditional_edges("check_empty", route_after_gate, {**gate, "continue": "moderate"})
+    graph.add_conditional_edges(
+        "moderate", route_after_gate, {**gate, "continue": "manage_history"}
+    )
+    graph.add_edge("manage_history", "understand")
+    graph.add_edge("understand", "router")
+    graph.add_conditional_edges("router", route_after_router)
+    graph.add_edge("begin_investigation", "investigate")
+    graph.add_edge("investigate", "respond")
+    for last in ("respond", "record", "writer", "fixed_response"):
+        graph.add_edge(last, END)
+
+
+def build_graph(
+    use_checkpointer: bool = True,
+    mode: Literal["dummy", "production"] = "dummy",
+    llm: Any = None,
+    *,
+    nlu: Any = None,
+    router: Any = None,
+    moderate: Callable[[str], Any] = default_moderate,
+    investigation: Any = None,
+    memory: LongTermMemory | None = None,
+    scenario: str = DEFAULT_SCENARIO,
+    postmortem_folder: Path | str = POSTMORTEM_DIR,
+    checkpoint_path: Path | str = CHECKPOINT_FILE,
+    history_max_tokens: int = DEFAULT_MAX_TOKENS,
+):
+    """Grafo do topo: barreiras, Agent Router e os caminhos de investigação, registro e
+    post-mortem. `use_checkpointer=True` liga o `SqliteSaver` (modo dummy); as dependências
+    (NLU, Router, moderação, investigação, memória) entram por argumento, e o `llm` monta as que
+    faltarem."""
+    if llm is None and (nlu is None or router is None or investigation is None):
+        from agent.config import choose_llm
+
+        llm = choose_llm()
+    parts = {
+        "moderate": moderate,
+        "nlu": nlu or build_nlu(llm),
+        "router": router or build_router(llm),
+        "investigation": investigation or build_default_investigation(llm, scenario, memory),
+        "memory": memory,
+        "postmortem_folder": postmortem_folder,
+        "max_tokens": history_max_tokens,
+    }
+    graph = StateGraph(MultiagentState)
+    _add_entry_nodes(graph, parts)
+    _add_paths(graph, parts)
+    _add_edges(graph)
+    return graph.compile(checkpointer=_checkpointer(use_checkpointer, mode, checkpoint_path))
