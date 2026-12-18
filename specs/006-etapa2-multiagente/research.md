@@ -103,6 +103,19 @@ abertos e decisões que dependem do Rafael.
   comum no material de DDD, e dispensa manter um analisador de imports próprio; o princípio pattern-first
   (regra no domínio, framework como camada fina) vale também para as duas regras que estavam nos nós.
 
+### R7. Ferramenta de rastreamento
+
+- **Contexto**: o Rafael perguntou se o rastreamento podia ser um adaptador, para escolher entre LangSmith e
+  Arize Phoenix. O enunciado exige LangSmith (item 4.2 e entrega 3: dataset, avaliadores e trace do erro
+  corrigido), então o LangSmith fica de qualquer forma.
+- **Opções**:
+  - A. Porta de rastreamento com só o adaptador LangSmith agora, Phoenix depois da entrega.
+  - B. Adaptadores LangSmith e Phoenix já (`arize-phoenix` e `openinference-instrumentation-langchain`).
+  - C. Manter `agent/tracing.py` só com LangSmith, sem adaptador.
+- **Recomendação**: A, por deixar a troca preparada sem dependência nova perto do prazo.
+- **Decisão (Rafael, 2026-12-18)**: C.
+- **Motivo**: o LangSmith já atende a rubrica e o prazo é 21/12; trocar de ferramenta fica fora desta etapa.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook
