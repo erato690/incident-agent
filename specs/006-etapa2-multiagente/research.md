@@ -62,6 +62,21 @@ abertos e decisões que dependem do Rafael.
 - **Recomendação**: A, porque segue a regra que a topologia já cumpre e deixa a avaliação honesta.
 - **Decisão (Rafael, 2026-12-18)**: A.
 
+### R5. Idioma dos identificadores
+
+- **Contexto**: o código misturava nomes em português (domínio e Etapa 1) com nomes em inglês vindos das
+  aulas (`is_approved`, `audit_status`, `sender`). Os prompts já eram em inglês pedindo resposta em
+  português.
+- **Opções**:
+  - A. Tudo em português, trocando também os nomes vindos das aulas (cerca de 30 minutos).
+  - B. Só o código novo em inglês (a mistura passa para a fronteira com o código reaproveitado).
+  - C. Tudo em inglês, inclusive a Etapa 1 reaproveitada, os testes e os nomes citados nos documentos
+    (cerca de um dia).
+- **Recomendação**: A, pelo custo e pelo prazo.
+- **Decisão (Rafael, 2026-12-18)**: C. Os dados (banco, JSON de cenário, valores de modo de falha), o texto
+  para o usuário e a documentação continuam em português. A troca é feita por camadas, com a suíte verde e
+  um commit por camada, e o mapa de termos fica em `docs/glossario.md`.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook

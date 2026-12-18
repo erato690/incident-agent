@@ -169,9 +169,11 @@ Camadas na ordem em que atuam.
 - Detalhe trivial e reversível que não muda comportamento pode ser decidido pelo agente. Mudança de
   comportamento, schema, dependência, arquitetura, escopo ou prazo é decisão do Rafael.
 - Documentação, commits e respostas em português.
-- Código limpo: nomes de domínio em português consistente (snake_case para funções e variáveis, PascalCase
-  para classes, MAIÚSCULAS para constantes); inglês só no que vem das bibliotecas ou dos nomes de padrão do
-  curso. Funções curtas; comentário só quando explica o porquê. O código em `agente/`, `app/`, `scripts/`,
+- Código limpo: todo identificador em inglês (pacotes, módulos, classes, funções, variáveis, campos de
+  modelo e chaves de estado), com snake_case para funções e variáveis, PascalCase para classes e MAIÚSCULAS
+  para constantes. Os prompts são em inglês e terminam pedindo resposta em português. Continuam em
+  português os dados (colunas do banco, chaves dos JSON de cenário, valores de modo de falha), o texto
+  mostrado ao usuário e a documentação. O glossário de termos fica em `docs/glossario.md`. Funções curtas; comentário só quando explica o porquê. O código em `agente/`, `app/`, `scripts/`,
   `tests/` e o notebook MUST passar em `ruff check` e `ruff format --check` sem avisos.
 - Toda regra dos princípios II, IV e XI MUST ter teste automatizado offline.
 - Antes de declarar uma tarefa concluída, os testes MUST passar e a seção do notebook correspondente MUST
