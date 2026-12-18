@@ -2,3 +2,4 @@
 ruff
 markdown
 xhtml2pdf
+PyTestArch==5.1.1

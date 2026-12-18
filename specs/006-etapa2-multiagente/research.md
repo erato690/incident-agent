@@ -86,15 +86,21 @@ abertos e decisões que dependem do Rafael.
   - A. Pacotes separados por framework (`adapters/langgraph/`, depois `adapters/adk/` e `adapters/a2a/`),
     acesso a dados em `infra/`, regras no domínio.
   - B. Adaptadores soltos na raiz de `agent/multiagent/`, com sufixo no nome.
-  - C. Conferir as camadas com `import-linter` (dependência nova) em vez de um teste próprio.
-  - D. Teste com `ast` e pytest sobre os imports de todo arquivo do pacote, sem dependência nova.
+  - C. Conferir as camadas com uma biblioteca de arquitetura, em vez de um teste próprio: PyTestArch,
+    import-linter, tach ou pytest-archon.
+  - D. Teste próprio com `ast` e pytest sobre os imports de todo arquivo do pacote, sem dependência nova.
   - E. Mover `pick_result` e `has_votes` para `domain/`, com testes próprios.
   - F. Deixar as duas regras nos adaptadores.
-- **Decisão (Rafael, 2026-12-18)**: A, D e E. `domain/` guarda as regras puras, `contracts.py` os tipos
+- **Decisão (Rafael, 2026-12-18)**: A, C com PyTestArch e E. Ele perguntou se havia biblioteca para isso. `domain/` guarda as regras puras, `contracts.py` os tipos
   compartilhados, `infra/` o acesso a dados (`topology.py`, que lê sqlite e arquivos) e
   `adapters/<framework>/` o que depende de framework (`history.py` entra aqui porque monta
-  mensagens do LangChain). `tests/test_architecture.py` lista `arquivo:linha` de cada import proibido.
-- **Motivo**: saber pela pasta o que é adaptador; nenhuma dependência nova; o princípio pattern-first
+  mensagens do LangChain). `tests/test_architecture.py` usa o PyTestArch (`requirements-dev.txt`, versão
+  fixada) com as bibliotecas externas incluídas no grafo: o domínio só importa stdlib, pydantic, contratos,
+  outros módulos do domínio, `agent.auditor` e `agent.shop`; `contracts.py` só stdlib, pydantic e
+  `agent.schemas`; `infra/` não importa adaptadores; um framework de `adapters/` não importa outro. Só a
+  regra "todo arquivo pertence a uma camada" fica fora dele, porque olha a árvore de arquivos.
+- **Motivo**: saber pela pasta o que é adaptador; o PyTestArch roda dentro do pytest e tem o estilo ArchUnit,
+  comum no material de DDD, e dispensa manter um analisador de imports próprio; o princípio pattern-first
   (regra no domínio, framework como camada fina) vale também para as duas regras que estavam nos nós.
 
 ## Pontos técnicos resolvidos pelo plano

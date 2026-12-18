@@ -43,7 +43,7 @@ fase.
 - [x] T001 Rodar `/speckit-converge` sobre `specs/006-etapa2-multiagente/` e registrar no fim de `tasks.md` as tarefas que faltarem para a Fatia 1 já escrita (`contracts.py`, `topology.py`, `history.py`, `agent_tool.py`, `specialists.py`)
 - [x] T002 Mover `MultiagentState` de `agent/multiagent/contracts.py` para um novo `agent/multiagent/adapters/langgraph/graph.py` (só a definição do estado por enquanto), atualizando os imports de `agent/multiagent/__init__.py` e `tests/test_multiagent_slice1.py`
 - [x] T003 Criar o pacote `agent/multiagent/domain/` com `__init__.py` vazio e os módulos `consensus.py`, `tester.py`, `stopping.py`, `fidelity.py`, `review.py` vazios
-- [x] T004 [P] Escrever `tests/test_architecture.py`: lê com `ast` os imports de todo arquivo de `agent/multiagent/` e falha, listando `arquivo:linha`, se `domain/` ou `contracts.py` importarem framework, adaptador ou infra, ou se `infra/` importar adaptador
+- [x] T004 [P] Escrever `tests/test_architecture.py`: usa o PyTestArch sobre `agent/multiagent/` e falha, listando os imports, se `domain/` ou `contracts.py` importarem framework, adaptador ou infra, ou se `infra/` importar adaptador
 
 ---
 
