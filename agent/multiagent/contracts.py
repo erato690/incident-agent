@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from agent.schemas import TrajectoryStep
 
@@ -37,6 +37,24 @@ SPECIALISTS: tuple[SpecialistName, ...] = ("observability", "data", "code")
 
 StatusEnvelope = Literal["pending", "running", "done", "error"]
 TesterVerdict = Literal["approved", "rejected", "unverifiable"]
+
+PauseReason = Literal[
+    "record_cause", "record_fact", "tester_rejected", "unverifiable", "round_limit"
+]
+HumanOption = Literal["approve", "edit", "reject", "confirm", "hint", "close"]
+_RECORD_REASONS = ("record_cause", "record_fact")
+
+
+def options_for_reason(reason: PauseReason) -> list[HumanOption]:
+    """Opções permitidas numa pausa: gravação aprova/edita/rejeita; escalada dá pista ou encerra.
+
+    ``confirm`` só existe quando o Testador devolveu ``unverifiable`` (FR-020).
+    """
+    if reason in _RECORD_REASONS:
+        return ["approve", "edit", "reject"]
+    if reason == "unverifiable":
+        return ["confirm", "hint", "close"]
+    return ["hint", "close"]
 
 
 def _now_iso() -> str:
@@ -208,6 +226,39 @@ class FidelityAuditorVerdict(BaseModel):
     audit_status: Literal["PASS", "FAIL"]
     violated_constraint: str | None = None
     reason: str
+
+
+class HumanPause(BaseModel):
+    """Payload do ``interrupt``: o que vai ser gravado ou o estado da investigação escalada."""
+
+    reason: PauseReason
+    proposal: dict[str, Any] = Field(default_factory=dict)
+    options: list[HumanOption] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _options_match_reason(self) -> HumanPause:
+        allowed = options_for_reason(self.reason)
+        if not self.options:
+            self.options = allowed
+        elif any(option not in allowed for option in self.options):
+            raise ValueError(
+                f"opções {self.options} fora do permitido {allowed} para {self.reason}"
+            )
+        return self
+
+
+class HumanResponse(BaseModel):
+    """Valor do ``Command(resume=...)``: a escolha do engenheiro."""
+
+    option: HumanOption
+    text: str | None = Field(default=None, description="Versão editada ou pista.")
+    who: str
+
+    @model_validator(mode="after")
+    def _text_required(self) -> HumanResponse:
+        if self.option in ("edit", "hint") and not (self.text or "").strip():
+            raise ValueError(f"a opção {self.option} exige text")
+        return self
 
 
 # Registro explícito de papéis, capacidades e fronteiras de memória (Aula 3 §4.1 / Rubrica 2.4).

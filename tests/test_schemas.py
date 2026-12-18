@@ -219,3 +219,55 @@ def test_intent_confirm_fact_and_new_fields():
     response = TurnResponse(route="memory", moderation={"status": "ok"}, fact=fact)
     assert response.fact == fact
     assert TurnResponse(route="fixed", moderation={"status": "ok"}).fact is None
+
+
+def test_analysis_cause_defaults_keep_stage1_behavior():
+    analysis = _analysis()
+    assert analysis.cause_status == "asserted"
+    assert analysis.reviewed is True
+    assert analysis.verified == [] and analysis.unverified == [] and analysis.gaps == []
+
+
+def test_probable_requires_verified_and_unverified():
+    with pytest.raises(ValidationError):
+        _analysis(cause_status="probable")
+    with pytest.raises(ValidationError):
+        _analysis(cause_status="probable", verified=["a"])
+    with pytest.raises(ValidationError):
+        _analysis(cause_status="probable", unverified=["b"])
+    ok = _analysis(cause_status="probable", verified=["a"], unverified=["b"])
+    assert ok.cause_status == "probable"
+
+
+def test_inconclusive_requires_gaps():
+    with pytest.raises(ValidationError):
+        _analysis(cause_status="inconclusive", hypotheses=_three(insufficient_evidence=True))
+
+
+def test_inconclusive_must_not_present_cause():
+    with pytest.raises(ValidationError):
+        _analysis(cause_status="inconclusive", gaps=["g"])
+    ok = _analysis(
+        cause_status="inconclusive", gaps=["g"], hypotheses=_three(insufficient_evidence=True)
+    )
+    assert ok.insufficient_evidence is True
+
+
+def test_invalid_cause_status_rejected():
+    with pytest.raises(ValidationError):
+        _analysis(cause_status="maybe")
+
+
+def test_turn_response_optional_multiagent_fields():
+    response = TurnResponse(route="fixed", moderation=ModerationResult(status="ok"))
+    assert response.pause is None and response.consensus is None
+    assert response.tester_verdict is None and response.findings == []
+    full = TurnResponse(
+        route="investigation",
+        moderation=ModerationResult(status="ok"),
+        pause={"reason": "round_limit", "proposal": {}, "options": ["hint", "close"]},
+        consensus={"winner": "banco_lento"},
+        tester_verdict={"verdict": "approved"},
+        findings=[{"worker": "data"}],
+    )
+    assert full.pause["reason"] == "round_limit" and len(full.findings) == 1

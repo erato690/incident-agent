@@ -64,8 +64,8 @@ fase.
 - [x] T012 [P] Implementar `continue_collection`, `missing_votes` e `next_after_tester` em `agent/multiagent/domain/stopping.py`, com `MAX_ROUNDS = 8`, `MAX_TESTER_REJECTIONS = 2`, `MAX_HINTS = 1`, `MAX_SYNTHESES = 2`
 - [x] T013 [P] Implementar `audit_fidelity(proposal, confirmed, evidence)` em `agent/multiagent/domain/fidelity.py`, devolvendo `FidelityAuditorVerdict`; reaproveitar as funções de normalização e checagem de `agent/auditor.py` quando servirem
 - [x] T014 [P] Implementar `derive_cause_status` em `agent/multiagent/domain/review.py`
-- [ ] T015 Acrescentar em `agent/schemas.py` os campos novos de `IncidentAnalysis` — `cause_status` (`asserted` | `probable` | `inconclusive`, padrão `asserted`), `verified` e `unverified` ("obrigatórias quando `probable`"), `gaps` ("obrigatória quando `inconclusive`"), `reviewed` (padrão verdadeiro) — com validador; e em `TurnResponse` os opcionais `pause`, `consensus`, `tester_verdict`, `findings`. Conferir que os testes da Etapa 1 continuam passando
-- [ ] T016 [P] Criar `HumanPause` (`reason`: `record_cause` | `record_fact` | `tester_rejected` | `unverifiable` | `round_limit`; `proposal`; `options`) e `HumanResponse` (`option`, `text`, `who`) em `agent/multiagent/contracts.py`
+- [x] T015 Acrescentar em `agent/schemas.py` os campos novos de `IncidentAnalysis` — `cause_status` (`asserted` | `probable` | `inconclusive`, padrão `asserted`), `verified` e `unverified` ("obrigatórias quando `probable`"), `gaps` ("obrigatória quando `inconclusive`"), `reviewed` (padrão verdadeiro) — com validador; e em `TurnResponse` os opcionais `pause`, `consensus`, `tester_verdict`, `findings`. Conferir que os testes da Etapa 1 continuam passando
+- [x] T016 [P] Criar `HumanPause` (`reason`: `record_cause` | `record_fact` | `tester_rejected` | `unverifiable` | `round_limit`; `proposal`; `options`) e `HumanResponse` (`option`, `text`, `who`) em `agent/multiagent/contracts.py`
 
 **Checkpoint**: domínio puro testado; as histórias podem começar.
 

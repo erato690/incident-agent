@@ -127,6 +127,26 @@ class IncidentAnalysis(BaseModel):
     next_steps: list[str] = Field(min_length=1)
     # Preenchido pelo pipeline, não pelo modelo: fora do schema mostrado ao modelo.
     suggested_actions: SkipJsonSchema[list[SuggestedAction]] = Field(default_factory=list)
+    # Status da causa (Etapa 2). Duplica o Literal de multiagent.domain.review: importar de lá
+    # criaria ciclo (multiagent.contracts importa este módulo).
+    cause_status: Literal["asserted", "probable", "inconclusive"] = "asserted"
+    verified: list[str] = Field(default_factory=list, description="Checagens feitas (probable)")
+    unverified: list[str] = Field(
+        default_factory=list, description="Checagens que faltam (probable)"
+    )
+    gaps: list[str] = Field(default_factory=list, description="Lacunas (inconclusive)")
+    reviewed: bool = Field(default=True, description="False se o Revisor reprovou duas vezes")
+
+    @model_validator(mode="after")
+    def _cause_status_rules(self) -> "IncidentAnalysis":
+        if self.cause_status == "probable" and not (self.verified and self.unverified):
+            raise ValueError("causa provável exige verified e unverified não vazias")
+        if self.cause_status == "inconclusive":
+            if not self.gaps:
+                raise ValueError("análise inconclusiva exige gaps")
+            if not all(h.insufficient_evidence for h in self.hypotheses):
+                raise ValueError("análise inconclusiva não pode afirmar causa (FR-021)")
+        return self
 
     @model_validator(mode="after")
     def _sorts(self) -> "IncidentAnalysis":
@@ -373,3 +393,8 @@ class TurnResponse(BaseModel):
     fact: SemanticFact | None = None
     audit: Audit | None = None
     warning: str | None = None
+    # Etapa 2: tipados como dict para não importar multiagent (ciclo); validados na origem.
+    pause: dict | None = None
+    consensus: dict | None = None
+    tester_verdict: dict | None = None
+    findings: list[dict] = Field(default_factory=list)
