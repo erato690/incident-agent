@@ -20,9 +20,12 @@ Uso de IA é permitido (sinal verde), com todas as fontes citadas.
 
 ## Como estamos trabalhando
 
-- Sem spec por enquanto. O desenho vem primeiro, em um artefato com uma aba por parte
-  (https://claude.ai/artifact/15Ejztnepb1HZzvBK7AP5k, público; fonte em `docs/desenho-etapa2/`). A spec só nasce depois que cada parte for aprovada e entendida.
-- Parte por parte: a seguinte só é desenhada depois que a anterior for aprovada.
+- Desenho no artefato com uma aba por parte (https://claude.ai/artifact/15Ejztnepb1HZzvBK7AP5k, público; fonte
+  em `docs/desenho-etapa2/`). Spec, plano, contratos e decisões técnicas em `specs/006-etapa2-multiagente/`, sob
+  a constitution 3.0.0 (`.specify/memory/constitution.md`). A implementação segue as cinco fatias do `plan.md`.
+- A `main` é a Etapa 2. O agente monolítico da Etapa 1 fica só na branch `etapa-1-monolito`.
+- O relatório cita só fontes conferidas; as páginas da documentação do LangChain que vieram de um subagente
+  (`multi-agent` e `workflows-agents`) não entram.
 - Nada de código ou nome de outro projeto neste repositório, que é público.
 - Texto de entrega com a voz do Rafael, em primeira pessoa e com número tirado do output, sem cara de IA.
   Referência: `~/Downloads/redes-neurais-p2.pdf`.
@@ -246,8 +249,6 @@ Diagramas em `diagrams/` (fonte `.excalidraw`, editados com `scripts/diagramas/e
 ## Em aberto
 
 - Instalar a CLI do Supabase (`supabase-bin`, AUR) na hora de implementar a 4.3.
-- Tarefa: conferir as citações da documentação do LangChain (páginas `multi-agent` e `workflows-agents`), que vieram
-  de um subagente, antes de usar no relatório.
 
 ## Fora do git
 

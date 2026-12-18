@@ -48,7 +48,7 @@ abertos e decisões que dependem do Rafael.
   - B. Botões de aprovar, editar e rejeitar na interface, com um endpoint próprio de retomada.
   - C. Checkpoint humano só na CLI e no notebook; a web não pausa.
 - **Recomendação**: A, porque cobre a web com pouca mudança e o vídeo pode usar qualquer uma das duas.
-- **Decisão**: pendente.
+- **Decisão (Rafael, 2026-12-18)**: A.
 
 ## Pontos técnicos resolvidos pelo plano
 
