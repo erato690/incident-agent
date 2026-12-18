@@ -38,23 +38,6 @@ SPECIALISTS: tuple[SpecialistName, ...] = ("observability", "data", "code")
 StatusEnvelope = Literal["pending", "running", "done", "error"]
 TesterVerdict = Literal["approved", "rejected", "unverifiable"]
 
-# Matriz de autoridade no domínio (Parte 5.3 / Aula 7 §6):
-# peso 1.0 no próprio domínio e 0.5 fora dele.
-DOMAIN_AUTHORITY: dict[SpecialistName, frozenset[str]] = {
-    "data": frozenset({"banco_lento", "pool_conexoes"}),
-    "code": frozenset({"deploy_com_bug", "configuracao"}),
-    "observability": frozenset(
-        {"dependencia_externa", "rate_limit", "certificado", "vazamento_memoria"}
-    ),
-}
-
-
-def authority_weight(worker: SpecialistName, hypothesis: str | None) -> float:
-    """Peso de autoridade do especialista sobre um modo de falha (1.0 no domínio, 0.5 fora)."""
-    if hypothesis is None:
-        return 0.0
-    return 1.0 if hypothesis in DOMAIN_AUTHORITY[worker] else 0.5
-
 
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat()

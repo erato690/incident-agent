@@ -2,7 +2,6 @@
 
 from agent.multiagent.agent_tool import AgentTool, AgentToolInput
 from agent.multiagent.contracts import (
-    DOMAIN_AUTHORITY,
     FAILURE_MODES,
     ROLE_REGISTRY,
     SPECIALISTS,
@@ -21,8 +20,8 @@ from agent.multiagent.contracts import (
     SpecialistName,
     Task,
     TesterResult,
-    authority_weight,
 )
+from agent.multiagent.domain.consensus import DOMAIN_AUTHORITY, authority_weight
 from agent.multiagent.graph import MultiagentState
 from agent.multiagent.history import (
     build_manage_history_node,

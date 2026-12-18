@@ -334,7 +334,7 @@ def _fact_from_documentation(
         context.recorded_fact = fact
         context.queried_facts.append(fact)
     return (
-        f"FATO NOVO DA DOCUMENTAÇÃO '{document.metadata.get('titulo')}' (gravado na wiki, "
+        f"FATO NOVO DA DOCUMENTAÇÃO '{document.metadata.get('title')}' (gravado na wiki, "
         f"válido até {fact.valid_until:%Y-%m-%d}): {fact.fact}"
     )
 

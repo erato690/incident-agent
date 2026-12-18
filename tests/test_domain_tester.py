@@ -1,0 +1,181 @@
+"""Testador: `run_checks` e `derive_verdict` sobre cenários gravados, sem rede."""
+
+import pytest
+
+from agent.multiagent.contracts import CheckResult, ChecksPlan, FalsifiableCheck
+from agent.multiagent.domain.tester import derive_verdict, run_checks
+from agent.shop import ShopSource
+
+
+def _check(kind: str, **fields) -> FalsifiableCheck:
+    return FalsifiableCheck(description_text=f"check {kind}", kind=kind, **fields)
+
+
+def _plan(*checks: FalsifiableCheck, hypothesis: str = "banco_lento") -> ChecksPlan:
+    return ChecksPlan(hypothesis=hypothesis, checks=list(checks))
+
+
+def _result(status: str) -> CheckResult:
+    return CheckResult(
+        description_text=f"c-{status}", kind="log_contains", status=status, evidence="e"
+    )
+
+
+@pytest.fixture(scope="module")
+def gateway() -> ShopSource:
+    return ShopSource.recorded("gateway_fora")
+
+
+@pytest.fixture(scope="module")
+def slow_db() -> ShopSource:
+    return ShopSource.recorded("banco_lento_com_deploy")
+
+
+# --- derive_verdict -------------------------------------------------------------------------
+
+
+def test_verdict_any_failed_is_rejected() -> None:
+    results = [_result("passed"), _result("failed"), _result("untestable")]
+    assert derive_verdict(results) == "rejected"
+
+
+def test_verdict_all_passed_is_approved() -> None:
+    assert derive_verdict([_result("passed"), _result("passed")]) == "approved"
+
+
+def test_verdict_untestable_without_failure_is_unverifiable() -> None:
+    assert derive_verdict([_result("passed"), _result("untestable")]) == "unverifiable"
+
+
+def test_verdict_without_results_is_unverifiable() -> None:
+    assert derive_verdict([]) == "unverifiable"
+
+
+# --- run_checks por tipo --------------------------------------------------------------------
+
+
+def test_log_contains_passes_when_text_in_logs(gateway: ShopSource) -> None:
+    check = _check("log_contains", service="pagamentos-api", target="HTTP 503")
+    result = run_checks(_plan(check, hypothesis="dependencia_externa"), gateway)
+    assert result.checks[0].status == "passed"
+    assert result.checks[0].evidence
+
+
+def test_log_contains_is_case_insensitive(gateway: ShopSource) -> None:
+    check = _check("log_contains", service="pagamentos-api", target="http 503")
+    assert run_checks(_plan(check), gateway).checks[0].status == "passed"
+
+
+def test_log_contains_fails_when_text_absent(gateway: ShopSource) -> None:
+    check = _check("log_contains", service="pagamentos-api", target="lock wait")
+    assert run_checks(_plan(check), gateway).checks[0].status == "failed"
+
+
+def test_log_contains_without_target_is_untestable(gateway: ShopSource) -> None:
+    check = _check("log_contains", service="pagamentos-api")
+    assert run_checks(_plan(check), gateway).checks[0].status == "untestable"
+
+
+def test_metric_above_passes_when_max_exceeds_threshold(gateway: ShopSource) -> None:
+    check = _check("metric_above", service="pagamentos-api", target="latencia_p95", threshold=1000)
+    assert run_checks(_plan(check), gateway).checks[0].status == "passed"
+
+
+def test_metric_above_fails_when_below_threshold(gateway: ShopSource) -> None:
+    check = _check("metric_above", service="pedidos-api", target="latencia_p95", threshold=1000)
+    assert run_checks(_plan(check), gateway).checks[0].status == "failed"
+
+
+def test_metric_above_unknown_metric_is_untestable(gateway: ShopSource) -> None:
+    check = _check("metric_above", service="pagamentos-api", target="inexistente", threshold=1)
+    assert run_checks(_plan(check), gateway).checks[0].status == "untestable"
+
+
+def test_deploy_before_symptom_fails_when_lock_precedes_deploy(slow_db: ShopSource) -> None:
+    check = _check("deploy_before_symptom", service="pedidos-api")
+    result = run_checks(_plan(check, hypothesis="deploy_com_bug"), slow_db)
+    assert result.checks[0].status == "failed"
+    assert "15:40:30" in result.checks[0].evidence
+    assert "15:45" in result.checks[0].evidence
+
+
+def test_deploy_before_symptom_fails_without_deploys(gateway: ShopSource) -> None:
+    check = _check("deploy_before_symptom", service="pagamentos-api")
+    assert run_checks(_plan(check), gateway).checks[0].status == "failed"
+
+
+def test_diff_contains_passes_with_injected_diff(slow_db: ShopSource) -> None:
+    check = _check("diff_contains", service="pedidos-api", target="timeout")
+    result = run_checks(_plan(check), slow_db, diff_source=lambda service: "set timeout = 0")
+    assert result.checks[0].status == "passed"
+
+
+def test_diff_contains_fails_when_text_absent(slow_db: ShopSource) -> None:
+    check = _check("diff_contains", service="pedidos-api", target="timeout")
+    result = run_checks(_plan(check), slow_db, diff_source=lambda service: "fix email text")
+    assert result.checks[0].status == "failed"
+
+
+def test_diff_contains_without_diff_source_is_untestable(slow_db: ShopSource) -> None:
+    check = _check("diff_contains", service="pedidos-api", target="timeout")
+    assert run_checks(_plan(check), slow_db).checks[0].status == "untestable"
+
+
+def test_diff_contains_service_without_diff_is_untestable(slow_db: ShopSource) -> None:
+    check = _check("diff_contains", service="pedidos-api", target="timeout")
+    result = run_checks(_plan(check), slow_db, diff_source=lambda service: None)
+    assert result.checks[0].status == "untestable"
+
+
+def test_anomalous_database_passes_with_reindex_running(slow_db: ShopSource) -> None:
+    check = _check("anomalous_database", service="pedidos-api")
+    result = run_checks(_plan(check), slow_db)
+    assert result.checks[0].status == "passed"
+    assert "estoque" in result.checks[0].evidence
+
+
+def test_anomalous_database_fails_when_tables_are_normal(gateway: ShopSource) -> None:
+    check = _check("anomalous_database", service="pedidos-api")
+    assert run_checks(_plan(check), gateway).checks[0].status == "failed"
+
+
+def test_anomalous_database_service_without_tables_is_untestable(gateway: ShopSource) -> None:
+    check = _check("anomalous_database", service="pagamentos-api")
+    assert run_checks(_plan(check), gateway).checks[0].status == "untestable"
+
+
+def test_untestable_kind_is_untestable(gateway: ShopSource) -> None:
+    result = run_checks(_plan(_check("untestable")), gateway)
+    assert result.checks[0].status == "untestable"
+
+
+# --- resultado consolidado ------------------------------------------------------------------
+
+
+def test_result_approved_has_no_gap(gateway: ShopSource) -> None:
+    check = _check("log_contains", service="pagamentos-api", target="HTTP 503")
+    result = run_checks(_plan(check, hypothesis="dependencia_externa"), gateway)
+    assert (result.hypothesis, result.verdict, result.gap) == (
+        "dependencia_externa",
+        "approved",
+        None,
+    )
+
+
+def test_result_rejected_gap_names_failed_check(slow_db: ShopSource) -> None:
+    ok = _check("anomalous_database", service="pedidos-api")
+    bad = FalsifiableCheck(
+        description_text="deploy anterior ao sintoma",
+        kind="deploy_before_symptom",
+        service="pedidos-api",
+    )
+    result = run_checks(_plan(ok, bad, hypothesis="deploy_com_bug"), slow_db)
+    assert result.verdict == "rejected"
+    assert "deploy anterior ao sintoma" in (result.gap or "")
+
+
+def test_result_unverifiable_gap_names_untestable_check(gateway: ShopSource) -> None:
+    ok = _check("log_contains", service="pagamentos-api", target="HTTP 503")
+    result = run_checks(_plan(ok, _check("untestable")), gateway)
+    assert result.verdict == "unverifiable"
+    assert "check untestable" in (result.gap or "")

@@ -40,7 +40,7 @@ def test_loads_ten_documents_with_metadata():
     assert {d.metadata["kind"] for d in docs} == {"runbook", "documentacao"}
     assert sum(d.metadata["kind"] == "runbook" for d in docs) == 8
     for d in docs:
-        assert d.metadata["titulo"] and d.metadata["service"] and d.metadata["subject"]
+        assert d.metadata["title"] and d.metadata["service"] and d.metadata["subject"]
         assert d.metadata["file"].endswith(".md")
         assert "---" not in d.page_content.splitlines()[0]
 
@@ -59,7 +59,7 @@ def test_pool_runbook_does_not_use_raw_question_words():
 def test_split_preserves_metadata():
     chunks = split(load_documents(DIR))
     assert len(chunks) >= 10
-    assert all("titulo" in p.metadata for p in chunks)
+    assert all("title" in p.metadata for p in chunks)
 
 
 def test_index_round_trip(embeddings, tmp_path):

@@ -1,1 +1,165 @@
-"""Regras do Testador (checagens falsificáveis), sem framework."""
+"""Regras do Testador (checagens falsificáveis), sem framework.
+
+`run_checks` executa cada checagem do plano sobre os dados da loja e `derive_verdict` decide o
+veredito em código: o LLM só propõe as checagens, nunca o resultado.
+"""
+
+from collections.abc import Callable
+from datetime import datetime
+
+from agent.multiagent.contracts import (
+    CheckResult,
+    ChecksPlan,
+    FalsifiableCheck,
+    TesterResult,
+    TesterVerdict,
+)
+from agent.shop import ShopError, ShopSource
+
+# Devolve o diff do serviço (texto) ou None quando não há diff disponível.
+DiffSource = Callable[[str | None], str | None]
+
+
+def _result(check: FalsifiableCheck, status: str, evidence: str) -> CheckResult:
+    return CheckResult(
+        description_text=check.description_text, kind=check.kind, status=status, evidence=evidence
+    )
+
+
+def _log_contains(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
+    """Passa se alguma linha de log do serviço contém o trecho esperado."""
+    if not check.target:
+        return _result(check, "untestable", "Check without text to search for.")
+    needle = check.target.lower()
+    for line in source.logs(check.service)["logs"]:
+        if needle in line["mensagem"].lower():
+            return _result(
+                check, "passed", f"{line['horario']} {line['servico']}: {line['mensagem']}"
+            )
+    return _result(check, "failed", f"No log line contains '{check.target}'.")
+
+
+def _metric_above(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
+    """Passa se o máximo da série da métrica ultrapassa o limiar."""
+    if not check.target or check.threshold is None:
+        return _result(check, "untestable", "Check without metric or threshold.")
+    series = source.metrics(check.service, check.target)
+    if not series:
+        return _result(check, "untestable", f"No series for metric '{check.target}'.")
+    peak = max(item["resumo"]["max"] for item in series)
+    status = "passed" if peak > check.threshold else "failed"
+    return _result(check, status, f"{check.target} max {peak} (threshold {check.threshold}).")
+
+
+def _symptom_start(source: ShopSource) -> str | None:
+    """Horário do primeiro log de aviso ou erro de qualquer serviço."""
+    times = [item["horario"] for item in source.logs(None)["logs"] if item["nivel"] != "INFO"]
+    return min(times, key=datetime.fromisoformat) if times else None
+
+
+def _deploy_before_symptom(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
+    """Passa se existe deploy do serviço anterior ao primeiro sinal de problema."""
+    symptom = _symptom_start(source)
+    if symptom is None:
+        return _result(check, "untestable", "No warning or error in the logs.")
+    start = datetime.fromisoformat(symptom)
+    before = [
+        d for d in source.deploys(check.service) if datetime.fromisoformat(d["horario"]) < start
+    ]
+    hour = symptom[11:19]
+    if before:
+        return _result(check, "passed", f"Deploy {before[-1]['tag']} before the symptom at {hour}.")
+    deploys = ", ".join(d["horario"][11:16] for d in source.deploys(check.service)) or "none"
+    return _result(check, "failed", f"No deploy before the symptom at {hour} (deploys: {deploys}).")
+
+
+def _diff_contains(check: FalsifiableCheck, diff_source: DiffSource | None) -> CheckResult:
+    """Passa se o diff do serviço contém o trecho esperado."""
+    if not check.target:
+        return _result(check, "untestable", "Check without text to search for.")
+    diff = diff_source(check.service) if diff_source else None
+    if diff is None:
+        return _result(check, "untestable", "Diff not available.")
+    found = check.target.lower() in diff.lower()
+    detail = "found in" if found else "not found in"
+    return _result(check, "passed" if found else "failed", f"'{check.target}' {detail} the diff.")
+
+
+def _table_anomaly(table: dict) -> str | None:
+    """Descreve a anomalia da tabela (operação em andamento ou varredura sequencial), se houver."""
+    if table["reindexacao_em_andamento"] or table["operacao_em_andamento"]:
+        return f"{table['tabela']}: {table['operacao_em_andamento'] or 'reindex in progress'}"
+    if table["varreduras_sequenciais"] > table["varreduras_por_indice"]:
+        return f"{table['tabela']}: more sequential scans than index scans"
+    return None
+
+
+def _anomalous_database(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
+    """Passa se alguma tabela do serviço está com operação em andamento ou varredura anômala."""
+    if not check.service:
+        return _result(check, "untestable", "Check without service.")
+    tables = source.database_stats(check.service)["tabelas"]
+    if not tables:
+        return _result(check, "untestable", f"{check.service} has no database tables.")
+    found = [text for text in map(_table_anomaly, tables) if text]
+    if found:
+        return _result(check, "passed", "; ".join(found))
+    return _result(check, "failed", "No table with an anomaly.")
+
+
+def _run_one(
+    check: FalsifiableCheck, source: ShopSource, diff_source: DiffSource | None
+) -> CheckResult:
+    if check.kind == "log_contains":
+        return _log_contains(check, source)
+    if check.kind == "metric_above":
+        return _metric_above(check, source)
+    if check.kind == "deploy_before_symptom":
+        return _deploy_before_symptom(check, source)
+    if check.kind == "diff_contains":
+        return _diff_contains(check, diff_source)
+    if check.kind == "anomalous_database":
+        return _anomalous_database(check, source)
+    return _result(check, "untestable", "Hypothesis cannot be tested with the available data.")
+
+
+def derive_verdict(results: list[CheckResult]) -> TesterVerdict:
+    """Alguma falhou: reprovado; todas passaram: aprovado; senão, não verificável."""
+    if any(item.status == "failed" for item in results):
+        return "rejected"
+    if results and all(item.status == "passed" for item in results):
+        return "approved"
+    return "unverifiable"
+
+
+def _gap(results: list[CheckResult]) -> str | None:
+    """Texto com as checagens que falharam ou não puderam ser testadas."""
+    parts = [
+        f"{'failed' if item.status == 'failed' else 'untestable'}: "
+        f"{item.description_text} ({item.evidence})"
+        for item in results
+        if item.status != "passed"
+    ]
+    return "; ".join(parts) or None
+
+
+def run_checks(
+    plan: ChecksPlan, source: ShopSource, diff_source: DiffSource | None = None
+) -> TesterResult:
+    """Executa as checagens do plano sobre `source` e devolve o resultado com o veredito.
+
+    `diff_source(service)` fornece o diff para `diff_contains`; sem ele, a checagem fica
+    não testável. Falha da fonte de dados também deixa a checagem não testável.
+    """
+    results: list[CheckResult] = []
+    for check in plan.checks:
+        try:
+            results.append(_run_one(check, source, diff_source))
+        except ShopError as error:
+            results.append(_result(check, "untestable", f"Data source failed: {error}"))
+    return TesterResult(
+        hypothesis=plan.hypothesis,
+        verdict=derive_verdict(results),
+        checks=results,
+        gap=_gap(results),
+    )

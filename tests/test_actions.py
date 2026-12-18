@@ -86,7 +86,7 @@ def test_retrieved_runbook_given_by_model_is_preserved(index):
     from agent.retrieval import search_with_score
 
     titles = [
-        d.metadata["titulo"]
+        d.metadata["title"]
         for d, _ in search_with_score(index, "d", k=2, filter_spec={"kind": "runbook"})
     ]
     llm = FakeLlm([SuggestedAction(action="A", reason="m", risk="low", runbook=titles[-1])])

@@ -39,7 +39,8 @@ DOCUMENTS_DIR = Path("dados/documentos")
 INDEX_DIR = Path("dados/indice_faiss")
 CHUNK_SIZE, OVERLAP = 800, 100
 INDEX_COMMAND = "python scripts/build_index.py"
-HEADER_KEYS = {"tipo": "kind", "servico": "service", "assunto": "subject"}  # cabeçalho dos .md
+# Chaves do cabeçalho dos .md (dados, em português) para as chaves de metadados.
+HEADER_KEYS = {"tipo": "kind", "servico": "service", "assunto": "subject", "titulo": "title"}
 
 SYSTEM_RETRIEVAL = """Persona:
 You are a documentation assistant for an on-call incident team.
@@ -117,7 +118,7 @@ def _format(findings: list[tuple[Document, float]], threshold: float) -> str:
         best = f" (melhor score {findings[0][1]:.2f}, limiar {threshold:.2f})" if findings else ""
         return f"Sem cobertura: a documentação não cobre esta consulta{best}."
     blocks = [
-        f"[{doc.metadata.get('titulo')}] tipo: {doc.metadata.get('kind')} "
+        f"[{doc.metadata.get('title')}] tipo: {doc.metadata.get('kind')} "
         f"score: {score:.2f}\n{doc.page_content}"
         for doc, score in findings
     ]

@@ -64,8 +64,8 @@ def _runbook_snippets(findings) -> tuple[str, str | None]:
     """Texto dos trechos para o prompt e título do melhor runbook (ou None)."""
     if not findings:
         return "No runbook found.", None
-    text = "\n---\n".join(f"[{d.metadata.get('titulo')}]\n{d.page_content}" for d, _ in findings)
-    return text, findings[0][0].metadata.get("titulo")
+    text = "\n---\n".join(f"[{d.metadata.get('title')}]\n{d.page_content}" for d, _ in findings)
+    return text, findings[0][0].metadata.get("title")
 
 
 def _format(actions) -> str:
@@ -132,7 +132,7 @@ def build_action_tool(llm, index: FAISS) -> BaseTool:
         def suggest() -> str:
             findings = search_with_score(index, diagnosis, k=2, filter_spec={"kind": "runbook"})
             snippets, title = _runbook_snippets(findings)
-            retrieved = {d.metadata.get("titulo") for d, _ in findings}
+            retrieved = {d.metadata.get("title") for d, _ in findings}
             input_data = {"service": service, "diagnosis": diagnosis, "runbook": snippets}
             actions = [
                 a.model_copy(
