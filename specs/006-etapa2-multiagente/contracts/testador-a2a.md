@@ -6,31 +6,31 @@ Servido em `/.well-known/agent-card.json`, com `protocol_version="1.0"` no `Agen
 
 | Campo | Valor |
 |---|---|
-| nome | `testador-incidentes` |
-| skill | `verificar_hipotese`: recebe uma hipótese com a evidência dos achados e devolve o veredito |
+| nome | `incident-tester` |
+| skill | `verify_hypothesis`: recebe uma hipótese com a evidência dos achados e devolve o veredito |
 | modos | entrada e saída em JSON |
 
 ## Mensagem de entrada
 
-JSON com `hipotese` (`ModoDeFalha`), `servico`, `janela`, `achados` (lista de `Achado`) e `cenario` (para a
+JSON com `hypothesis` (`FailureMode`), `service`, `window`, `findings` (lista de `Finding`) e `scenario` (para a
 fonte dummy). Em empate, o cliente manda uma mensagem por hipótese.
 
 ## Ciclo da tarefa
 
-`submitted` → `working` → `completed` com `ResultadoTestador`, ou `failed` com o erro.
+`submitted` → `working` → `completed` com `TesterResult`, ou `failed` com o erro.
 `input-required` quando a hipótese chega sem nenhum fato que permita gerar checagem.
 
 ## Implementações
 
-- `agente/multiagente/testador/grafo.py` (LangGraph) e `agente/multiagente/testador/adk.py` (Google ADK,
-  modelo pelo `LiteLlm`) geram o `PlanoChecagens`.
-- As duas chamam o mesmo núcleo `dominio/testador.py` (`executar_checagens` e `derivar_veredito`), que
+- `agent/multiagent/tester/graph.py` (LangGraph) e `agent/multiagent/tester/adk.py` (Google ADK,
+  modelo pelo `LiteLlm`) geram o `ChecksPlan`.
+- As duas chamam o mesmo núcleo `domain/tester.py` (`run_checks` e `derive_verdict`), que
   decide o veredito em código.
-- `servidor.montar_app(implementacao="langgraph" | "adk")` devolve a app Starlette.
+- `server.build_app(implementation="langgraph" | "adk")` devolve a app Starlette.
 
 ## Transporte
 
 - Padrão: `httpx.ASGITransport(app=app)`, sem porta.
 - Demonstração: `uvicorn` servindo a mesma app por HTTP.
-- Servidor fora do ar: o nó `testador_a2a` devolve um veredito `nao_verificavel` com a lacuna "Testador
+- Servidor fora do ar: o nó `tester_a2a` devolve um veredito `unverifiable` com a lacuna "Testador
   indisponível", e a análise sai marcada.

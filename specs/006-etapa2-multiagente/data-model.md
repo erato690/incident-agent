@@ -1,145 +1,145 @@
 # Data Model: Etapa 2 — sistema multiagente
 
-Os contratos ficam em `agente/multiagente/contratos.py` (já existem) e em `agente/schemas.py`
-(reaproveitados, com os campos novos marcados). Aqui está o que cada um guarda e as regras que os testes
+Os contratos ficam em `agent/multiagent/contracts.py` (já existem) e em `agent/schemas.py`
+(reaproveitados). Aqui está o que cada um guarda e as regras que os testes
 conferem.
 
 ## Camadas (pattern-first)
 
 | Camada | Onde | Pode importar |
 |---|---|---|
-| Contratos | `agente/multiagente/contratos.py`, `agente/schemas.py` | só Pydantic e a biblioteca padrão |
-| Núcleo de domínio | `agente/multiagente/dominio/` | contratos e a biblioteca padrão |
-| Orquestração | nós em `agente/multiagente/*.py`, `grafo.py`; adaptadores do Testador | LangGraph ou ADK, contratos e domínio |
+| Contratos | `agent/multiagent/contracts.py`, `agent/schemas.py` | só Pydantic e a biblioteca padrão |
+| Núcleo de domínio | `agent/multiagent/domain/` | contratos e a biblioteca padrão |
+| Orquestração | nós em `agent/multiagent/*.py`, `graph.py`; adaptadores do Testador | LangGraph ou ADK, contratos e domínio |
 
 Funções do núcleo, cada uma com teste próprio:
 
 | Função | Módulo | Regra |
 |---|---|---|
-| `peso_autoridade(especialista, hipotese)` | `dominio/consenso.py` | 1.0 no domínio, 0.5 fora, 0 sem hipótese |
-| `calcular_placar(votos)` | `dominio/consenso.py` | `Σ peso × confiança` por hipótese, normalizado |
-| `decidir_consenso(placar, rodada)` | `dominio/consenso.py` | vencedora se margem ≥ 0.15; debate se abaixo e rodada < 5; empate após 5 |
-| `executar_checagens(plano, fonte)` | `dominio/testador.py` | roda cada checagem sobre os dados |
-| `derivar_veredito(resultados)` | `dominio/testador.py` | alguma falhou: reprovado; todas passaram: aprovado; senão não verificável |
-| `continuar_coleta(estado)` | `dominio/parada.py` | fato novo e rodada < 8 |
-| `faltam_votos(executados)` | `dominio/parada.py` | especialistas que ainda não rodaram |
-| `proximo_apos_testador(veredito, reprovacoes, rodada)` | `dominio/parada.py` | sintetizar, voltar ao Supervisor ou pausar |
-| `auditar_fidelidade(proposta, confirmado, evidencias)` | `dominio/fidelidade.py` | PASS ou FAIL com a restrição violada |
-| `status_da_causa(veredito, resposta_humana)` | `dominio/revisao.py` | afirmada, provável ou inconclusiva |
+| `authority_weight(specialist, hypothesis)` | `domain/consensus.py` | 1.0 no domínio, 0.5 fora, 0 sem hipótese |
+| `calculate_scoreboard(votes)` | `domain/consensus.py` | `Σ weight × confidence` por hipótese, normalizado |
+| `decide_consensus(scoreboard, round_number)` | `domain/consensus.py` | vencedora se margem ≥ 0.15; debate se abaixo e rodada < 5; empate após 5 |
+| `run_checks(plan, source)` | `domain/tester.py` | roda cada checagem sobre os dados |
+| `derive_verdict(results)` | `domain/tester.py` | alguma falhou: reprovado; todas passaram: aprovado; senão não verificável |
+| `continue_collection(state)` | `domain/stopping.py` | fato novo e rodada < 8 |
+| `missing_votes(executed)` | `domain/stopping.py` | especialistas que ainda não rodaram |
+| `next_after_tester(verdict, rejections, round_number)` | `domain/stopping.py` | sintetizar, voltar ao Supervisor ou pausar |
+| `audit_fidelity(proposal, confirmed, evidence)` | `domain/fidelity.py` | PASS ou FAIL com a restrição violada |
+| `derive_cause_status(verdict, human_response)` | `domain/review.py` | afirmada, provável ou inconclusiva |
 
-O `EstadoMultiagente` não é contrato: é o estado do grafo, fica em `grafo.py` e usa os redutores do
+O `MultiagentState` não é contrato: é o estado do grafo, fica em `graph.py` e usa os redutores do
 LangGraph.
 
 ## Contratos entre agentes
 
-### Tarefa
+### Task
 
 Supervisor (ou nó em código) para especialista.
 
 | Campo | Tipo | Regra |
 |---|---|---|
-| `worker` | `observabilidade` \| `dados` \| `codigo` | obrigatório |
-| `objetivo` | texto | obrigatório |
-| `servico`, `janela` | texto ou nada | |
-| `hipoteses_atuais` | lista de texto | hipóteses das rodadas anteriores e a lacuna do Testador |
-| `contexto_topologia`, `contexto_memoria` | texto ou nada | vindos do Enriquecimento e do nó de memória, marcados como contexto |
+| `worker` | `observability` \| `data` \| `code` | obrigatório |
+| `goal` | texto | obrigatório |
+| `service`, `window` | texto ou nada | |
+| `current_hypotheses` | lista de texto | hipóteses das rodadas anteriores e a lacuna do Testador |
+| `topology_context`, `memory_context` | texto ou nada | vindos do Enriquecimento e do nó de memória, marcados como contexto |
 
-### Achado
+### Finding
 
 Especialista para o estado do Supervisor.
 
 | Campo | Tipo | Regra |
 |---|---|---|
 | `worker` | especialista | |
-| `status` | `ok` \| `falha` | exceção no especialista vira `falha` com `erro` preenchido |
-| `fatos` | lista de `EvidenciaFato` (`fato`, `fonte`, `horario`) | cada fato MUST ter fonte |
-| `hipotese` | `ModoDeFalha` ou nada | |
-| `confianca` | 0 a 1 | |
-| `fato_novo` | sim/não | decide se a coleta continua |
-| `sugere_proximo` | especialista ou nada | só sugestão |
-| `linha_log_principal` | texto ou nada | só Observabilidade; usada na consulta à memória |
-| `resumo`, `trajetoria` | texto, lista de `PassoTrajetoria` | trajetória alimenta Revisor e post-mortem |
+| `status` | `ok` \| `failure` | exceção no especialista vira `failure` com `error` preenchido |
+| `facts` | lista de `FactEvidence` (`fact`, `source`, `time_of_day`) | cada fato MUST ter fonte |
+| `hypothesis` | `FailureMode` ou nada | |
+| `confidence` | 0 a 1 | |
+| `new_fact` | sim/não | decide se a coleta continua |
+| `suggests_next` | especialista ou nada | só sugestão |
+| `main_log_line` | texto ou nada | só Observabilidade; usada na consulta à memória |
+| `summary`, `trajectory` | texto, lista de `TrajectoryStep` | trajetória alimenta Revisor e post-mortem |
 
-### EnvelopeMensagem
+### MessageEnvelope
 
 `sender`, `recipient`, `task_id`, `status` (`pending`, `running`, `done`, `error`), `payload`, `timestamp`
-em volta de cada `Tarefa` e `Achado`.
+em volta de cada `Task` e `Finding`.
 
-### ModoDeFalha e autoridade
+### FailureMode e autoridade
 
 Oito valores fechados. Domínio (peso 1.0; fora dele 0.5):
 
 | Especialista | Modos |
 |---|---|
-| dados | `banco_lento`, `pool_conexoes` |
-| codigo | `deploy_com_bug`, `configuracao` |
-| observabilidade | `dependencia_externa`, `rate_limit`, `certificado`, `vazamento_memoria` |
+| `data` | `banco_lento`, `pool_conexoes` |
+| `code` | `deploy_com_bug`, `configuracao` |
+| `observability` | `dependencia_externa`, `rate_limit`, `certificado`, `vazamento_memoria` |
 
 ## Consenso
 
-### PlacarConsenso (novo, em `consenso.py`)
+### ConsensusScoreboard (em `consensus.py`)
 
 | Campo | Regra |
 |---|---|
-| `rodadas` | lista de rodadas; cada uma com os votos (`VotoRevisado`: especialista, hipótese, confiança, justificativa), o peso de cada voto e o placar `Σ peso × confiança` por hipótese |
-| `margem` | diferença normalizada entre a primeira e a segunda hipótese |
-| `vencedora` | hipótese, ou nada se empatou após 5 rodadas |
-| `empatadas` | hipóteses que vão ao Testador quando não há vencedora |
+| `rounds` | lista de rodadas; cada uma com os votos (`ReviewedVote`: especialista, hipótese, confiança, justificativa), o peso de cada voto e o placar `Σ weight × confidence` por hipótese |
+| `margin` | diferença normalizada entre a primeira e a segunda hipótese |
+| `winner` | hipótese, ou nada se empatou após 5 rodadas |
+| `tied` | hipóteses que vão ao Testador quando não há vencedora |
 
 Regras: uma hipótese só, sem debate; margem ≥ 0.15, vence a primeira; abaixo, debate, até 5 rodadas.
 
 ## Testador
 
-- `PlanoChecagens`: hipótese e de 1 a 5 `ChecagemFalsificavel` (`log_contem`, `metrica_acima`,
-  `deploy_antes_sintoma`, `diff_contem`, `banco_anomalo`, `nao_testavel`).
-- `ResultadoChecagem`: `passou`, `falhou` ou `nao_testavel`, com a evidência.
-- `ResultadoTestador`: `veredito` derivado em código das checagens: alguma `falhou`, `reprovado`; todas
-  `passou`, `aprovado`; nenhuma falhou e alguma `nao_testavel`, `nao_verificavel`. Mais a `lacuna`.
+- `ChecksPlan`: hipótese e de 1 a 5 `FalsifiableCheck` (`log_contains`, `metric_above`,
+  `deploy_before_symptom`, `diff_contains`, `anomalous_database`, `untestable`).
+- `CheckResult`: `passed`, `failed` ou `untestable`, com a evidência.
+- `TesterResult`: `verdict` derivado em código das checagens: alguma `failed`, `rejected`; todas
+  `passed`, `approved`; nenhuma falhou e alguma `untestable`, `unverifiable`. Mais a `gap`.
 
 ## Pausa humana
 
-### PausaHumana (novo, payload do `interrupt`)
+### HumanPause (payload do `interrupt`)
 
 | Campo | Regra |
 |---|---|
-| `motivo` | `gravar_causa`, `gravar_fato`, `testador_reprovou`, `nao_verificavel`, `teto_rodadas` |
-| `proposta` | o que vai ser gravado (gravação) ou hipóteses, placar e lacunas (escalada) |
-| `opcoes` | gravação: `aprovar`, `editar`, `rejeitar`; escalada: `confirmar` (só `nao_verificavel`), `pista`, `encerrar` |
+| `reason` | `record_cause`, `record_fact`, `tester_rejected`, `unverifiable`, `round_limit` |
+| `proposal` | o que vai ser gravado (gravação) ou hipóteses, placar e lacunas (escalada) |
+| `options` | gravação: `approve`, `edit`, `reject`; escalada: `confirm` (só `unverifiable`), `hint`, `close` |
 
-### RespostaHumana (valor do `Command(resume=...)`)
+### HumanResponse (valor do `Command(resume=...)`)
 
-`opcao` e, quando for o caso, `texto` (versão editada ou pista) e `quem` (quem aprovou). A pista só é
+`option` e, quando for o caso, `text` (versão editada ou pista) e `who` (quem aprovou). A pista só é
 aceita uma vez por investigação.
 
 ## Escrita
 
-- `VereditoAuditorFidelidade`: `PASS` ou `FAIL`, restrição violada e motivo.
-- Episódio e fato gravados no `MemoriaLongoPrazo` levam `aprovado_por` e o veredito do auditor.
+- `FidelityAuditorVerdict`: `PASS` ou `FAIL`, restrição violada e motivo.
+- Episódio e fato gravados no `LongTermMemory` levam `approved_by` e o veredito do auditor.
 
-## Análise (em `agente/schemas.py`)
+## Análise (em `agent/schemas.py`)
 
-`AnaliseIncidente` existente, com campos novos:
+`IncidentAnalysis`, com os campos de causa:
 
-| Campo novo | Regra |
+| Campo | Regra |
 |---|---|
-| `status_causa` | `afirmada` (Testador aprovou), `provavel` (não verificável confirmado pelo humano) ou `inconclusiva` |
-| `verificado`, `nao_verificado` | listas de checagens; obrigatórias quando `provavel` |
-| `lacunas` | obrigatória quando `inconclusiva` |
-| `revisada` | falso quando o Revisor reprovou duas vezes |
+| `cause_status` | `asserted` (Testador aprovou), `probable` (não verificável confirmado pelo humano) ou `inconclusive` |
+| `verified`, `unverified` | listas de checagens; obrigatórias quando `probable` |
+| `gaps` | obrigatória quando `inconclusive` |
+| `reviewed` | falso quando o Revisor reprovou duas vezes |
 
-Regra: com `inconclusiva`, nenhuma hipótese aparece como causa.
+Regra: com `inconclusive`, nenhuma hipótese aparece como causa.
 
-`RespostaTurno` ganha `pausa: PausaHumana | None`, `consenso`, `veredito_testador` e `achados`, todos
-opcionais.
+`TurnResponse` tem os campos opcionais `pause: HumanPause | None`, `consensus`, `tester_verdict` e
+`findings`.
 
 ## Estado do grafo do topo
 
-`EstadoMultiagente` em `grafo.py`. Contadores e tetos usados pelas arestas (que só chamam as funções de
-`dominio/parada.py`): `rodada` (até 8),
-`reprovacoes_testador` (até 2), `pista_usada` (no máximo uma), `tentativas_sintese` (no máximo duas),
-`especialistas_executados` (os três antes do consenso).
+`MultiagentState` em `graph.py`. Contadores e tetos usados pelas arestas (que só chamam as funções de
+`domain/stopping.py`): `round_number` (até 8),
+`tester_rejections` (até 2), `used_hint` (no máximo uma), `synthesis_attempts` (no máximo duas),
+`executed_specialists` (os três antes do consenso).
 
 ## Grafo de topologia
 
-Entidades `Group`, `Component`, `Resource` e `ModoDeFalha`; relações `ownerOf`, `dependsOn`, `consumesApi`,
-`hasPart`, `documentadoEm`. Montado sem LLM a cada início; nunca lê `incidentes` com `cenario IS NOT NULL`.
+Entidades `Group`, `Component`, `Resource` e `FailureMode`; relações `ownerOf`, `dependsOn`, `consumesApi`,
+`hasPart`, `documentedIn`. Montado sem LLM a cada início; nunca lê `incidentes` com `cenario IS NOT NULL`.

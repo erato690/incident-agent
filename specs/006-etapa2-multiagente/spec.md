@@ -10,8 +10,8 @@
 006-etapa2-multiagente), cobrindo as Partes 1 a 5 do enunciado em
 specs/notas/enunciado-langgraph-multiagente.md. Fonte das decisões: HANDOFF.md seção 'Decisões tomadas' e
 docs/desenho-etapa2/index.html. O agente da Etapa 1 deixa de existir na main e fica só na branch
-etapa-1-monolito; os componentes reaproveitados (memoria.py, auditor.py, postmortem.py, acoes.py, ferramentas,
-barreiras, dados_dummy) evoluem. A Fatia 1 já escrita em agente/multiagente/ será conciliada depois com
+etapa-1-monolito; os componentes reaproveitados (memory.py, auditor.py, postmortem.py, actions.py, tools,
+barreiras, dados_dummy) evoluem. A Fatia 1 já escrita em agent/multiagent/ será conciliada depois com
 speckit-converge. Entrega: segunda 21/12/2026 23:59, com notebook por seção e índice rubrica→célula como na
 Etapa 1, relatório PDF e vídeo."
 
@@ -268,7 +268,7 @@ célula apontada e saída.
   seguido de autocrítica (Reflexion) com no máximo 3 iterações. Dados MUST usar Plan-and-Execute, encerrando em
   1 passo quando o banco está normal. Código MUST ser uma cadeia fixa sem laço.
 - **FR-005**: Quando os especialistas divergirem, o sistema MUST resolver por consenso ponderado: placar
-  `Σ peso × confiança`, peso 1.0 dentro do domínio do especialista e 0.5 fora, debate quando a margem
+  `Σ weight × confidence`, peso 1.0 dentro do domínio do especialista e 0.5 fora, debate quando a margem
   normalizada for menor que 0.15, até 5 rodadas. Votos, pesos e justificativas de cada rodada MUST ficar no
   estado.
 - **FR-006**: Um Testador MUST transformar a hipótese vencedora em checagens falsificáveis, executadas por
@@ -408,11 +408,11 @@ célula apontada e saída.
 
 - Fontes de dados só de `dados_dummy` (cenários, índice FAISS, `incidentes.db`), como o enunciado pede
   ("alternativas dummy funcionais").
-- A interface web existente (`app/`) continua e passa a chamar o grafo novo; a CLI é a alternativa para o vídeo.
+- A interface web existente (`app/`) chama o grafo novo; a CLI é a alternativa para o vídeo.
 - O notebook da Etapa 1 depende do código que sai da `main` e não roda mais nela; o notebook desta etapa é novo.
-- A Fatia 1 já escrita em `agente/multiagente/` (contratos, topologia, histórico, `AgentTool`, especialistas,
+- A Fatia 1 já escrita em `agent/multiagent/` (contratos, topologia, histórico, `AgentTool`, especialistas,
   9 testes) é o ponto de partida e será conciliada com esta spec pelo `/speckit-converge`.
-- Nomes de domínio em português, como na Etapa 1; inglês só no que vem das bibliotecas ou dos padrões da aula.
+- Identificadores do código em inglês, com os termos de `docs/glossario.md`; documentação, texto mostrado ao usuário e dados em português.
 - A versão monolítica roda a partir da branch `etapa-1-monolito` para a comparação; publicar essa branch é um
   push e depende de confirmação do Rafael.
 - A CLI do Supabase (`supabase-bin`, AUR) ainda não está instalada e só é necessária para o modo produção.

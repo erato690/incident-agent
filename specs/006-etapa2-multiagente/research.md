@@ -20,20 +20,20 @@ abertos e decisões que dependem do Rafael.
 
 ### R2. O que vai para o Supabase no modo produção
 
-- **Contexto**: o `HANDOFF.md` diz que memória e documentos vão para o Supabase. O `MemoriaLongoPrazo`
-  (`agente/memoria.py`) cria o `InMemoryVectorStore` dentro do construtor e lê o registro interno do store
+- **Contexto**: o `HANDOFF.md` diz que memória e documentos vão para o Supabase. O `LongTermMemory`
+  (`agent/memory.py`) cria o `InMemoryVectorStore` dentro do construtor e lê o registro interno do store
   (`self._store.store`) em três lugares, para atualizar metadados sem reembedar e listar episódios. Trocar
   o backend não é só passar outro store.
 - **Opções**:
   - A. Só os documentos (runbooks, o RAG) no Supabase. A memória continua em memória com persistência em
     JSON, e o relatório diz isso como limitação. Atende a 4.3, que fala de recuperação de conhecimento.
-  - B. Documentos e memória no Supabase. Exige mudar o `MemoriaLongoPrazo` para receber o store e trocar as
+  - B. Documentos e memória no Supabase. Exige mudar o `LongTermMemory` para receber o store e trocar as
     três leituras internas por operações do store (atualizar metadado vira regravar o documento, com nova
     chamada de embedding).
 - **Recomendação**: A, pelo prazo e porque a memória está pronta e testada; B mexe no componente que o
   enunciado pede para não reconstruir.
 - **Decisão (Rafael, 2026-12-18)**: B, documentos e memória no Supabase, como estava no desenho. O
-  `MemoriaLongoPrazo` passa a receber o vector store pelo construtor (padrão: o `InMemoryVectorStore` de
+  `LongTermMemory` passa a receber o vector store pelo construtor (padrão: o `InMemoryVectorStore` de
   hoje), e as três leituras do registro interno viram operações do store (`get_by_ids`, regravar o
   documento ao mudar metadado, listar por filtro de metadado). Indexação, resolvedor, validade e ranking não
   mudam, então a memória continua sendo o componente pronto que o enunciado pede.
@@ -50,14 +50,14 @@ abertos e decisões que dependem do Rafael.
 - **Recomendação**: A, porque cobre a web com pouca mudança e o vídeo pode usar qualquer uma das duas.
 - **Decisão (Rafael, 2026-12-18)**: A.
 
-### R4. Gabarito dos cenários no `consultar_sql`
+### R4. Gabarito dos cenários no `query_sql`
 
-- **Contexto**: o especialista de Dados usa o `consultar_sql` (`agente/sql.py`), que lia a tabela
+- **Contexto**: o especialista de Dados usa o `query_sql` (`agent/sql.py`), que lia a tabela
   `incidentes` inteira. As 8 linhas com `cenario` preenchido trazem a causa exata de cada cenário de teste.
   Com elas o agente acharia a causa lendo a resposta, e a avaliação ficaria inflada. A topologia já ignora
   essas linhas.
 - **Opções**:
-  - A. Filtrar: o `consultar_sql` só enxerga incidentes com `cenario IS NULL`, sem a coluna `cenario`.
+  - A. Filtrar: o `query_sql` só enxerga incidentes com `cenario IS NULL`, sem a coluna `cenario`.
   - B. Deixar como está.
 - **Recomendação**: A, porque segue a regra que a topologia já cumpre e deixa a avaliação honesta.
 - **Decisão (Rafael, 2026-12-18)**: A.
@@ -89,9 +89,9 @@ abertos e decisões que dependem do Rafael.
 ### T2. Ordem da remoção da Etapa 1
 
 - **Decisão**: os módulos do monólito que a interface web e os testes de conversa ainda usam
-  (`agente_react.py`, `integrado.py`, `pipeline.py`, `conversa.py`, `bateria.py`) e os testes deles saem só
+  (`react_agent.py`, `integrated_agent.py`, `pipeline.py`, `conversation.py`, `message_suite.py`) e os testes deles saem só
   na última fatia, depois que o grafo novo atende a interface web e a CLI. Antes disso, as peças que o grafo
-  reaproveita (`_episodio_confirmado`, `montar_registrador`, `SISTEMA_REGISTRO_FATO`, `INTENCOES_FIXAS`)
+  reaproveita (`_confirmed_episode`, `build_recorder`, `SYSTEM_RECORD_FACT`, `FIXED_INTENTS`)
   vão para módulos da Etapa 2. A avaliação da V1 roda da branch `etapa-1-monolito` e não depende deles na
   `main`. `classico.py` e `chains.py` não estão na `main`.
 - **Motivo**: até lá eles sustentam a interface web e são a referência de comportamento das barreiras.
@@ -102,21 +102,21 @@ abertos e decisões que dependem do Rafael.
 ### T3. Barreiras dentro do grafo
 
 - **Decisão**: máscara, mensagem vazia, moderação e NLU viram nós do grafo do topo, chamando as funções que
-  já existem (`agente/mascara.py`, `agente/moderacao.py`, prompts de NLU de `agente/prompts.py`,
-  `agente/qualidade.py`).
+  já existem (`agent/masking.py`, `agent/moderation.py`, prompts de NLU de `agent/prompts.py`,
+  `agent/quality.py`).
 - **Motivo**: o 1.1 pede que o grafo reproduza os passos do agente anterior, e o checkpointer passa a
   guardar o estado da entrada também.
 
 ### T4. Testes sem chave
 
-- **Decisão**: as regras de `dominio/` são testadas como funções puras, sem grafo e sem modelo; todo nó com
+- **Decisão**: as regras de `domain/` são testadas como funções puras, sem grafo e sem modelo; todo nó com
   LLM recebe o modelo por injeção, e os testes do grafo usam modelos falsos determinísticos, como os 9 testes
   da Fatia 1. O A2A roda em memória com `httpx.ASGITransport`.
 - **Motivo**: a constitution exige teste offline das regras dos princípios II, IV e XI.
 
 ### T5. Resposta para a interface e a CLI
 
-- **Decisão**: um adaptador converte o estado final do grafo em `RespostaTurno`, que a interface já
+- **Decisão**: um adaptador converte o estado final do grafo em `TurnResponse`, que a interface já
   desenha, com os campos novos opcionais (pausa, consenso, veredito do Testador, status da causa).
 - **Motivo**: a interface continua funcionando sem reescrever o front; os campos novos aparecem quando
   existem.
@@ -130,10 +130,10 @@ abertos e decisões que dependem do Rafael.
 ### T8. Organização pattern-first
 
 - **Decisão**: as regras de domínio (peso de autoridade, placar e margem do consenso, veredito do Testador,
-  parada e tetos, checagens do auditor de fidelidade, status da causa) ficam em `agente/multiagente/dominio/`,
-  em Python puro. `contratos.py` fica só com Pydantic; o `EstadoMultiagente`, que usa `add_messages` do
-  LangGraph, vai para `grafo.py`. Os nós do grafo e os adaptadores do Testador (LangGraph e ADK) só chamam o
-  domínio. Um teste falha se `dominio/` ou `contratos.py` importarem `langgraph` ou `google.adk`.
+  parada e tetos, checagens do auditor de fidelidade, status da causa) ficam em `agent/multiagent/domain/`,
+  em Python puro. `contracts.py` fica só com Pydantic; o `MultiagentState`, que usa `add_messages` do
+  LangGraph, vai para `graph.py`. Os nós do grafo e os adaptadores do Testador (LangGraph e ADK) só chamam o
+  domínio. Um teste falha se `domain/` ou `contracts.py` importarem `langgraph` ou `google.adk`.
 - **Motivo**: é o princípio pattern-first da Aula 8 §5 (núcleo puro e contratos explícitos primeiro, o
   framework como camada fina); as regras passam a ser testadas sem montar o grafo, e o Testador em dois
   frameworks reaproveita o mesmo núcleo.
@@ -142,8 +142,8 @@ abertos e decisões que dependem do Rafael.
 
 ### T7. Esquema da análise
 
-- **Decisão**: a `AnaliseIncidente` ganha `status_causa` (`afirmada`, `provavel`, `inconclusiva`),
-  `lacunas`, `verificado` e `nao_verificado`, e `revisada`.
+- **Decisão**: a `IncidentAnalysis` ganha `cause_status` (`asserted`, `probable`, `inconclusive`),
+  `gaps`, `verified` e `unverified`, e `reviewed`.
 - **Motivo**: são as saídas que o desenho aprovado já descreve (Testador com três resultados, pausa humana,
   Revisor); sem elas a análise não distingue causa provada de provável.
 

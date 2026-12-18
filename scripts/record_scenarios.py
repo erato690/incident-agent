@@ -1,6 +1,7 @@
 """Grava `dados_dummy/cenarios/<id>.json` a partir da API do incident-shop (contrato 1.0.0).
 
-Uso: python scripts/record_scenarios.py [--url http://localhost:8765] [--saida dados_dummy/cenarios]
+Uso: python scripts/record_scenarios.py [--url http://localhost:8765]
+    [--output dados_dummy/cenarios]
 
 Cada arquivo tem {"cenario", "logs", "metricas", "deploys"}: o item de GET /cenarios e os
 corpos de GET /logs (limite=5000), /metricas e /deploys do cenário. A API é determinística,
@@ -46,7 +47,7 @@ def record(url: str, output_dir: Path, client: httpx.Client | None = None) -> li
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--url", default=os.environ.get("LOJA_URL", DEFAULT_URL))
-    parser.add_argument("--saida", dest="output_dir", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--output", dest="output_dir", type=Path, default=DEFAULT_OUTPUT)
     arguments = parser.parse_args()
     for path in record(arguments.url, arguments.output_dir):
         print(f"{path} ({path.stat().st_size} bytes)")

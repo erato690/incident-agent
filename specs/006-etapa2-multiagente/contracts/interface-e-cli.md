@@ -1,10 +1,10 @@
 # Contrato: interface web e CLI
 
-As duas chamam `agente/multiagente/execucao.py`, que roda o grafo do topo numa thread por sessão.
+As duas chamam `agent/multiagent/execution.py`, que roda o grafo do topo numa thread por sessão.
 
 ## Execução
 
-- `executar_turno(session_id, texto) -> RespostaTurno` e `transmitir_turno(session_id, texto)`, que gera
+- `execute_turn(session_id, text) -> TurnResponse` e `stream_turn(session_id, text)`, que gera
   eventos.
 - Uma mensagem na mesma sessão com outra em andamento espera a atual terminar (`asyncio.Lock` por
   `thread_id`).
@@ -17,14 +17,14 @@ As duas chamam `agente/multiagente/execucao.py`, que roda o grafo do topo numa t
 
 | Evento | Quando |
 |---|---|
-| `etapa` | cada nó começa (barreiras, router, enriquecer, consenso, testador, sintetizar, revisar) |
-| `delegacao` | o Supervisor chama um especialista |
-| `achado` | um especialista devolve o `Achado` |
+| `stage` | cada nó começa (barreiras, `router`, `enrich`, `consensus`, `tester_a2a`, `synthesize`, `review`) |
+| `delegation` | o Supervisor chama um especialista |
+| `finding` | um especialista devolve o `Finding` |
 | `token` | tokens do Sintetizador |
-| `pausa` | `interrupt` com o `PausaHumana` |
-| `resposta` | `RespostaTurno` final |
+| `pause` | `interrupt` com o `HumanPause` |
+| `response` | `TurnResponse` final |
 
 ## CLI
 
-`python scripts/conversar.py [--sessao ID] [--cenario NOME] [--modo dummy|producao]`: lê do terminal,
+`python scripts/converse.py [--session ID] [--scenario NOME] [--mode dummy|production]`: lê do terminal,
 imprime os eventos e, numa pausa, mostra as opções e lê a resposta.

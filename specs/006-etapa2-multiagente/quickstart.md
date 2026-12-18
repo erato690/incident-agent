@@ -15,37 +15,37 @@
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 ```
 
-Esperado: tudo verde. Os testes de `tests/test_multiagente_*.py` cobrem as regras de parada, consenso,
+Esperado: tudo verde. Os testes de `tests/test_multiagent_*.py` cobrem as regras de parada, consenso,
 veredito do Testador, pausa humana, auditor de fidelidade e Revisor, sem chave.
 
 ## 2. Uma investigação pela CLI
 
 ```bash
-.venv/bin/python scripts/conversar.py --cenario gateway_fora
+.venv/bin/python scripts/converse.py --scenario gateway_fora
 > a pedidos-api está devolvendo 500 desde as 15h
 ```
 
-Esperado: eventos de delegação e achado dos três especialistas, consenso, veredito `aprovado`, análise com
+Esperado: eventos de delegação e achado dos três especialistas, consenso, veredito `approved`, análise com
 `dependencia_externa` e ações sugeridas.
 
 ## 3. Retomar a conversa
 
-Rode o passo 2 com `--sessao teste1`, saia, rode de novo com `--sessao teste1` e pergunte "e qual era o
+Rode o passo 2 com `--session teste1`, saia, rode de novo com `--session teste1` e pergunte "e qual era o
 serviço?". Esperado: a resposta usa o turno anterior.
 
 ## 4. Pausa humana
 
 Na mesma sessão: "confirmo a causa: gateway PagaFácil fora". Esperado: pausa com a proposta e as opções
-`aprovar`, `editar`, `rejeitar`; `aprovar` leva a PASS do auditor e à gravação com quem aprovou.
+`approve`, `edit`, `reject`; `approve` leva a PASS do auditor e à gravação com quem aprovou.
 
 ## 5. Testador por A2A
 
 ```bash
-.venv/bin/uvicorn agente.multiagente.testador.servidor:app --port 9999
+.venv/bin/uvicorn agent.multiagent.tester.server:app --port 9999
 curl http://127.0.0.1:9999/.well-known/agent-card.json
 ```
 
-Esperado: o cartão com a skill `verificar_hipotese`. Trocar a implementação para ADK não muda o cartão.
+Esperado: o cartão com a skill `verify_hypothesis`. Trocar a implementação para ADK não muda o cartão.
 
 ## 6. Servidor da LangGraph Platform
 
@@ -58,8 +58,8 @@ Esperado: o assistant do grafo do topo aparece; um run numa thread devolve a mes
 ## 7. Avaliação
 
 ```bash
-.venv/bin/python scripts/avaliar_multiagente.py            # local, sem envio
-ENVIAR_LANGSMITH=1 .venv/bin/python scripts/avaliar_multiagente.py
+.venv/bin/python scripts/evaluate_multiagent.py            # local, sem envio
+ENVIAR_LANGSMITH=1 .venv/bin/python scripts/evaluate_multiagent.py
 ```
 
 Esperado: tabela por resposta, passo e trajetória; o envio ao LangSmith só com a chave e a confirmação do

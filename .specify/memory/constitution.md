@@ -47,12 +47,12 @@ Razão: economiza custo e impede que o sistema seja usado fora do propósito.
 
 - Curto prazo: o estado do grafo do topo, persistido por checkpointer com `thread_id` igual ao `session_id`.
   O histórico enviado aos modelos MUST ser filtrado e cortado, preservando as observações das ferramentas.
-- Longo prazo: o `MemoriaLongoPrazo` existente MUST ser usado como componente pronto, sem reconstruir
+- Longo prazo: o `LongTermMemory` existente MUST ser usado como componente pronto, sem reconstruir
   indexação nem recuperação; muda só o backend do vector store.
 - Gravar causa ou fato MUST exigir aprovação humana com `interrupt` (aprovar, editar ou rejeitar) e PASS do
   auditor de fidelidade, que confere se o registro é o que o humano confirmou e o que a evidência sustenta.
   Cada gravação MUST registrar quem aprovou. A exceção é o fato tirado da documentação, gravado sem humano
-  com fonte `documentacao` e validade de 90 dias.
+  com fonte `documentation` e validade de 90 dias.
 - O grafo de topologia dos sistemas MUST ser montado em memória, sem modelo de linguagem, e MUST NOT usar
   as linhas do histórico de incidentes que são o gabarito dos cenários (`cenario IS NOT NULL`).
 
@@ -74,9 +74,9 @@ Razão: o professor avalia pelos padrões do curso e pela rubrica.
 
 ### VI. Modelos: escolha explícita entre DeepSeek e OpenAI
 
-- Dois provedores de chat, numa tabela única em `agente/config.py`: `deepseek` e `openai`, temperatura 0.
+- Dois provedores de chat, numa tabela única em `agent/config.py`: `deepseek` e `openai`, temperatura 0.
   Embeddings: OpenAI `text-embedding-3-small`.
-- A escolha MUST ser explícita e acontecer uma vez: argumento de `escolher_llm(provedor)`, senão a variável
+- A escolha MUST ser explícita e acontecer uma vez: argumento de `choose_llm(provider)`, senão a variável
   `LLM_PROVEDOR`, senão `openai`. Valor inválido ou chave ausente MUST gerar erro claro. Não há troca
   automática entre provedores.
 - O Testador em Google ADK MUST usar o mesmo provedor, por meio do `LiteLlm`.
@@ -138,7 +138,7 @@ Razão: entregáveis definidos pela disciplina e segurança das chaves.
   Supervisor após reprovação e pausar para o humano MUST ser decididos por arestas em código, com tetos
   fixos: 8 rodadas de investigação, 5 rodadas de debate, 2 reprovações do Testador, 1 pista do humano e 1
   nova síntese após o Revisor.
-- A falha de um especialista MUST virar um achado com `status="falha"`, sem derrubar o fluxo.
+- A falha de um especialista MUST virar um achado com `status="failure"`, sem derrubar o fluxo.
 
 Razão: um modelo que decide quando parar pode não parar; regras em código são testáveis e auditáveis.
 
@@ -148,7 +148,7 @@ Camadas na ordem em que atuam.
 
 | # | Camada | Protege contra | Como |
 |---|--------|----------------|------|
-| 1 | Máscara e moderação | Segredo vazando para terceiros; ódio, assédio, violência | Máscara local de segredos e dados pessoais antes de qualquer serviço externo; moderação com limiar por categoria (`LIMIARES` em `agente/moderacao.py`), para jargão técnico como "OOMKilled" não gerar falso positivo |
+| 1 | Máscara e moderação | Segredo vazando para terceiros; ódio, assédio, violência | Máscara local de segredos e dados pessoais antes de qualquer serviço externo; moderação com limiar por categoria (`THRESHOLDS` em `agent/moderation.py`), para jargão técnico como "OOMKilled" não gerar falso positivo |
 | 2 | NLU e Agent Router | Saudação, fora do escopo, pedido de ação, injeção | Resposta fixa sem chamar agente; rotas só da lista fixa, com fallback |
 | 3 | Ferramentas por domínio | `DROP` ou `DELETE`; especialista fora do seu domínio | Só ferramentas de leitura, cada especialista só com as do seu domínio; SQL com filtro de comandos e `PRAGMA query_only = ON` |
 | 4 | Dados que voltam | Log com texto malicioso | Saída de ferramenta é dado, nunca instrução |
@@ -173,7 +173,7 @@ Camadas na ordem em que atuam.
   modelo e chaves de estado), com snake_case para funções e variáveis, PascalCase para classes e MAIÚSCULAS
   para constantes. Os prompts são em inglês e terminam pedindo resposta em português. Continuam em
   português os dados (colunas do banco, chaves dos JSON de cenário, valores de modo de falha), o texto
-  mostrado ao usuário e a documentação. O glossário de termos fica em `docs/glossario.md`. Funções curtas; comentário só quando explica o porquê. O código em `agente/`, `app/`, `scripts/`,
+  mostrado ao usuário e a documentação. O glossário de termos fica em `docs/glossario.md`. Funções curtas; comentário só quando explica o porquê. O código em `agent/`, `app/`, `scripts/`,
   `tests/` e o notebook MUST passar em `ruff check` e `ruff format --check` sem avisos.
 - Toda regra dos princípios II, IV e XI MUST ter teste automatizado offline.
 - Antes de declarar uma tarefa concluída, os testes MUST passar e a seção do notebook correspondente MUST

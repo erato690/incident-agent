@@ -16,6 +16,7 @@ mesmo nome no código.
 | resposta | response (do agente), answer (texto final) |
 | conversa | conversation |
 | ferramenta | tool |
+| nome da ferramenta | tool_name |
 | observação | observation |
 | trajetória | trajectory |
 | passo | step |
@@ -77,7 +78,7 @@ mesmo nome no código.
 | enriquecimento | enrichment |
 | despachar | dispatch |
 | executar | execute |
-| rodada | round |
+| rodada | round (em nomes compostos, como `rounds` e `max_rounds`), round_number (variável do estado) |
 | fato novo | new_fact |
 | consenso | consensus |
 | placar | scoreboard |
@@ -107,6 +108,45 @@ mesmo nome no código.
 | construir | build |
 | formatação | formatting |
 | modo de falha | failure_mode |
+| rótulo de exibição | label |
+| evento (do streaming) | event |
+| etapa (evento de progresso) | stage |
+| delegação | delegation |
+| coleta | collection |
+| autoridade | authority |
+| votos, vencedora, empatadas | votes, winner, tied |
+| reprovação | rejection |
+| teto | limit |
+| motivo (da pausa) | reason |
+| proposta | proposal |
+| opção (da pausa) | option |
+| aprovar, editar, rejeitar | approve, edit, reject |
+| confirmar | confirm |
+| texto (da resposta humana) | text |
+| quem aprovou | who (resposta humana), approved_by (gravação) |
+| verificado, não verificado | verified, unverified |
+| revisada, não revisada | reviewed, unreviewed |
+| checagem passou, falhou, não testável | passed, failed, untestable |
+| apoia, refuta, neutra | supports, refutes, neutral |
+| status da causa | cause_status |
+| contexto | context |
+| horário | time_of_day |
+| linha de log principal | main_log_line |
+| memória compartilhada | shared_memory |
+| entrada (barreiras e router) | entry |
+| escrita (gravação protegida) | writing |
+| execução | execution |
+| produção (modo) | production |
+| modo | mode |
+| provedor | provider |
+| implementação | implementation |
+| servidor, cliente | server, client |
+| documentação (fonte do fato) | documentation |
 
 Os valores de modo de falha (`pool_conexoes`, `banco_lento` e os outros seis) são dados: vêm da coluna
-`categoria` do banco e continuam em português.
+`categoria` do banco e continuam em português. O mesmo vale para as tabelas e colunas do banco, as chaves
+dos JSON de cenário, as severidades, os nomes das variáveis de ambiente (`LLM_PROVEDOR`, `LOJA_URL`,
+`CENARIO`) e os caminhos da API HTTP (`/api/sessoes`).
+
+Os rótulos em português dos valores internos (por exemplo `low` mostrado como `baixo`) ficam em
+`agent/labels.py`, só para exibição.

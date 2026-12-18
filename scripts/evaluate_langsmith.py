@@ -1,8 +1,8 @@
-"""Avalia o agente integrado nos cenários: local por padrão; `--enviar` publica no LangSmith.
+"""Avalia o agente integrado nos cenários: local por padrão; `--send` publica no LangSmith.
 
-Uso: .venv/bin/python scripts/evaluate_langsmith.py [--enviar] [--prefix fase5]
+Uso: .venv/bin/python scripts/evaluate_langsmith.py [--send] [--prefix fase5]
 
-O rastreamento fica desligado (LANGSMITH_TRACING=false) na avaliação local. Com `--enviar`, só o
+O rastreamento fica desligado (LANGSMITH_TRACING=false) na avaliação local. Com `--send`, só o
 envio (dataset + experimento) roda com o rastreamento ligado; falha do LangSmith (429, cota,
 rede) vira aviso e o script termina sem erro.
 """
@@ -49,7 +49,7 @@ def build_target() -> Callable[[dict], dict]:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--enviar", dest="send", action="store_true", help="envia ao LangSmith (ação externa)"
+        "--send", dest="send", action="store_true", help="envia ao LangSmith (ação externa)"
     )
     parser.add_argument("--prefix", dest="prefix", default="fase5")
     args = parser.parse_args(argv)

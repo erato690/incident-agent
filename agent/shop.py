@@ -4,9 +4,9 @@ Segue o contrato 1.1.0 do `incident-shop` (`docs/contrato-api.md`; a rota
 `/estatisticas_banco` é o acréscimo da 1.1.0, em `specs/004-*/contracts/`). Duas fontes, mesma
 interface:
 
-- `ShopSource.ao_vivo(url, cenario)`: `GET /logs`, `/metricas`, `/deploys` e
+- `ShopSource.live(url, cenario)`: `GET /logs`, `/metricas`, `/deploys` e
   `/estatisticas_banco` com `cenario`, `servico`, `nivel`, `metrica` e `limite` na query.
-- `ShopSource.gravada(cenario)`: lê `dados_dummy/cenarios/<id>.json`, gravado por
+- `ShopSource.recorded(cenario)`: lê `dados_dummy/cenarios/<id>.json`, gravado por
   `scripts/record_scenarios.py` no formato
   `{"cenario": <item de GET /cenarios>, "logs": <corpo de GET /logs>,
     "metricas": <corpo de GET /metricas>, "deploys": <corpo de GET /deploys>,
