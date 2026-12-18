@@ -73,19 +73,19 @@ th{font-weight:600}
 <h2>Uma arquitetura por especialista</h2>
 <div class="arqs">
 <div class="arq"><h3>Observabilidade · ReAct com Reflexion</h3>
-<div class="flow"><span>agente</span><span>tools_condition</span><span>ToolNode</span><span>refletir</span><span>should_continue</span></div>
-<p>O ReAct busca logs e métricas. Depois <code>refletir</code> critica a leitura com uma <code>ReflectionCritique</code>. Reprovado, volta ao ReAct com o feedback; para em <code>is_approved or iteration &gt;= max_iterations</code>, com <code>max_iterations = 3</code>, o valor da Aula 2.</p>
+<div class="flow"><span>agent</span><span>tools_condition</span><span>ToolNode</span><span>reflect</span><span>should_continue</span></div>
+<p>O ReAct busca logs e métricas. Depois <code>reflect</code> critica a leitura com uma <code>ReflectionCritique</code>. Reprovado, volta ao ReAct com o feedback; para em <code>is_approved or iteration &gt;= max_iterations</code>, com <code>max_iterations = 3</code>, o valor da Aula 2.</p>
 <p class="note">Por quê: logs e métricas têm ruído, e o erro típico é confundir sintoma com causa ou olhar a janela errada.</p></div>
 <div class="arq"><h3>Dados · Plan-and-Execute</h3>
-<div class="flow"><span>planejar</span><span>executar consulta</span><span>replanejar</span><span>concluir</span></div>
+<div class="flow"><span>make_plan</span><span>execute</span><span>replan</span><span>concluir</span></div>
 <p>Monta o roteiro de diagnóstico do banco (estatísticas das tabelas, conexões, locks, índices em andamento), executa uma consulta por vez e replaneja quando o resultado surpreende.</p>
 <p class="note">Por quê: é um objetivo de várias etapas com roteiro conhecido (Aula 2 §5). O replanejamento já é a autocrítica, então não leva Reflexion.</p></div>
 <div class="arq"><h3>Código · Chain</h3>
-<div class="flow"><span>listar_deploys</span><span>comparar_versoes</span><span>resumir diff</span></div>
+<div class="flow"><span>list_deploys</span><span>compare_versions</span><span>resumir diff</span></div>
 <p>Deploys na janela do incidente, diff do deploy mais próximo do início do sintoma e um LLM que resume o que mudou.</p>
 <p class="note">Por quê: o caminho é sempre o mesmo, não há decisão para o modelo tomar. Se o diff explica o sintoma, quem prova é o testador.</p></div>
 </div>
-<p class="note">O Redator do post-mortem não é agente: é o template em código de <code>agente/postmortem.py</code>, que só roda depois de uma causa confirmada.</p>
+<p class="note">O Redator do post-mortem não é agente: é o template em código de <code>agent/postmortem.py</code>, que só roda depois de uma causa confirmada.</p>
 
 <h2>Itens da rubrica 1.1 a 1.6</h2>
 <div class="scroll"><table class="stack">
@@ -93,20 +93,20 @@ th{font-weight:600}
 <tbody>
 <tr><td>1.1 StateGraph</td><td>O grafo do topo reproduz os passos atuais do agente: barreiras, roteamento, investigação e registro.</td></tr>
 <tr><td>1.2 Checkpointer e threads</td><td>Checkpointer no grafo do topo, com <code>thread_id = session_id</code>. Demonstração: interromper o processo e retomar a mesma conversa.</td></tr>
-<tr><td>1.3 Trimming, filtering</td><td>Num nó do grafo, reaproveitando o filtro de relevância e o <code>trim_messages</code> que já existem. <code>observacoes</code> fica fora do corte (D2).</td></tr>
+<tr><td>1.3 Trimming, filtering</td><td>Num nó do grafo, reaproveitando o filtro de relevância e o <code>trim_messages</code> que já existem. <code>observations</code> fica fora do corte (D2).</td></tr>
 <tr><td>1.4 LLM Call, Chain, Router</td><td>Classificação do agente atual (D3) e para onde cada parte foi no sistema novo.</td></tr>
-<tr><td>1.5 ReAct com ToolNode</td><td>O ReAct da observabilidade: <code>agente</code> → <code>tools_condition</code> → <code>ToolNode</code> → <code>agente</code>.</td></tr>
-<tr><td>1.6 Alternativa ao ReAct</td><td>Observabilidade com e sem <code>refletir</code>, nos 8 cenários. O Plan-and-Execute de Dados é a segunda alternativa.</td></tr>
+<tr><td>1.5 ReAct com ToolNode</td><td>O ReAct da observabilidade: <code>agent</code> → <code>tools_condition</code> → <code>ToolNode</code> → <code>agent</code>.</td></tr>
+<tr><td>1.6 Alternativa ao ReAct</td><td>Observabilidade com e sem <code>reflect</code>, nos 8 cenários. O Plan-and-Execute de Dados é a segunda alternativa.</td></tr>
 </tbody></table></div>
 
 <h2>Onde o código está hoje</h2>
 <ul>
-<li>O investigador é <code>create_agent(llm, ferramentas, system_prompt=...)</code> em <code>agente/agente_react.py:476</code>. Ele já roda sobre LangGraph, mas esconde o grafo: sem checkpointer, sem middleware.</li>
-<li>Em volta dele há lógica que hoje fica fora do grafo e vai virar nó ou aresta: novo pedido de JSON quando a saída vem inválida (<code>:389-402</code>), o <code>PEDIDO_INVESTIGAR</code> quando o modelo responde sem usar ferramenta (<code>:417-425</code>) e o <code>_garantir_acao</code> (<code>:434</code>).</li>
-<li>Limite de passos: <code>recursion_limit = 2*max_passos + 1</code> (<code>:374</code>), com <code>max_passos=12</code> no agente integrado. O grafo novo mantém essa conta para não quebrar <code>tests/test_agente_react.py:84</code>.</li>
-<li>Histórico: <code>InMemoryChatMessageHistory</code> por <code>session_id</code>, só em RAM (<code>agente/conversa.py:141</code>). Já existem filtro de relevância (<code>:158</code>), <code>trim_messages</code> com 16.000 tokens (<code>:146-153</code>) e resumo acima de 8 mensagens (<code>:203-228</code>).</li>
-<li>Trajetória: vem de um callback (<code>TrajetoriaCallback</code>), não do estado. O auditor, o post-mortem e a gravação do turno leem esse formato (<code>PassoTrajetoria</code>).</li>
-<li>Saída obrigatória: <code>ResultadoInvestigacao</code> com <code>analise</code> ou <code>erro</code>, e o runnable nunca levanta exceção (<code>:489</code>).</li>
+<li>O investigador é <code>create_agent(llm, tools, system_prompt=...)</code> em <code>agent/react_agent.py:476</code>. Ele já roda sobre LangGraph, mas esconde o grafo: sem checkpointer, sem middleware.</li>
+<li>Em volta dele há lógica que hoje fica fora do grafo e vai virar nó ou aresta: novo pedido de JSON quando a saída vem inválida (<code>:387-400</code>), o <code>INVESTIGATE_REQUEST</code> quando o modelo responde sem usar ferramenta (<code>:415-423</code>) e o <code>_ensure_action</code> (<code>:432</code>).</li>
+<li>Limite de passos: <code>recursion_limit = 2*max_steps + 1</code> (<code>:372</code>), com <code>max_steps=12</code> no agente integrado. O grafo novo mantém essa conta para não quebrar <code>tests/test_react_agent.py:84</code>.</li>
+<li>Histórico: <code>InMemoryChatMessageHistory</code> por <code>session_id</code>, só em RAM (<code>agent/conversation.py:143</code>). Já existem filtro de relevância (<code>:160</code>), <code>trim_messages</code> com 16.000 tokens (<code>:148-155</code>) e resumo acima de 8 mensagens (<code>:205-230</code>).</li>
+<li>Trajetória: vem de um callback (<code>TrajectoryCallback</code>), não do estado. O auditor, o post-mortem e a gravação do turno leem esse formato (<code>TrajectoryStep</code>).</li>
+<li>Saída obrigatória: <code>InvestigationResult</code> com <code>analise</code> ou <code>erro</code>, e o runnable nunca levanta exceção (<code>:487</code>).</li>
 </ul>
 
 <h2>Decisões</h2>
@@ -116,20 +116,20 @@ th{font-weight:600}
 <p><code>should_continue</code> encerra em <code>is_approved or iteration &gt;= max_iterations</code>, com <code>max_iterations = 3</code>.</p></div>
 
 <div class="dec"><span class="tag">D2 · aprovada</span>
-<h3>Campo <code>observacoes</code> no estado, fora do corte do trimming</h3>
+<h3>Campo <code>observations</code> no estado, fora do corte do trimming</h3>
 <p>O que a investigação descobre não pode sumir quando a janela de 16.000 tokens corta mensagens antigas.</p></div>
 
 <div class="dec"><span class="tag">D3 · decidida</span>
 <h3>Classificação do agente atual: Chain com um Router</h3>
 <div class="spec"><div>LLM Call</div><div>Chain</div><div class="here">Router</div><div>Agente (laço)</div></div>
-<p>O agente atual é uma Chain: sete passos fixos encadeados com <code>reduce(or_, etapas)</code> (<code>pipeline.py:579</code>). O passo 5 e os <code>RunnableBranch</code> do passo 6 escolhem o caminho pela intenção do NLU, um Router por regra fixa. Só o ramo da investigação tem laço. No sistema novo, esse roteador vira um Agent Router com whitelist de fluxos e o laço vira o supervisor com especialistas. A branch local <code>etapa-1-monolito</code> (commit <code>7a43911</code>) guarda o agente como ele era: é o "antes" do 5.2 e a V1 do 5.5.</p></div>
+<p>O agente atual é uma Chain: sete passos fixos encadeados com <code>reduce(or_, stages.values())</code> (<code>pipeline.py:594</code>). O passo 5 e os <code>RunnableBranch</code> do passo 6 escolhem o caminho pela intenção do NLU, um Router por regra fixa. Só o ramo da investigação tem laço. No sistema novo, esse roteador vira um Agent Router com whitelist de fluxos e o laço vira o supervisor com especialistas. A branch local <code>etapa-1-monolito</code> (commit <code>7a43911</code>) guarda o agente como ele era: é o "antes" do 5.2 e a V1 do 5.5.</p></div>
 
 <div class="dec"><span class="tag">D4 · decidida</span>
 <h3>Checkpointer no grafo do topo</h3>
-<p>Com barreiras, Router e investigação no mesmo grafo, o checkpointer fica no topo. A conversa inteira volta depois de reiniciar o processo, que é o que a 1.2 pede. <code>SqliteSaver</code> no modo dummy (o <code>MemorySaver</code> dos notebooks some ao reiniciar) e <code>PostgresSaver</code> no modo produção, no Postgres do Supabase local. O grafo nasce de uma factory <code>montar_grafo(use_checkpointer)</code>, como o <code>build_ops_graph</code> da Aula 6: sem checkpointer para o <code>langgraph dev</code>, com ele na execução local e nos testes.</p></div>
+<p>Com barreiras, Router e investigação no mesmo grafo, o checkpointer fica no topo. A conversa inteira volta depois de reiniciar o processo, que é o que a 1.2 pede. <code>SqliteSaver</code> no modo dummy (o <code>MemorySaver</code> dos notebooks some ao reiniciar) e <code>PostgresSaver</code> no modo produção, no Postgres do Supabase local. O grafo nasce de uma factory <code>build_graph(use_checkpointer)</code>, como o <code>build_ops_graph</code> da Aula 6: sem checkpointer para o <code>langgraph dev</code>, com ele na execução local e nos testes.</p></div>
 
 <h2>Comparação com e sem Reflexion</h2>
-<p>A observabilidade roda nos 8 cenários de <code>dados_dummy/cenarios</code>, com a etapa <code>refletir</code> ligada e desligada, com as mesmas perguntas. Para cada versão: causa correta, passos de ferramenta, tokens, latência e quantas rodadas de reflexão aconteceram. O texto do relatório sai desses números. Nenhum número foi medido ainda.</p>
+<p>A observabilidade roda nos 8 cenários de <code>dados_dummy/cenarios</code>, com a etapa <code>reflect</code> ligada e desligada, com as mesmas perguntas. Para cada versão: causa correta, passos de ferramenta, tokens, latência e quantas rodadas de reflexão aconteceram. O texto do relatório sai desses números. Nenhum número foi medido ainda.</p>
 
 <h2>A confirmar</h2>
 <ul>
@@ -192,8 +192,8 @@ th{font-weight:600}
 <polyline points="1082,830 1150,830 1150,547" fill="none" stroke="#1f2933" stroke-width="1.6" stroke-dasharray="8 6" marker-end="url(#ah)"/>
 <polyline points="1230,547 1230,1052 802,1052" fill="none" stroke="#1f2933" stroke-width="1.6" marker-end="url(#ah)"/>
 <rect x="40" y="1125" width="300" height="65" rx="10" fill="#e8e9ea" stroke="#5f6368" stroke-width="1.6" stroke-dasharray="8 6"/>
-<rect x="380" y="1125" width="330" height="65" rx="10" fill="#d9e7f8" stroke="#2a78d6" stroke-width="1.6"/>
-<rect x="750" y="1125" width="330" height="65" rx="10" fill="#e8e9ea" stroke="#5f6368" stroke-width="1.6"/>
+<rect x="365" y="1125" width="380" height="65" rx="10" fill="#d9e7f8" stroke="#2a78d6" stroke-width="1.6"/>
+<rect x="775" y="1125" width="330" height="65" rx="10" fill="#e8e9ea" stroke="#5f6368" stroke-width="1.6"/>
 <polyline points="770,638 770,577" fill="none" stroke="#1f2933" stroke-width="1.6" stroke-dasharray="8 6" marker-end="url(#ah)"/>
 <rect x="630" y="890" width="170" height="60" rx="10" fill="#d9e7f8" stroke="#2a78d6" stroke-width="1.6"/>
 <polyline points="592,920 628,920" fill="none" stroke="#1f2933" stroke-width="1.6" marker-end="url(#ah)"/>
@@ -216,23 +216,23 @@ th{font-weight:600}
 <text font-size="16" fill="#1f2933" text-anchor="middle"><tspan x="610.0" y="530.2">Supervisor (LLM, só despacha)</tspan><tspan x="610.0" y="550.2">chama os especialistas como AgentTool</tspan></text>
 <rect x="141.25" y="430.875" width="77.5" height="18.25" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="180.0" y="444.2">investigar</tspan></text>
-<text font-size="12" fill="#5f6368" text-anchor="start"><tspan x="50.0" y="627.4">especialistas em AgentTool (Aula 8 §4): erro vira Achado de falha</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="137.5" y="667.4">Observabilidade</tspan><tspan x="137.5" y="683.6">ReAct + Reflexion</tspan><tspan x="137.5" y="699.9">buscar_logs</tspan><tspan x="137.5" y="716.1">buscar_metricas</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="327.5" y="667.4">Dados</tspan><tspan x="327.5" y="683.6">Plan-and-Execute</tspan><tspan x="327.5" y="699.9">consultar_estatisticas_banco</tspan><tspan x="327.5" y="716.1">consultar_sql</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="517.5" y="667.4">Código</tspan><tspan x="517.5" y="683.6">Chain (sem laço)</tspan><tspan x="517.5" y="699.9">listar_deploys →</tspan><tspan x="517.5" y="716.1">comparar_versoes → resumo</tspan></text>
+<text font-size="12" fill="#5f6368" text-anchor="start"><tspan x="50.0" y="627.4">especialistas em AgentTool (Aula 8 §4): erro vira Finding com status failure</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="137.5" y="667.4">Observabilidade</tspan><tspan x="137.5" y="683.6">ReAct + Reflexion</tspan><tspan x="137.5" y="699.9">search_logs</tspan><tspan x="137.5" y="716.1">search_metrics</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="327.5" y="667.4">Dados</tspan><tspan x="327.5" y="683.6">Plan-and-Execute</tspan><tspan x="327.5" y="699.9">query_database_stats</tspan><tspan x="327.5" y="716.1">query_sql</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="517.5" y="659.4">Código</tspan><tspan x="517.5" y="675.6">Chain (sem laço)</tspan><tspan x="517.5" y="691.9">list_deploys →</tspan><tspan x="517.5" y="708.1">compare_versions →</tspan><tspan x="517.5" y="724.4">resumo</tspan></text>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="717.5" y="667.4">Testador TDG</tspan><tspan x="717.5" y="683.6">servidor A2A</tspan><tspan x="717.5" y="699.9">LLM gera checagens</tspan><tspan x="717.5" y="716.1">runner Python executa</tspan></text>
 <rect x="425.55" y="583.375" width="48.900000000000006" height="18.25" fill="#ffffff"/>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="450.0" y="596.7">Tarefa</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="450.0" y="596.7">Task</tspan></text>
 <rect x="555.55" y="583.375" width="48.900000000000006" height="18.25" fill="#ffffff"/>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="580.0" y="596.7">Achado</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="610.0" y="816.1">Consenso ponderado: os 3 especialistas votam</tspan><tspan x="610.0" y="832.4">avaliar (sem LLM) · debater (LLM, até 5 rodadas)</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="580.0" y="596.7">Finding</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="610.0" y="816.1">Consenso ponderado: os 3 especialistas votam</tspan><tspan x="610.0" y="832.4">evaluate (sem LLM) · debate (LLM, até 5 rodadas)</tspan></text>
 <rect x="438.35" y="765.9" width="163.3" height="18.2" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="520.0" y="779.2">fim coleta · hipóteses</tspan></text>
 <rect x="683.35" y="753.4" width="113.3" height="18.2" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="740.0" y="766.8">vencedora (A2A)</tspan></text>
-<text font-size="12" fill="#1f2933" text-anchor="middle"><tspan x="505.0" y="916.4">Sintetizador (LLM)</tspan><tspan x="505.0" y="931.4">AnaliseIncidente + ações</tspan></text>
+<text font-size="12" fill="#1f2933" text-anchor="middle"><tspan x="505.0" y="916.4">Sintetizador (LLM)</tspan><tspan x="505.0" y="931.4">IncidentAnalysis + ações</tspan></text>
 <text font-size="12" fill="#5f6368" text-anchor="start"><tspan x="690.0" y="884.4">aprovado</tspan></text>
-<text font-size="11" fill="#5f6368" text-anchor="start"><tspan x="45.0" y="810.5">Parada em código (2 arestas):</tspan><tspan x="45.0" y="824.2">1. Após especialista: sem fato_novo ou rodada ≥ 8</tspan><tspan x="45.0" y="838.0">   → quem não rodou roda → Consenso.</tspan><tspan x="45.0" y="851.7">2. Após Testador A2A: aprovado → Sintetizador;</tspan><tspan x="45.0" y="865.5">   reprovado → volta ao supervisor.</tspan><tspan x="45.0" y="879.2">   2ª reprovação ou nao_verificavel → interrupt:</tspan><tspan x="45.0" y="893.0">   o engenheiro confirma, dá pista ou encerra.</tspan><tspan x="45.0" y="906.7">Empate (5 rodadas): Testador checa as 2.</tspan></text>
+<text font-size="11" fill="#5f6368" text-anchor="start"><tspan x="45.0" y="810.5">Parada em código (2 arestas):</tspan><tspan x="45.0" y="824.2">1. Após especialista: sem new_fact ou rodada ≥ 8</tspan><tspan x="45.0" y="838.0">   → quem não rodou roda → Consenso.</tspan><tspan x="45.0" y="851.7">2. Após Testador A2A: aprovado → Sintetizador;</tspan><tspan x="45.0" y="865.5">   reprovado → volta ao supervisor.</tspan><tspan x="45.0" y="879.2">   2ª reprovação ou unverifiable → interrupt:</tspan><tspan x="45.0" y="893.0">   o engenheiro confirma, dá pista ou encerra.</tspan><tspan x="45.0" y="906.7">Empate (5 rodadas): Testador checa as 2.</tspan></text>
 <text font-size="16" fill="#1f2933" text-anchor="middle"><tspan x="610.0" y="1057.7">Resposta estruturada (streaming SSE)</tspan></text>
 <text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="985.0" y="498.3">autorização humana</tspan><tspan x="985.0" y="515.8">interrupt · authorize · resume</tspan></text>
 <text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="985.0" y="605.8">Auditor de fidelidade</tspan><tspan x="985.0" y="623.3">PASS grava · FAIL recusa</tspan></text>
@@ -255,8 +255,8 @@ th{font-weight:600}
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="1230.0" y="1056.2">documento</tspan></text>
 <text font-size="14" fill="#5f6368" text-anchor="start"><tspan x="40.0" y="1113.3">Estado e fontes</tspan></text>
 <text font-size="16" fill="#1f2933" text-anchor="middle"><tspan x="190.0" y="1152.7">Checkpointer SQLite no grafo do topo</tspan><tspan x="190.0" y="1172.7">thread_id = session_id</tspan></text>
-<text font-size="16" fill="#1f2933" text-anchor="middle"><tspan x="545.0" y="1152.7">Estado compartilhado</tspan><tspan x="545.0" y="1172.7">observacoes · trajetoria · achados · consenso</tspan></text>
-<text font-size="16" fill="#1f2933" text-anchor="middle"><tspan x="915.0" y="1152.7">Fontes só dummy</tspan><tspan x="915.0" y="1172.7">dados_dummy · FAISS · incidentes.db</tspan></text>
+<text font-size="16" fill="#1f2933" text-anchor="middle"><tspan x="555.0" y="1152.7">Estado compartilhado</tspan><tspan x="555.0" y="1172.7">observations · trajectory · findings · consensus</tspan></text>
+<text font-size="16" fill="#1f2933" text-anchor="middle"><tspan x="940.0" y="1152.7">Fontes só dummy</tspan><tspan x="940.0" y="1172.7">dados_dummy · FAISS · incidentes.db</tspan></text>
 <text font-size="13" fill="#5f6368" text-anchor="start"><tspan x="40.0" y="1227.3">Verde: chama LLM · Azul: nosso componente sem LLM · Laranja: resposta fixa ou humano · Cinza: armazenamento · Tracejado: retorno ou em aberto</tspan></text>
 <rect x="737.3" y="599.0" width="65.4" height="17.0" fill="#ffffff"/>
 <text font-size="12" fill="#1f2933" text-anchor="middle"><tspan x="770.0" y="611.4">reprovado</tspan></text>
@@ -270,13 +270,13 @@ th{font-weight:600}
 <ol>
 <li>A mensagem passa pelas barreiras determinísticas. O Agent Router lê a intenção e manda para "investigar".</li>
 <li>O enriquecimento, sem LLM, entrega a vizinhança do serviço afetado no grafo de topologia e o que a wiki sabe do assunto.</li>
-<li>O supervisor chama um especialista como ferramenta (<code>AgentTool</code>, <code>parallel_tool_calls=False</code>) com uma <code>Tarefa</code>. Um nó executor roda o especialista, responde à chamada e grava o <code>Achado</code> no estado; se o especialista quebrar, volta um <code>Achado</code> de falha e o grafo segue.</li>
-<li>Depois do primeiro achado da Observabilidade, um nó em código consulta a memória de longo prazo com a linha de log principal desse achado (o <code>consultar_memoria</code> foi calibrado com ela). Os episódios parecidos entram como contexto histórico.</li>
-<li>Depois de cada resposta, a aresta em código decide: volta ao supervisor enquanto houver <code>fato_novo</code> e <code>rodada &lt; max_rodadas</code> (8).</li>
+<li>O supervisor chama um especialista como ferramenta (<code>AgentTool</code>, <code>parallel_tool_calls=False</code>) com uma <code>Task</code>. Um nó executor roda o especialista, responde à chamada e grava o <code>Finding</code> no estado; se o especialista quebrar, volta um <code>Finding</code> de falha e o grafo segue.</li>
+<li>Depois do primeiro achado da Observabilidade, um nó em código consulta a memória de longo prazo com a linha de log principal desse achado (o <code>query_memory</code> foi calibrado com ela). Os episódios parecidos entram como contexto histórico.</li>
+<li>Depois de cada resposta, a aresta em código decide: volta ao supervisor enquanto houver <code>new_fact</code> e <code>round_number &lt; max_rounds</code> (8).</li>
 <li>Os três especialistas votam numa hipótese. O consenso soma peso vezes confiança, com peso pela autoridade no domínio, e abre rodadas de debate (até 5) se a margem for pequena.</li>
-<li>A hipótese vencedora vai ao Testador pelo A2A. Ele a transforma em checagens falsificáveis, e um runner em Python as executa. Reprovada, volta ao supervisor com a lacuna. Se parte da hipótese não é testável, o resultado é <code>nao_verificavel</code> e a decisão vai ao engenheiro.</li>
-<li>Aprovada, o Sintetizador (nó com LLM, sem ferramentas) monta a <code>AnaliseIncidente</code> com os achados e as ações sugeridas.</li>
-<li>O Revisor (<code>agente/auditor.py</code>) confere a análise contra os achados. Reprovada, volta ao Sintetizador uma vez; depois a resposta sai por streaming SSE.</li>
+<li>A hipótese vencedora vai ao Testador pelo A2A. Ele a transforma em checagens falsificáveis, e um runner em Python as executa. Reprovada, volta ao supervisor com a lacuna. Se parte da hipótese não é testável, o resultado é <code>unverifiable</code> e a decisão vai ao engenheiro.</li>
+<li>Aprovada, o Sintetizador (nó com LLM, sem ferramentas) monta a <code>IncidentAnalysis</code> com os achados e as ações sugeridas.</li>
+<li>O Revisor (<code>agent/auditor.py</code>) confere a análise contra os achados. Reprovada, volta ao Sintetizador uma vez; depois a resposta sai por streaming SSE.</li>
 </ol>
 
 <h2>Padrões e de onde vêm</h2>
@@ -313,15 +313,15 @@ th{font-weight:600}
 <div class="scroll"><table class="stack">
 <thead><tr><th>Worker</th><th>Arquitetura</th><th>Ferramentas</th></tr></thead>
 <tbody>
-<tr><td>Observabilidade</td><td>ReAct com Reflexion</td><td><code>buscar_logs</code>, <code>buscar_metricas</code></td></tr>
-<tr><td>Dados</td><td>Plan-and-Execute</td><td><code>consultar_estatisticas_banco</code>, <code>consultar_sql</code></td></tr>
-<tr><td>Código</td><td>Chain</td><td><code>listar_deploys</code>, <code>comparar_versoes</code></td></tr>
+<tr><td>Observabilidade</td><td>ReAct com Reflexion</td><td><code>search_logs</code>, <code>search_metrics</code></td></tr>
+<tr><td>Dados</td><td>Plan-and-Execute</td><td><code>query_database_stats</code>, <code>query_sql</code></td></tr>
+<tr><td>Código</td><td>Chain</td><td><code>list_deploys</code>, <code>compare_versions</code></td></tr>
 <tr><td>Testador (TDG)</td><td>Servidor A2A: LLM gera checagens, runner em Python executa. Fica fora das ferramentas do supervisor, para não pular o consenso.</td><td>as ferramentas de leitura acima</td></tr>
 </tbody></table></div>
 <p class="note">O porquê de cada arquitetura está na aba da Parte 1. Os cenários <code>certificado_expirado</code> e <code>gateway_fora</code> não têm deploy na janela e só têm evidência em logs e métricas, por isso ficam com a observabilidade. O post-mortem é template em código e só roda com causa confirmada.</p>
 
 <h2>Memória dos agentes</h2>
-<p>A memória de longo prazo é o <code>MemoriaLongoPrazo</code> que já existe, usado como componente pronto: o enunciado (l.15) pede RAG e memória vetorial "como componentes prontos (ferramentas ou nós), sem reconstruir indexação e recuperação". Muda só o backend do vector store: em memória no modo dummy, Supabase com pgvector no modo produção. Escrever na memória exige confirmação humana e passa pelo auditor. O fato que o <code>consultar_wiki</code> tira da documentação é gravado sem humano, com fonte <code>documentacao</code> e validade de 90 dias.</p>
+<p>A memória de longo prazo é o <code>LongTermMemory</code> que já existe, usado como componente pronto: o enunciado (l.15) pede RAG e memória vetorial "como componentes prontos (ferramentas ou nós), sem reconstruir indexação e recuperação". Muda só o backend do vector store: em memória no modo dummy, Supabase com pgvector no modo produção. Escrever na memória exige confirmação humana e passa pelo auditor. O fato que o <code>query_wiki</code> tira da documentação é gravado sem humano, com fonte <code>documentation</code> e validade de 90 dias.</p>
 <figure class="diag"><div class="scroll"><svg role="img" aria-label="Memória dos agentes: camadas, caminho de leitura pelo enriquecimento e caminhos de escrita com autorização humana e auditor; memória de longo prazo pronta e grafo de topologia em memória." data-fonte="diagrams/memoria-etapa2.excalidraw" viewBox="10 10 1260 866" xmlns="http://www.w3.org/2000/svg" font-family="Inter,Helvetica,Arial,sans-serif">
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10" fill="none" stroke="context-stroke" stroke-width="1.6"/></marker></defs>
 <rect x="20" y="20" width="1240" height="130" rx="10" fill="none" stroke="#5f6368" stroke-width="1.6"/>
@@ -364,39 +364,39 @@ th{font-weight:600}
 <polyline points="880,452 880,473" fill="none" stroke="#1f2933" stroke-width="1.6" marker-end="url(#ah)"/>
 <text font-size="14" fill="#5f6368" text-anchor="start"><tspan x="40.0" y="41.3">Camadas (Aula 3 §4.2)</tspan></text>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="180.0" y="85.5">Trabalho (privada)</tspan><tspan x="180.0" y="101.7">estado interno de cada worker</tspan><tspan x="180.0" y="118.0">mensagens do ReAct, plano</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="480.0" y="85.5">Trabalho (compartilhada)</tspan><tspan x="480.0" y="101.7">estado do grafo: observacoes ·</tspan><tspan x="480.0" y="118.0">achados · trajetoria</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="480.0" y="85.5">Trabalho (compartilhada)</tspan><tspan x="480.0" y="101.7">estado do grafo: observations ·</tspan><tspan x="480.0" y="118.0">findings · trajectory</tspan></text>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="780.0" y="85.5">Curto prazo</tspan><tspan x="780.0" y="101.7">checkpointer por thread_id</tspan><tspan x="780.0" y="118.0">(conversa retomável)</tspan></text>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="1090.0" y="85.5">Longo prazo</tspan><tspan x="1090.0" y="101.7">episódica (incidentes confirmados)</tspan><tspan x="1090.0" y="118.0">semântica (fatos com validade)</tspan></text>
-<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="640.0" y="593.3">Memória de longo prazo (pronta)</tspan><tspan x="640.0" y="610.8">MemoriaLongoPrazo: episódios e fatos</tspan><tspan x="640.0" y="628.3">vector store: InMemory no dummy,</tspan><tspan x="640.0" y="645.8">Supabase com pgvector na produção</tspan></text>
+<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="640.0" y="593.3">Memória de longo prazo (pronta)</tspan><tspan x="640.0" y="610.8">LongTermMemory: episódios e fatos</tspan><tspan x="640.0" y="628.3">vector store: InMemory no dummy,</tspan><tspan x="640.0" y="645.8">Supabase com pgvector na produção</tspan></text>
 <text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="1085.0" y="610.8">Documentação</tspan><tspan x="1085.0" y="628.3">índice FAISS (dados/)</tspan></text>
 <text font-size="16" fill="#1f2933" text-anchor="start" font-weight="600"><tspan x="40.0" y="190.2">Leitura (a cada investigação)</tspan></text>
 <text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="190.0" y="243.3">Enriquecimento (sem LLM)</tspan><tspan x="190.0" y="260.8">topologia e wiki, antes do supervisor</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="190.0" y="355.5">consultar_memoria (nó em código)</tspan><tspan x="190.0" y="371.7">após o 1º achado da Observabilidade,</tspan><tspan x="190.0" y="388.0">com a linha de log principal</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="190.0" y="475.5">consultar_wiki</tspan><tspan x="190.0" y="491.7">fato não vencido do assunto</tspan><tspan x="190.0" y="508.0">senão busca na documentação</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="190.0" y="355.5">query_memory (nó em código)</tspan><tspan x="190.0" y="371.7">após o 1º achado da Observabilidade,</tspan><tspan x="190.0" y="388.0">com a linha de log principal</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="190.0" y="475.5">query_wiki</tspan><tspan x="190.0" y="491.7">fato não vencido do assunto</tspan><tspan x="190.0" y="508.0">senão busca na documentação</tspan></text>
 <rect x="409.85" y="580.875" width="20.3" height="18.25" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="420.0" y="594.2">lê</tspan></text>
 <rect x="389.85" y="620.875" width="20.3" height="18.25" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="400.0" y="634.2">lê</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="190.0" y="623.0">contexto_memoria no estado</tspan><tspan x="190.0" y="639.2">marcado HISTÓRICO, não é</tspan><tspan x="190.0" y="655.5">observação atual</tspan></text>
-<text font-size="13" fill="#5f6368" text-anchor="start"><tspan x="40.0" y="702.4">O supervisor passa o contexto aos</tspan><tspan x="40.0" y="718.6">especialistas dentro da Tarefa.</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="190.0" y="623.0">memory_context no estado</tspan><tspan x="190.0" y="639.2">marcado HISTÓRICO, não é</tspan><tspan x="190.0" y="655.5">observação atual</tspan></text>
+<text font-size="13" fill="#5f6368" text-anchor="start"><tspan x="40.0" y="702.4">O supervisor passa o contexto aos</tspan><tspan x="40.0" y="718.6">especialistas dentro da Task.</tspan></text>
 <rect x="231.14999999999998" y="790.875" width="277.70000000000005" height="18.25" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="370.0" y="804.2">sem fato válido: busca na documentação</tspan></text>
 <text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="640.0" y="727.0">Grafo de topologia (em memória)</tspan><tspan x="640.0" y="744.5">sistemas e relações, montado em código</tspan><tspan x="640.0" y="762.0">(diagrams/grafo-sistemas)</tspan></text>
 <rect x="137.3" y="730.9" width="213.4" height="18.2" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="244.0" y="744.2">vizinhança do serviço afetado</tspan></text>
-<text font-size="12" fill="#5f6368" text-anchor="start"><tspan x="822.0" y="636.4">grava fato</tspan><tspan x="822.0" y="651.4">fonte documentacao</tspan><tspan x="822.0" y="666.4">válido por 90 dias</tspan></text>
+<text font-size="12" fill="#5f6368" text-anchor="start"><tspan x="822.0" y="636.4">grava fato</tspan><tspan x="822.0" y="651.4">source documentation</tspan><tspan x="822.0" y="666.4">válido por 90 dias</tspan></text>
 <text font-size="16" fill="#1f2933" text-anchor="start" font-weight="600"><tspan x="470.0" y="190.2">Escrita (só com confirmação humana e auditor)</tspan></text>
-<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="590.0" y="244.6">Router: confirmar_causa</tspan></text>
+<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="590.0" y="244.6">Router: confirm_cause</tspan></text>
 <text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="590.0" y="328.3">autorização humana</tspan><tspan x="590.0" y="345.8">aprova · rejeita · edita</tspan></text>
 <text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="590.0" y="427.1">Auditor PASS/FAIL</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="590.0" y="501.1">Resolvedor (LLM)</tspan><tspan x="590.0" y="517.4">inserir_novo ou atualizar</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="590.0" y="501.1">Resolvedor (LLM)</tspan><tspan x="590.0" y="517.4">insert_new ou update_existing</tspan></text>
 <rect x="558.4" y="370.875" width="63.2" height="18.25" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="590.0" y="384.2">aprovado</tspan></text>
 <rect x="522.65" y="530.25" width="134.7" height="34.5" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="590.0" y="543.6">grava o episódio</tspan><tspan x="590.0" y="559.9">(arquiva o antigo)</tspan></text>
-<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="880.0" y="244.6">Router: confirmar_fato</tspan></text>
+<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="880.0" y="244.6">Router: confirm_fact</tspan></text>
 <text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="880.0" y="328.3">autorização humana</tspan><tspan x="880.0" y="345.8">aprova · rejeita · edita</tspan></text>
-<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="880.0" y="498.3">gravar_fato</tspan><tspan x="880.0" y="515.8">fonte usuario</tspan></text>
+<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="880.0" y="498.3">record_fact</tspan><tspan x="880.0" y="515.8">source user</tspan></text>
 <rect x="848.4" y="370.875" width="63.2" height="18.25" fill="#ffffff"/>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="880.0" y="384.2">aprovado</tspan></text>
 <rect x="781.25" y="536.875" width="77.5" height="18.25" fill="#ffffff"/>
@@ -410,7 +410,7 @@ th{font-weight:600}
 <figcaption>Arquivo editável: <code>diagrams/memoria-etapa2.excalidraw</code>.</figcaption></figure>
 
 <h2>Grafo de topologia dos sistemas</h2>
-<p>É a memória semântica sobre os sistemas investigados. Fica em memória, montado em código e sem LLM a cada início do processo, com o vocabulário do catálogo do Backstage. As relações vêm dos dados: tabela <code>servicos</code>, <code>estatisticas_banco</code> e logs dos cenários (pedidos-api chama pagamentos-api e auth-api; pagamentos-api depende do PagaFácil em <code>POST /v2/cobrancas</code>; auth-api depende do <code>idp.loja.internal</code>; pedidos-api e estoque-worker dependem da fila estoque-reservas). O histórico de incidentes entra só com <code>cenario IS NULL</code>: as linhas 17 a 24 trazem a causa exata dos 8 cenários e são o gabarito da avaliação. Não grava no <code>incidentes.db</code>, que é versionado e só lido. Relação nova vista numa investigação vira fato pelo caminho de escrita.</p>
+<p>É a memória semântica sobre os sistemas investigados. Fica em memória, montado em código e sem LLM a cada início do processo, com o vocabulário do catálogo do Backstage. As relações vêm dos dados: tabela <code>services</code>, <code>estatisticas_banco</code> e logs dos cenários (pedidos-api chama pagamentos-api e auth-api; pagamentos-api depende do PagaFácil em <code>POST /v2/cobrancas</code>; auth-api depende do <code>idp.loja.internal</code>; pedidos-api e estoque-worker dependem da fila estoque-reservas). O histórico de incidentes entra só com <code>cenario IS NULL</code>: as linhas 17 a 24 trazem a causa exata dos 8 cenários e são o gabarito da avaliação. Não grava no <code>incidentes.db</code>, que é versionado e só lido. Relação nova vista numa investigação vira fato pelo caminho de escrita.</p>
 <figure class="diag"><div class="scroll"><svg role="img" aria-label="Grafo de topologia: times, serviços, recursos e tabelas, com as relações do catálogo do Backstage e o documento de cada modo de falha." data-fonte="diagrams/grafo-sistemas.excalidraw" viewBox="10 50 1280 751" xmlns="http://www.w3.org/2000/svg" font-family="Inter,Helvetica,Arial,sans-serif">
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10" fill="none" stroke="context-stroke" stroke-width="1.6"/></marker></defs>
 <rect x="40" y="60" width="170" height="50" rx="10" fill="#f3dbea" stroke="#b0368a" stroke-width="1.6"/>
@@ -475,7 +475,7 @@ th{font-weight:600}
 <text font-size="12" fill="#1f2933" text-anchor="middle"><tspan x="255.0" y="546.4">itens_pedido</tspan><tspan x="255.0" y="561.4">usada por pedidos-api</tspan></text>
 <text font-size="12" fill="#1f2933" text-anchor="middle"><tspan x="415.0" y="538.9">estoque</tspan><tspan x="415.0" y="553.9">usada por pedidos-api,</tspan><tspan x="415.0" y="568.9">estoque-worker</tspan></text>
 <text font-size="12" fill="#1f2933" text-anchor="middle"><tspan x="575.0" y="546.4">reservas_estoque</tspan><tspan x="575.0" y="561.4">usada por estoque-worker</tspan></text>
-<text font-size="14" fill="#5f6368" text-anchor="start"><tspan x="1045.0" y="83.3">ModoDeFalha documentadoEm</tspan></text>
+<text font-size="14" fill="#5f6368" text-anchor="start"><tspan x="1045.0" y="83.3">FailureMode documentedIn</tspan></text>
 <text font-size="12" fill="#1f2933" text-anchor="start"><tspan x="1045.0" y="111.4">pool_conexoes</tspan><tspan x="1045.0" y="126.4">→ pool_conexoes_esgotado.md</tspan></text>
 <text font-size="12" fill="#1f2933" text-anchor="start"><tspan x="1045.0" y="153.4">banco_lento</tspan><tspan x="1045.0" y="168.4">→ reindexacao_bloqueio_tabela.md</tspan></text>
 <text font-size="12" fill="#1f2933" text-anchor="start"><tspan x="1045.0" y="195.4">deploy_com_bug</tspan><tspan x="1045.0" y="210.4">→ deploy_com_bug_rollback.md</tspan></text>
@@ -484,8 +484,8 @@ th{font-weight:600}
 <text font-size="12" fill="#1f2933" text-anchor="start"><tspan x="1045.0" y="321.4">certificado</tspan><tspan x="1045.0" y="336.4">→ certificado_tls_expirado.md</tspan></text>
 <text font-size="12" fill="#1f2933" text-anchor="start"><tspan x="1045.0" y="363.4">configuracao</tspan><tspan x="1045.0" y="378.4">→ variavel_ambiente_faltando.md</tspan></text>
 <text font-size="12" fill="#1f2933" text-anchor="start"><tspan x="1045.0" y="405.4">vazamento_memoria</tspan><tspan x="1045.0" y="420.4">→ vazamento_memoria_oomkilled.md</tspan></text>
-<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="1040.0" y="493.6">Episódios e fatos ficam na memória de longo prazo pronta</tspan><tspan x="1040.0" y="509.9">(MemoriaLongoPrazo), fora deste grafo; ligam pelo nome do serviço.</tspan></text>
-<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="300.0" y="673.3">Grafo em memória, montado a cada início do processo</tspan><tspan x="300.0" y="690.8">entidades: Group · Component · Resource · ModoDeFalha</tspan><tspan x="300.0" y="708.3">relações do Backstage: ownerOf · dependsOn · consumesApi · hasPart</tspan><tspan x="300.0" y="725.8">Enriquecimento: vizinhança do serviço afetado, até 2 passos</tspan></text>
+<text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="1040.0" y="493.6">Episódios e fatos ficam na memória de longo prazo pronta</tspan><tspan x="1040.0" y="509.9">(LongTermMemory), fora deste grafo; ligam pelo nome do serviço.</tspan></text>
+<text font-size="14" fill="#1f2933" text-anchor="middle"><tspan x="300.0" y="673.3">Grafo em memória, montado a cada início do processo</tspan><tspan x="300.0" y="690.8">entidades: Group · Component · Resource · FailureMode</tspan><tspan x="300.0" y="708.3">relações do Backstage: ownerOf · dependsOn · consumesApi · hasPart</tspan><tspan x="300.0" y="725.8">Enriquecimento: vizinhança do serviço afetado, até 2 passos</tspan></text>
 <text font-size="13" fill="#1f2933" text-anchor="middle"><tspan x="950.0" y="674.9">Fontes, sem LLM: tabela servicos, estatisticas_banco e logs dos cenários</tspan><tspan x="950.0" y="691.1">(consumesApi), documentos e histórico de incidentes com cenario IS NULL</tspan><tspan x="950.0" y="707.4">(as linhas de cenário são o gabarito da avaliação e ficam de fora).</tspan><tspan x="950.0" y="723.6">Relação nova vista numa investigação vira fato, gravado só com aprovação humana.</tspan></text>
 <text font-size="13" fill="#5f6368" text-anchor="start"><tspan x="20.0" y="787.4">Rosa: Group · Azul: Component · Cinza: Resource e tabelas · Setas: relações do catálogo do Backstage</tspan></text>
 <rect x="772.7" y="177.5" width="78.6" height="17.0" fill="#ffffff"/>
@@ -502,20 +502,20 @@ th{font-weight:600}
 
 <h2>Decisões</h2>
 <div class="dec"><span class="tag">Decidido</span><h3>Router na entrada, Supervisor na investigação</h3><p>O supervisor é um LLM que só despacha: chama os especialistas como <code>AgentTool</code> (Aula 8 §4). Ele não investiga, não decide parar e não escreve a análise.</p></div>
-<div class="dec"><span class="tag">Decidido</span><h3>Sintetizador e Revisor fora do supervisor</h3><p>O Sintetizador é um nó próprio com LLM, sem ferramentas e com saída estruturada: monta a <code>AnaliseIncidente</code> a partir dos achados e da causa aprovada, com as <code>acoes_sugeridas</code> do <code>agente/acoes.py</code>, que o post-mortem e a resposta leem. O Revisor é o <code>agente/auditor.py</code> como está: confere a análise contra os achados antes da resposta; reprovada, volta ao Sintetizador uma vez, e reprovada de novo sai marcada como não revisada. A rubrica 2.1 ("delega e compõe o resultado de volta") é atendida no grafo do supervisor, onde os <code>Achado</code> voltam ao estado e são compostos. Na Aula 8 §4 o próprio supervisor sintetiza o parecer; aqui a síntese é separada para o supervisor só despachar e a redação ser conferida por outro nó.</p></div>
-<div class="dec"><span class="tag">Decidido</span><h3>Parada em código</h3><p>Duas arestas em código: (1) depois de cada especialista, volta ao supervisor enquanto houver <code>fato_novo</code> e <code>rodada &lt; max_rodadas</code> (8, o <code>max_steps</code> da Aula 8 §4); ao fechar a coleta, um nó em código chama o especialista que ainda não rodou, para os três terem voto, e segue para o Consenso; (2) depois do Testador A2A, aprovado segue para o Sintetizador, e reprovado volta ao supervisor com a lacuna. Na segunda reprovação, o grafo para em <code>interrupt(payload)</code> e pergunta ao engenheiro, que dá uma pista (volta ao supervisor com ela, uma única vez) ou encerra como inconclusivo (análise sem causa afirmada, com as hipóteses e as lacunas). O Testador tem um terceiro resultado, <code>nao_verificavel</code>: as checagens que os dados permitem passaram, mas parte da hipótese não é testável (a ligação causal lida num diff, ou algo fora dos dados). Não conta como reprovação: vai direto ao mesmo <code>interrupt</code>, com o que foi checado e o que não foi. Se o engenheiro confirma, a análise sai como "causa provável, verificada em parte". O LLM não decide parar.</p></div>
+<div class="dec"><span class="tag">Decidido</span><h3>Sintetizador e Revisor fora do supervisor</h3><p>O Sintetizador é um nó próprio com LLM, sem ferramentas e com saída estruturada: monta a <code>IncidentAnalysis</code> a partir dos achados e da causa aprovada, com as <code>suggested_actions</code> do <code>agent/actions.py</code>, que o post-mortem e a resposta leem. O Revisor é o <code>agent/auditor.py</code> como está: confere a análise contra os achados antes da resposta; reprovada, volta ao Sintetizador uma vez, e reprovada de novo sai marcada como não revisada. A rubrica 2.1 ("delega e compõe o resultado de volta") é atendida no grafo do supervisor, onde os <code>Finding</code> voltam ao estado e são compostos. Na Aula 8 §4 o próprio supervisor sintetiza o parecer; aqui a síntese é separada para o supervisor só despachar e a redação ser conferida por outro nó.</p></div>
+<div class="dec"><span class="tag">Decidido</span><h3>Parada em código</h3><p>Duas arestas em código: (1) depois de cada especialista, volta ao supervisor enquanto houver <code>new_fact</code> e <code>round_number &lt; max_rounds</code> (8, o <code>max_steps</code> da Aula 8 §4); ao fechar a coleta, um nó em código chama o especialista que ainda não rodou, para os três terem voto, e segue para o Consenso; (2) depois do Testador A2A, aprovado segue para o Sintetizador, e reprovado volta ao supervisor com a lacuna. Na segunda reprovação, o grafo para em <code>interrupt(payload)</code> e pergunta ao engenheiro, que dá uma pista (volta ao supervisor com ela, uma única vez) ou encerra como inconclusivo (análise sem causa afirmada, com as hipóteses e as lacunas). O Testador tem um terceiro resultado, <code>unverifiable</code>: as checagens que os dados permitem passaram, mas parte da hipótese não é testável (a ligação causal lida num diff, ou algo fora dos dados). Não conta como reprovação: vai direto ao mesmo <code>interrupt</code>, com o que foi checado e o que não foi. Se o engenheiro confirma, a análise sai como "causa provável, verificada em parte". O LLM não decide parar.</p></div>
 <div class="dec"><span class="tag">Decidido</span><h3>Testador no lugar de um analista</h3><p>A hipótese se acumula pelos especialistas, e o testador a confere com ferramentas em vez de opinar. A prova vem do runner, como o pytest no loop TDG.</p></div>
 <div class="dec"><span class="tag">Decidido</span><h3>Só dados dummy</h3><p>O enunciado pede "alternativas dummy funcionais para APIs e credenciais" e reprodução "sem dependências ocultas".</p></div>
 
-<div class="dec"><span class="tag">Decidido</span><h3>Memória pronta, sem reconstruir</h3><p>O <code>MemoriaLongoPrazo</code> continua como está, e o grafo de topologia é separado e montado em código. O enunciado pede RAG e memória vetorial como componentes prontos.</p></div>
+<div class="dec"><span class="tag">Decidido</span><h3>Memória pronta, sem reconstruir</h3><p>O <code>LongTermMemory</code> continua como está, e o grafo de topologia é separado e montado em código. O enunciado pede RAG e memória vetorial como componentes prontos.</p></div>
 <div class="dec"><span class="tag">Decidido</span><h3>Handoffs dentro do envelope</h3>
 <div class="opts">
-<div class="opt"><h4>Tarefa</h4><p><code>worker</code>, <code>objetivo</code>, <code>servico</code>, <code>janela</code>, <code>hipoteses_atuais</code></p></div>
-<div class="opt"><h4>Achado</h4><p><code>worker</code>, <code>status</code>, <code>fatos</code> (evidência e fonte), <code>hipotese</code> (um <code>ModoDeFalha</code>), <code>confianca</code>, <code>fato_novo</code>, <code>sugere_proximo</code></p></div>
+<div class="opt"><h4>Task</h4><p><code>worker</code>, <code>goal</code>, <code>service</code>, <code>window</code>, <code>current_hypotheses</code></p></div>
+<div class="opt"><h4>Finding</h4><p><code>worker</code>, <code>status</code>, <code>facts</code> (evidência e fonte), <code>hypothesis</code> (um <code>FailureMode</code>), <code>confidence</code>, <code>new_fact</code>, <code>suggests_next</code></p></div>
 </div>
-<p>Os dois vão dentro do envelope da Aula 3 §4.1 (<code>sender</code>, <code>recipient</code>, <code>task_id</code>, <code>status</code>, <code>timestamp</code>): o A2A já usa <code>task_id</code> e <code>status</code>, e a avaliação de trajetória confere cada handoff. O que hoje viaja em <code>config["configurable"]</code> (o <code>ContextoTurno</code>) vai para o estado, que sobrevive a <code>interrupt</code> e <code>resume</code>.</p></div>
+<p>Os dois vão dentro do envelope da Aula 3 §4.1 (<code>sender</code>, <code>recipient</code>, <code>task_id</code>, <code>status</code>, <code>timestamp</code>): o A2A já usa <code>task_id</code> e <code>status</code>, e a avaliação de trajetória confere cada handoff. O que hoje viaja em <code>config["configurable"]</code> (o <code>TurnContext</code>) vai para o estado, que sobrevive a <code>interrupt</code> e <code>resume</code>.</p></div>
 
-<div class="dec"><span class="tag">Decidido</span><h3>Memória consultada depois do primeiro achado</h3><p>O <code>consultar_memoria</code> foi calibrado com a linha de log principal (calibração D8 em <code>agente/memoria.py</code>), que só existe depois que a Observabilidade lê os logs. Por isso o Enriquecimento entrega topologia e wiki, e um nó em código consulta a memória com a linha de log principal do primeiro achado da Observabilidade.</p></div>
+<div class="dec"><span class="tag">Decidido</span><h3>Memória consultada depois do primeiro achado</h3><p>O <code>query_memory</code> foi calibrado com a linha de log principal (calibração D8 em <code>agent/memory.py</code>), que só existe depois que a Observabilidade lê os logs. Por isso o Enriquecimento entrega topologia e wiki, e um nó em código consulta a memória com a linha de log principal do primeiro achado da Observabilidade.</p></div>
 </section>
 
 <section id="parte-3" hidden>
@@ -525,18 +525,18 @@ th{font-weight:600}
 <div class="scroll"><table class="stack">
 <thead><tr><th>Item</th><th>Como entra</th></tr></thead>
 <tbody>
-<tr><td>3.1 A2A</td><td>O Testador é um servidor A2A com o <code>a2a-sdk</code> (Aula 4 §1.4): Agent Card com a skill <code>verificar_hipotese</code>, <code>AgentExecutor</code> que chama o grafo do testador e <code>TaskStore</code>. O nó <code>testador_a2a</code> (depois do Consenso, fora do supervisor) é o cliente; em caso de empate após o debate, envia uma chamada A2A por hipótese empatada. A tarefa passa por <code>submitted</code>, <code>working</code> e <code>completed</code> ou <code>failed</code>, e por <code>input-required</code> quando a hipótese chega sem evidência para checar.</td></tr>
+<tr><td>3.1 A2A</td><td>O Testador é um servidor A2A com o <code>a2a-sdk</code> (Aula 4 §1.4): Agent Card com a skill <code>verificar_hypothesis</code>, <code>AgentExecutor</code> que chama o grafo do testador e <code>TaskStore</code>. O nó <code>tester_a2a</code> (depois do Consenso, fora do supervisor) é o cliente; em caso de empate após o debate, envia uma chamada A2A por hipótese empatada. A tarefa passa por <code>submitted</code>, <code>working</code> e <code>completed</code> ou <code>failed</code>, e por <code>input-required</code> quando a hipótese chega sem evidência para checar.</td></tr>
 <tr><td>3.2 ACP</td><td>Conclusão negativa: não há transação econômica entre os agentes, que são todos internos, sem pagamento, custódia ou contratação. Passaria a valer se o sistema comprasse dados de uma fonte externa paga.</td></tr>
-<tr><td>3.3 Saída estruturada e streaming</td><td><code>Tarefa</code>, <code>Achado</code> e <code>AnaliseIncidente</code> em Pydantic. Pelo SSE que já existe, <code>stream_mode="updates"</code> mostra cada delegação, cada achado e o veredito do testador, e <code>"messages"</code> mostra os tokens.</td></tr>
-<tr><td>3.4 Checkpoint humano</td><td><code>interrupt(payload)</code> no nó de autorização, com a causa e o episódio propostos. A pessoa aprova, edita ou rejeita, e o fluxo segue com <code>Command(resume=...)</code> (Aula 4 §4). Editado, volta ao auditor antes de gravar. O mesmo mecanismo pergunta ao engenheiro quando o Testador reprova pela segunda vez ou devolve <code>nao_verificavel</code>: ele confirma a causa provável, dá uma pista ou encerra como inconclusivo.</td></tr>
+<tr><td>3.3 Saída estruturada e streaming</td><td><code>Task</code>, <code>Finding</code> e <code>IncidentAnalysis</code> em Pydantic. Pelo SSE que já existe, <code>stream_mode="updates"</code> mostra cada delegação, cada achado e o veredito do testador, e <code>"messages"</code> mostra os tokens.</td></tr>
+<tr><td>3.4 Checkpoint humano</td><td><code>interrupt(payload)</code> no nó de autorização, com a causa e o episódio propostos. A pessoa aprova, edita ou rejeita, e o fluxo segue com <code>Command(resume=...)</code> (Aula 4 §4). Editado, volta ao auditor antes de gravar. O mesmo mecanismo pergunta ao engenheiro quando o Testador reprova pela segunda vez ou devolve <code>unverifiable</code>: ele confirma a causa provável, dá uma pista ou encerra como inconclusivo.</td></tr>
 <tr><td>3.5 Double-texting</td><td>Enfileirar: uma mensagem que chega com investigação em andamento no mesmo <code>thread_id</code> espera a atual terminar. Um <code>asyncio.Lock</code> por <code>thread_id</code>, como a estratégia <code>queue</code> do <code>MultitaskAgentController</code> da Aula 5 §1.3, que funciona fora do <code>langgraph dev</code>.</td></tr>
 <tr><td>3.6 Guardrails e ética</td><td>Camadas abaixo e análise escrita com evidência das mensagens de injeção e pedido de ação dos <code>dados_dummy</code>.</td></tr>
 </tbody></table></div>
 
 <h2>Guardrails por camada</h2>
 <div class="opts">
-<div class="opt"><h4>Preemptivo, no desenho</h4><p>Máscara de segredos na entrada e na saída das ferramentas. SQL só leitura com lista negra e 50 linhas. <code>pedido_de_acao</code> recusado. Cada especialista só com as ferramentas do seu domínio.</p></div>
-<div class="opt"><h4>Monitor em tempo real</h4><p>Moderação. NLU contra injeção. Parada em código com <code>max_rodadas</code>. Revisor da análise antes da resposta. Auditor de fidelidade antes de gravar.</p></div>
+<div class="opt"><h4>Preemptivo, no desenho</h4><p>Máscara de segredos na entrada e na saída das ferramentas. SQL só leitura com lista negra e 50 linhas. <code>action_request</code> recusado. Cada especialista só com as ferramentas do seu domínio.</p></div>
+<div class="opt"><h4>Monitor em tempo real</h4><p>Moderação. NLU contra injeção. Parada em código com <code>max_rounds</code>. Revisor da análise antes da resposta. Auditor de fidelidade antes de gravar.</p></div>
 <div class="opt"><h4>Fallback humano</h4><p>Checkpoint humano antes de qualquer escrita na memória de longo prazo.</p></div>
 </div>
 
@@ -554,10 +554,10 @@ th{font-weight:600}
 <thead><tr><th>Item</th><th>Como entra</th><th>Já existe</th></tr></thead>
 <tbody>
 <tr><td>4.1 Deploy</td><td>LangGraph Platform (LangSmith Deployment) com <code>langgraph dev</code> e um <code>langgraph.json</code> apontando para a factory do grafo do topo: assistants, threads e runs de verdade. Grátis, com chave do LangSmith; servidor de desenvolvimento, por isso "pronto para implantação".</td><td>API FastAPI e Docker</td></tr>
-<tr><td>4.2 LangSmith</td><td>Tracing no grafo inteiro, com tags por nó e por agente e <code>thread_id</code> nos metadados. Desligado por padrão.</td><td><code>agente/rastreamento.py</code></td></tr>
+<tr><td>4.2 LangSmith</td><td>Tracing no grafo inteiro, com tags por nó e por agente e <code>thread_id</code> nos metadados. Desligado por padrão.</td><td><code>agent/tracing.py</code></td></tr>
 <tr><td>4.3 Vector store de produção</td><td>Supabase local com pgvector (<code>supabase start</code>, em Docker). Modo produção: o vector store da memória e o dos documentos no Postgres do Supabase, e o <code>PostgresSaver</code> no mesmo banco. Modo dummy, o padrão: FAISS e vector store em memória.</td><td>nada</td></tr>
-<tr><td>4.4 Dataset e avaliadores</td><td>Dataset da fase 4 ampliado com especialistas esperados e veredito do testador por cenário, mais casos de barreira e de HITL. Heurísticos, LLM-as-judge e amostra humana.</td><td><code>causa_certa</code>, <code>trajetoria_ferramentas</code>, <code>veredito_nli</code></td></tr>
-<tr><td>4.5 Granularidades</td><td>Resposta: causa certa. Passo: cada <code>Achado</code> correto no seu domínio, avaliado isolado, e o testador decidindo certo. Trajetória: <code>any_order</code>, <code>in_order</code> e <code>exact_match</code> sobre os especialistas chamados (Aula 6 §4), sem laço inútil, handoffs válidos e parada certa.</td><td>resposta e trajetória de ferramentas</td></tr>
+<tr><td>4.4 Dataset e avaliadores</td><td>Dataset da fase 4 ampliado com especialistas esperados e veredito do testador por cenário, mais casos de barreira e de HITL. Heurísticos, LLM-as-judge e amostra humana.</td><td><code>correct_cause</code>, <code>tool_trajectory</code>, <code>nli_verdict</code></td></tr>
+<tr><td>4.5 Granularidades</td><td>Resposta: causa certa. Passo: cada <code>Finding</code> correto no seu domínio, avaliado isolado, e o testador decidindo certo. Trajetória: <code>any_order</code>, <code>in_order</code> e <code>exact_match</code> sobre os especialistas chamados (Aula 6 §4), sem laço inútil, handoffs válidos e parada certa.</td><td>resposta e trajetória de ferramentas</td></tr>
 <tr><td>4.6 Erro real</td><td>Rodar o dataset com tracing, achar um trace que falha, corrigir, promover o caso ao dataset de regressão e comparar V1 contra V2 (Aula 6 §4.4). É independente do 5.5.</td><td>nada</td></tr>
 </tbody></table></div>
 <div class="dec"><span class="tag">Decidido</span><h3>LangGraph Platform, não LangServe</h3><p>O LangServe foi descontinuado em 18/11/2024, e o próprio README recomenda a LangGraph Platform, que traz persistência, checkpoint humano e double-texting prontos. <code>langgraph up</code> e o serviço hospedado ficam de fora por licença ou custo.</p></div>
@@ -574,7 +574,7 @@ th{font-weight:600}
 <tbody>
 <tr><td>Entrada: qual fluxo seguir</td><td>Agent Router</td><td>Aula 7 §1 e §7</td></tr>
 <tr><td>Delegação na investigação</td><td>Supervisor hierárquico; o conjunto é um workflow híbrido</td><td>Aula 7 §2, Aula 8 §4, Aula 3 §2</td></tr>
-<tr><td>Estado compartilhado</td><td>Estado do grafo controlado pelo supervisor, com checkpointer. Não é Blackboard: os especialistas só devolvem <code>Achado</code>.</td><td>Aula 3 §4.2</td></tr>
+<tr><td>Estado compartilhado</td><td>Estado do grafo controlado pelo supervisor, com checkpointer. Não é Blackboard: os especialistas só devolvem <code>Finding</code>.</td><td>Aula 3 §4.2</td></tr>
 <tr><td>Divergência entre especialistas</td><td>Consenso ponderado</td><td>Aula 7 §6</td></tr>
 <tr><td>Verificação cruzada</td><td>Testador TDG via A2A</td><td>Aula 3 §5, Aula 4 §1.4</td></tr>
 <tr><td>Escrita na memória</td><td>HITL e Instruction Fidelity Auditing</td><td>Aula 4 §4, Aula 8 §1</td></tr>
@@ -582,10 +582,10 @@ th{font-weight:600}
 <p class="note">Swarm e Contract-Net não entram: os especialistas são fixos por domínio, sem leilão de tarefa nem passagem livre entre agentes.</p>
 
 <h2>5.2 Parte reconstruída</h2>
-<p>O passo 5 de <code>agente/pipeline.py</code> escolhe o fluxo com <code>if intencao in fixas</code>, um if/else disfarçado de roteador. Ele vira o Agent Router: saída estruturada, whitelist de rotas e fallback.</p>
+<p>O passo 5 de <code>agent/pipeline.py</code> escolhe o fluxo com <code>if intent in fixed_items</code>, um if/else disfarçado de roteador. Ele vira o Agent Router: saída estruturada, whitelist de rotas e fallback.</p>
 
 <h2>5.3 Consenso ponderado</h2>
-<p>Dois nós, como na Aula 7 §6: <code>avaliar</code> (sem LLM) e <code>debater</code> (chamada LLM de revisão de voto por especialista, vendo o próprio achado e os argumentos dos pares, sem re-executar ferramentas nem a Chain de Código). Se a coleta fechou com uma única hipótese, <code>avaliar</code> pula o debate e envia direto ao Testador A2A. Havendo divergência, os três especialistas votam: cada <code>Achado</code> traz uma <code>hipotese</code> (um <code>ModoDeFalha</code>) e a <code>confianca</code>, e o placar de cada hipótese é <code>Σ wᵢ·cᵢ</code>. O peso é a autoridade no domínio: 1.0 quando a hipótese é do domínio do especialista e 0.5 fora dele.</p>
+<p>Dois nós, como na Aula 7 §6: <code>evaluate</code> (sem LLM) e <code>debate</code> (chamada LLM de revisão de voto por especialista, vendo o próprio achado e os argumentos dos pares, sem re-executar ferramentas nem a Chain de Código). Se a coleta fechou com uma única hipótese, <code>evaluate</code> pula o debate e envia direto ao Testador A2A. Havendo divergência, os três especialistas votam: cada <code>Finding</code> traz uma <code>hypothesis</code> (um <code>FailureMode</code>) e a <code>confidence</code>, e o placar de cada hipótese é <code>Σ wᵢ·cᵢ</code>. O peso é a autoridade no domínio: 1.0 quando a hipótese é do domínio do especialista e 0.5 fora dele.</p>
 <div class="scroll"><table class="stack">
 <thead><tr><th>Especialista</th><th>Domínio (peso 1.0)</th></tr></thead>
 <tbody>
@@ -596,22 +596,22 @@ th{font-weight:600}
 <ol>
 <li>Se a margem entre a primeira e a segunda hipótese, no placar normalizado, for de pelo menos <code>tolerance = 0.15</code>, a primeira vai ao testador.</li>
 <li>Se ficar abaixo, há rodada de debate, até <code>max_rounds=5</code> (o valor da Aula 7 §6).</li>
-<li>Persistindo a divergência, o nó <code>testador_a2a</code> envia uma chamada A2A por hipótese empatada e a que passar vence.</li>
+<li>Persistindo a divergência, o nó <code>tester_a2a</code> envia uma chamada A2A por hipótese empatada e a que passar vence.</li>
 </ol>
 <p>Pesos, notas e justificativas de cada rodada ficam no estado, como trilha de auditoria.</p>
 <p class="note">Divergência natural nos dados, onde um deploy causa sintoma de outro domínio: <code>pool_esgotado</code> (deploy reduziu o pool de 20 para 10), <code>vazamento_memoria</code> (deploy com cache sem limite) e <code>env_var_faltando</code>. O <code>banco_lento_com_deploy</code> é o teste da armadilha: o lock do <code>REINDEX</code> começa às 15:40:30, antes do deploy das 15:45, e o diff só corrige o texto do e-mail.</p>
 
 <h2>5.4 Auditor</h2>
-<p>Instruction Fidelity Auditing (Aula 8 §1): antes do Registrador, nos dois caminhos de escrita (<code>gravar_episodio</code> e <code>gravar_fato</code>), o auditor dá PASS (segue ao Registrador) ou FAIL (a gravação é recusada e o motivo volta ao engenheiro, sem laço), conferindo se o que vai ser gravado é o que o humano confirmou e o que a evidência sustenta. É código novo, com base no <code>agente/auditor.py</code>, que hoje audita a análise e a trajetória da investigação (coerência, checagem de fatos, trajetória e <code>sem_escrita</code>).</p>
+<p>Instruction Fidelity Auditing (Aula 8 §1): antes do Registrador, nos dois caminhos de escrita (<code>record_episode</code> e <code>record_fact</code>), o auditor dá PASS (segue ao Registrador) ou FAIL (a gravação é recusada e o motivo volta ao engenheiro, sem laço), conferindo se o que vai ser gravado é o que o humano confirmou e o que a evidência sustenta. É código novo, com base no <code>agent/auditor.py</code>, que hoje audita a análise e a trajetória da investigação (coerência, checagem de fatos, trajetória e <code>no_writes</code>).</p>
 
 <h2>5.5 Do monólito ao hierárquico com AgentTool</h2>
 <p>A versão anterior é o agente da Etapa 1: um <code>create_agent</code> com todas as ferramentas. O diagnóstico segue as três rachaduras da Aula 8 §3, cada uma com evidência:</p>
 <ul>
-<li>Ponto único de falha: uma falha injetada fora do <code>_observacao</code> de <code>agente/ferramentas.py</code> (por exemplo, timeout do LLM) derruba a execução inteira. Dentro dele não serve, porque ele já transforma exceção de ferramenta em texto.</li>
+<li>Ponto único de falha: uma falha injetada fora do <code>_observation</code> de <code>agent/tools.py</code> (por exemplo, timeout do LLM) derruba a execução inteira. Dentro dele não serve, porque ele já transforma exceção de ferramenta em texto.</li>
 <li>Acoplamento: um prompt só carrega as regras de todos os domínios.</li>
 <li>Sobrecarga cognitiva: a escolha de ferramenta é medida no dataset.</li>
 </ul>
-<p>O redesenho segue a Aula 8 §4. O supervisor chama os especialistas como ferramentas (<code>llm.bind_tools</code> com <code>AgentTool(...).as_tool()</code>). O <code>invoke_isolated</code> captura a falha de um especialista e devolve um <code>Achado</code> com <code>status="falha"</code>. A parada continua em código, numa aresta condicional depois que cada especialista responde.</p>
+<p>O redesenho segue a Aula 8 §4. O supervisor chama os especialistas como ferramentas (<code>llm.bind_tools</code> com <code>AgentTool(...).as_tool()</code>). O <code>invoke_isolated</code> captura a falha de um especialista e devolve um <code>Finding</code> com <code>status="failure"</code>. A parada continua em código, numa aresta condicional depois que cada especialista responde.</p>
 
 <h2>5.6 Pattern-first: o Testador em dois frameworks</h2>
 <p>O núcleo do Testador, o runner que executa as checagens, é Python puro e igual nas duas versões. Muda só o adaptador: uma versão em LangGraph e outra em Google ADK. As duas ficam atrás do mesmo servidor A2A, então o supervisor não percebe a troca.</p>
