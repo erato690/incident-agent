@@ -1,0 +1,119 @@
+# Research: Etapa 2 — sistema multiagente
+
+As decisões de arquitetura foram tomadas no desenho e estão em `HANDOFF.md` ("Decisões tomadas"), com o
+motivo de cada uma. Este arquivo registra só o que o plano precisou resolver além delas: pontos técnicos
+abertos e decisões que dependem do Rafael.
+
+## Decisões do Rafael
+
+### R1. Cliente do vector store de produção (4.3)
+
+- **Contexto**: a rubrica pede "vector store de produção com Supabase e PGVector". O Supabase roda local
+  (`supabase start`), sem conta.
+- **Opções**:
+  - A. `SupabaseVectorStore` (`langchain_community`) com o cliente `supabase`, tabela `documents` e função
+    `match_documents`, como a Aula 6. Dependência nova: `supabase`.
+  - B. `PGVector` do `langchain-postgres`, direto no Postgres do Supabase local. Dependência nova:
+    `langchain-postgres`. Não usa a API do Supabase, só o Postgres.
+- **Recomendação**: A, porque segue a Aula 6 e usa o Supabase de fato, não só o Postgres dele.
+- **Decisão (Rafael, 2026-12-18)**: A. O `supabase` entra no `requirements.txt`.
+
+### R2. O que vai para o Supabase no modo produção
+
+- **Contexto**: o `HANDOFF.md` diz que memória e documentos vão para o Supabase. O `MemoriaLongoPrazo`
+  (`agente/memoria.py`) cria o `InMemoryVectorStore` dentro do construtor e lê o registro interno do store
+  (`self._store.store`) em três lugares, para atualizar metadados sem reembedar e listar episódios. Trocar
+  o backend não é só passar outro store.
+- **Opções**:
+  - A. Só os documentos (runbooks, o RAG) no Supabase. A memória continua em memória com persistência em
+    JSON, e o relatório diz isso como limitação. Atende a 4.3, que fala de recuperação de conhecimento.
+  - B. Documentos e memória no Supabase. Exige mudar o `MemoriaLongoPrazo` para receber o store e trocar as
+    três leituras internas por operações do store (atualizar metadado vira regravar o documento, com nova
+    chamada de embedding).
+- **Recomendação**: A, pelo prazo e porque a memória está pronta e testada; B mexe no componente que o
+  enunciado pede para não reconstruir.
+- **Decisão (Rafael, 2026-12-18)**: B, documentos e memória no Supabase, como estava no desenho. O
+  `MemoriaLongoPrazo` passa a receber o vector store pelo construtor (padrão: o `InMemoryVectorStore` de
+  hoje), e as três leituras do registro interno viram operações do store (`get_by_ids`, regravar o
+  documento ao mudar metadado, listar por filtro de metadado). Indexação, resolvedor, validade e ranking não
+  mudam, então a memória continua sendo o componente pronto que o enunciado pede.
+
+### R3. Checkpoint humano na interface web
+
+- **Contexto**: o `interrupt` precisa de um jeito de o engenheiro responder. A CLI e o notebook resolvem
+  com `Command(resume=...)` direto.
+- **Opções**:
+  - A. A pausa chega à interface web como uma mensagem do sistema com as opções; a próxima mensagem do
+    engenheiro na sessão vira o valor do `resume`. Sem tela nova.
+  - B. Botões de aprovar, editar e rejeitar na interface, com um endpoint próprio de retomada.
+  - C. Checkpoint humano só na CLI e no notebook; a web não pausa.
+- **Recomendação**: A, porque cobre a web com pouca mudança e o vídeo pode usar qualquer uma das duas.
+- **Decisão**: pendente.
+
+## Pontos técnicos resolvidos pelo plano
+
+### T1. Notebook
+
+- **Decisão**: o `projeto.ipynb` da raiz é reescrito para a Etapa 2; o da Etapa 1 fica na branch
+  `etapa-1-monolito`. O link do README continua o mesmo.
+- **Motivo**: a Etapa 1 sai da `main` e o notebook antigo importa módulos que deixam de existir.
+- **Alternativa**: notebook com outro nome ao lado do antigo; descartada porque o antigo não rodaria mais.
+
+### T2. Ordem da remoção da Etapa 1
+
+- **Decisão**: os módulos do monólito (`agente_react.py`, `integrado.py`, `pipeline.py`, `conversa.py`,
+  `classico.py`, `chains.py`, `bateria.py`) e os testes deles saem só na última fatia, depois que o grafo
+  novo atende a interface web e a CLI e depois que a avaliação da V1 rodou a partir da branch.
+- **Motivo**: até lá eles são a referência de comportamento das barreiras e a base da comparação 5.5.
+
+### T3. Barreiras dentro do grafo
+
+- **Decisão**: máscara, mensagem vazia, moderação e NLU viram nós do grafo do topo, chamando as funções que
+  já existem (`agente/mascara.py`, `agente/moderacao.py`, prompts de NLU de `agente/prompts.py`,
+  `agente/qualidade.py`).
+- **Motivo**: o 1.1 pede que o grafo reproduza os passos do agente anterior, e o checkpointer passa a
+  guardar o estado da entrada também.
+
+### T4. Testes sem chave
+
+- **Decisão**: as regras de `dominio/` são testadas como funções puras, sem grafo e sem modelo; todo nó com
+  LLM recebe o modelo por injeção, e os testes do grafo usam modelos falsos determinísticos, como os 9 testes
+  da Fatia 1. O A2A roda em memória com `httpx.ASGITransport`.
+- **Motivo**: a constitution exige teste offline das regras dos princípios II, IV e XI.
+
+### T5. Resposta para a interface e a CLI
+
+- **Decisão**: um adaptador converte o estado final do grafo em `RespostaTurno`, que a interface já
+  desenha, com os campos novos opcionais (pausa, consenso, veredito do Testador, status da causa).
+- **Motivo**: a interface continua funcionando sem reescrever o front; os campos novos aparecem quando
+  existem.
+
+### T6. Versão monolítica na comparação
+
+- **Decisão**: a V1 roda num `git worktree` da branch `etapa-1-monolito`, com o mesmo dataset; o resultado
+  vai para um experimento do LangSmith e para um JSON em `saida/` que o notebook lê.
+- **Motivo**: a `main` não guarda o monólito, e o notebook precisa mostrar o número sem rodar a V1.
+
+### T8. Organização pattern-first
+
+- **Decisão**: as regras de domínio (peso de autoridade, placar e margem do consenso, veredito do Testador,
+  parada e tetos, checagens do auditor de fidelidade, status da causa) ficam em `agente/multiagente/dominio/`,
+  em Python puro. `contratos.py` fica só com Pydantic; o `EstadoMultiagente`, que usa `add_messages` do
+  LangGraph, vai para `grafo.py`. Os nós do grafo e os adaptadores do Testador (LangGraph e ADK) só chamam o
+  domínio. Um teste falha se `dominio/` ou `contratos.py` importarem `langgraph` ou `google.adk`.
+- **Motivo**: é o princípio pattern-first da Aula 8 §5 (núcleo puro e contratos explícitos primeiro, o
+  framework como camada fina); as regras passam a ser testadas sem montar o grafo, e o Testador em dois
+  frameworks reaproveita o mesmo núcleo.
+- **Alternativa**: regras dentro dos nós; descartada porque prende o domínio ao LangGraph e só o Testador
+  ficaria portável.
+
+### T7. Esquema da análise
+
+- **Decisão**: a `AnaliseIncidente` ganha `status_causa` (`afirmada`, `provavel`, `inconclusiva`),
+  `lacunas`, `verificado` e `nao_verificado`, e `revisada`.
+- **Motivo**: são as saídas que o desenho aprovado já descreve (Testador com três resultados, pausa humana,
+  Revisor); sem elas a análise não distingue causa provada de provável.
+
+## Pesquisa sem acesso
+
+- O Jev (TypeSafe) não foi consultado: a variável `TYPESAFE_API_KEY` não está definida nesta sessão.
