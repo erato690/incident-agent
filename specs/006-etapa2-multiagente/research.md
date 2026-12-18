@@ -81,10 +81,14 @@ abertos e decisões que dependem do Rafael.
 
 ### T1. Notebook
 
-- **Decisão**: o `projeto.ipynb` da raiz é reescrito para a Etapa 2; o da Etapa 1 fica na branch
-  `etapa-1-monolito`. O link do README continua o mesmo.
-- **Motivo**: a Etapa 1 sai da `main` e o notebook antigo importa módulos que deixam de existir.
-- **Alternativa**: notebook com outro nome ao lado do antigo; descartada porque o antigo não rodaria mais.
+- **Decisão**: o `projeto.ipynb` da raiz é o notebook da Etapa 2; o da Etapa 1 fica na branch
+  `etapa-1-monolito`. O link do README continua o mesmo. O esqueleto (setup, seção 0 com o índice dos 29
+  itens da rubrica e as seções 1 a 5) existe desde a Phase 2, e cada fase acrescenta as células da parte que
+  entregou, com saída. A Phase 9 só roda o notebook com a chave e revisa.
+- **Motivo**: a Etapa 1 sai da `main` e o notebook antigo importa módulos que não existem mais; montar por
+  fase tira o risco de concentrar o notebook no dia da entrega.
+- **Decisão do Rafael (2026-12-18)**: montar o esqueleto já e preencher por fase. Opções: esqueleto agora e
+  preenchimento por fase (escolhida); notebook inteiro na Phase 9.
 
 ### T2. Ordem da remoção da Etapa 1
 
