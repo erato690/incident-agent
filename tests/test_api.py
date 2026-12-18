@@ -230,7 +230,7 @@ def test_message_brings_questions_and_gaps(client):
 
 
 def test_front_calls_only_defined_functions():
-    """Regressão: uma edição apagou `chipVeredito` e o cartão quebrava ao desenhar."""
+    """Regressão: uma edição apagou `verdictChip` e o cartão quebrava ao desenhar."""
     import re
     from pathlib import Path
 
@@ -246,7 +246,7 @@ def test_front_calls_only_defined_functions():
         "matchMedia",
         "requestAnimationFrame",
         "el",
-        "icone",
+        "icon",
         "chip",
         "if",
         "for",
