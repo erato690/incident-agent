@@ -125,6 +125,8 @@ def _format_task_prompt(task: Task) -> str:
         parts.append("Hipóteses atuais: " + "; ".join(task.current_hypotheses))
     if task.topology_context:
         parts.append(f"Topologia:\n{task.topology_context}")
+    if task.wiki_context:
+        parts.append(f"Wiki:\n{task.wiki_context}")
     if task.memory_context:
         parts.append(f"Histórico (não é observação atual):\n{task.memory_context}")
     return "\n".join(parts)

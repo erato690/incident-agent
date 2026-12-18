@@ -88,6 +88,10 @@ class Task(BaseModel):
         default=None,
         description="Vizinhança do serviço no grafo de topologia (entregue pelo Enriquecimento).",
     )
+    wiki_context: str | None = Field(
+        default=None,
+        description="Fatos da wiki sobre o serviço (limites, regras), com fonte e data.",
+    )
     memory_context: str | None = Field(
         default=None,
         description="Contexto histórico (episódios/wiki), marcado como histórico.",
@@ -211,7 +215,7 @@ class CheckResult(BaseModel):
 class TesterResult(BaseModel):
     """Veredito consolidado do Testador TDG (retornado via A2A)."""
 
-    hypothesis: FailureMode
+    hypothesis: FailureMode | None = None
     verdict: TesterVerdict
     checks: list[CheckResult] = Field(default_factory=list)
     gap: str | None = Field(

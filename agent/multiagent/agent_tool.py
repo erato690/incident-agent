@@ -9,8 +9,9 @@ Cada especialista (subgrafo compilado com estado privado) é embrulhado por `Age
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
@@ -85,6 +86,28 @@ class AgentTool:
             )
             return envelope, failure_finding
 
+    def build_task(
+        self,
+        args: Mapping[str, Any],
+        *,
+        current_hypotheses: Sequence[str] = (),
+        topology_context: str | None = None,
+        wiki_context: str | None = None,
+        memory_context: str | None = None,
+    ) -> Task:
+        """Monta a `Task` com os argumentos do Supervisor e o contexto vindo do estado."""
+        data = AgentToolInput.model_validate(dict(args))
+        return Task(
+            worker=self.worker,
+            goal=data.goal,
+            service=data.service,
+            window=data.window,
+            current_hypotheses=list(current_hypotheses),
+            topology_context=topology_context or None,
+            wiki_context=wiki_context or None,
+            memory_context=memory_context or None,
+        )
+
     def as_tool(self) -> StructuredTool:
         """Expõe o especialista como `StructuredTool` compatível com `llm.bind_tools(...)`."""
 
@@ -93,12 +116,7 @@ class AgentTool:
             service: str | None = None,
             window: str | None = None,
         ) -> str:
-            task = Task(
-                worker=self.worker,
-                goal=goal,
-                service=service,
-                window=window,
-            )
+            task = self.build_task({"goal": goal, "service": service, "window": window})
             envelope, _ = self.invoke_isolated(task)
             return envelope.model_dump_json()
 
