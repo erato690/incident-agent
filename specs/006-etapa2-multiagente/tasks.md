@@ -219,8 +219,8 @@ com store injetável.
 
 **Independent Test**: `jupyter nbconvert --execute` do notebook num clone limpo sem chave.
 
-- [ ] T065 [US6] Conferir que nada de `agente/multiagente/`, `app/` e `scripts/` importa `agente/agente_react.py`, `agente/integrado.py`, `agente/pipeline.py`, `agente/conversa.py`, `agente/classico.py`, `agente/chains.py` ou `agente/bateria.py`; mover para os módulos novos o que ainda for usado
-- [ ] T066 [US6] Remover da `main` esses sete módulos e os testes deles em `tests/`; conferir `pytest` e `ruff` verdes
+- [ ] T065 [US6] Conferir que nada de `agente/multiagente/`, `app/` e `scripts/` importa `agente/agente_react.py`, `agente/integrado.py`, `agente/pipeline.py`, `agente/conversa.py` ou `agente/bateria.py`; mover para os módulos novos o que ainda for usado
+- [ ] T066 [US6] Remover da `main` esses cinco módulos e os testes deles em `tests/`; conferir `pytest` e `ruff` verdes
 - [ ] T067 [US6] Reescrever `projeto.ipynb`: Setup (imports, escolha do provedor, modo dummy), seção 0 (visão geral, diagrama de arquitetura, índice dos 29 itens → célula), uma seção por parte do enunciado (1 a 5), cada uma fechando com a tabela "item da rubrica → célula"; cada seção roda a partir do Setup sozinha; células com modelo real puladas com aviso sem chave
 - [ ] T068 [US6] Rodar `projeto.ipynb` com a chave para gravar as saídas reais e conferir que ele também roda do início ao fim sem chave
 - [ ] T069 [P] [US6] Reescrever o `README.md` para a Etapa 2: o que é, como rodar (notebook, CLI, web, `langgraph dev`, modo produção), onde está a Etapa 1 (branch `etapa-1-monolito`)

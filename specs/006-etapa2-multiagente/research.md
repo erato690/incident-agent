@@ -73,10 +73,16 @@ abertos e decisões que dependem do Rafael.
 
 ### T2. Ordem da remoção da Etapa 1
 
-- **Decisão**: os módulos do monólito (`agente_react.py`, `integrado.py`, `pipeline.py`, `conversa.py`,
-  `classico.py`, `chains.py`, `bateria.py`) e os testes deles saem só na última fatia, depois que o grafo
-  novo atende a interface web e a CLI e depois que a avaliação da V1 rodou a partir da branch.
-- **Motivo**: até lá eles são a referência de comportamento das barreiras e a base da comparação 5.5.
+- **Decisão**: os módulos do monólito que a interface web e os testes de conversa ainda usam
+  (`agente_react.py`, `integrado.py`, `pipeline.py`, `conversa.py`, `bateria.py`) e os testes deles saem só
+  na última fatia, depois que o grafo novo atende a interface web e a CLI. Antes disso, as peças que o grafo
+  reaproveita (`_episodio_confirmado`, `montar_registrador`, `SISTEMA_REGISTRO_FATO`, `INTENCOES_FIXAS`)
+  vão para módulos da Etapa 2. A avaliação da V1 roda da branch `etapa-1-monolito` e não depende deles na
+  `main`. `classico.py` e `chains.py` não estão na `main`.
+- **Motivo**: até lá eles sustentam a interface web e são a referência de comportamento das barreiras.
+- **Decisão do Rafael (2026-12-18)**: tirar logo o que nada mais usa e deixar o resto para a última fatia.
+  Opções: tirar os soltos agora e o resto depois (escolhida); tudo no fim; tudo agora, com a web fora do ar
+  até a T052.
 
 ### T3. Barreiras dentro do grafo
 
