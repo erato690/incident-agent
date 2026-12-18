@@ -9,48 +9,52 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage, BaseMessage
 
 
-class ModeloFalsoComFerramentas(FakeMessagesListChatModel):
+class FakeModelWithTools(FakeMessagesListChatModel):
     """Emite o roteiro de AIMessage em ordem (repete o roteiro ao terminar).
 
     `bind_tools` devolve o próprio modelo; cada chamada registra as mensagens recebidas
     em `chamadas`, para os testes inspecionarem o que "foi enviado ao modelo".
     """
 
-    chamadas: list[list[BaseMessage]] = []
+    calls: list[list[BaseMessage]] = []
 
-    def bind_tools(self, tools: Any, **kwargs: Any) -> "ModeloFalsoComFerramentas":
+    def bind_tools(self, tools: Any, **kwargs: Any) -> "FakeModelWithTools":
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        self.chamadas.append(list(messages))
-        resultado = super()._generate(messages, stop, run_manager, **kwargs)
-        mensagem_gerada = resultado.generations[0].message
+        self.calls.append(list(messages))
+        result = super()._generate(messages, stop, run_manager, **kwargs)
+        generated_message = result.generations[0].message
         # id único por emissão: o roteiro cicla e o agente ignora ids de chamadas já respondidas
-        novas = [
-            {**pedido, "id": f"{pedido['id']}-{len(self.chamadas)}"}
-            for pedido in mensagem_gerada.tool_calls
+        new_items = [
+            {**request, "id": f"{request['id']}-{len(self.calls)}"}
+            for request in generated_message.tool_calls
         ]
-        resultado.generations[0].message = mensagem_gerada.model_copy(update={"tool_calls": novas})
-        return resultado
+        result.generations[0].message = generated_message.model_copy(
+            update={"tool_calls": new_items}
+        )
+        return result
 
 
-def chamada(nome: str, args: dict, id_: str = "c1") -> AIMessage:
+def call(name: str, args: dict, id_: str = "c1") -> AIMessage:
     """AIMessage que pede uma ferramenta."""
-    return AIMessage(content="", tool_calls=[{"name": nome, "args": args, "id": id_}])
+    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": id_}])
 
 
-def roteiro(*mensagens: AIMessage | str) -> ModeloFalsoComFerramentas:
+def script(*messages: AIMessage | str) -> FakeModelWithTools:
     """Modelo falso com o roteiro dado (str vira AIMessage de texto)."""
-    respostas = [AIMessage(content=item) if isinstance(item, str) else item for item in mensagens]
-    return ModeloFalsoComFerramentas(responses=respostas, chamadas=[])
+    responses_list = [
+        AIMessage(content=item) if isinstance(item, str) else item for item in messages
+    ]
+    return FakeModelWithTools(responses=responses_list, calls=[])
 
 
-def cliente_http(resposta: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
+def http_client(response: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
     """httpx.Client sem rede: cada requisição passa por `resposta`."""
-    return httpx.Client(transport=httpx.MockTransport(resposta))
+    return httpx.Client(transport=httpx.MockTransport(response))
 
 
-def resposta_json(dados: Any, status: int = 200) -> httpx.Response:
+def response_json(data: Any, status: int = 200) -> httpx.Response:
     return httpx.Response(
-        status, content=json.dumps(dados), headers={"content-type": "application/json"}
+        status, content=json.dumps(data), headers={"content-type": "application/json"}
     )

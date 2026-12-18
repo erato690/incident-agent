@@ -1,7 +1,7 @@
 """Recuperação de documentos (RAG) sobre um índice FAISS de runbooks e documentação.
 
 O score do FAISS é a distância L2: quanto menor, mais parecido. Acima de
-`LIMIAR_SEM_COBERTURA` a ferramenta declara "sem cobertura" em vez de entregar trechos fracos.
+`NO_COVERAGE_THRESHOLD` a ferramenta declara "sem cobertura" em vez de entregar trechos fracos.
 """
 
 import warnings
@@ -14,40 +14,41 @@ from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, create_retriever_tool, tool
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from agent.tools import _observacao
+from agent.tools import _observation
 
 with warnings.catch_warnings():
     warnings.filterwarnings("ignore", message=r".*being sunset.*", category=DeprecationWarning)
     from langchain_community.vectorstores import FAISS
 
 __all__ = [
-    "LIMIAR_SEM_COBERTURA",
-    "SISTEMA_RECUPERACAO",
-    "buscar_com_score",
-    "carregar_documentos",
-    "carregar_indice",
-    "construir_indice",
-    "dividir",
-    "ferramenta_retriever_comparacao",
-    "montar_agente_recuperacao",
-    "montar_ferramenta_recuperacao",
+    "NO_COVERAGE_THRESHOLD",
+    "SYSTEM_RETRIEVAL",
+    "search_with_score",
+    "load_documents",
+    "load_index",
+    "build_index",
+    "split",
+    "retriever_comparison_tool",
+    "build_retrieval_agent",
+    "build_retrieval_tool",
 ]
 
 # Distância L2: acima disso não há cobertura (valor inicial; calibrar com scores reais).
-LIMIAR_SEM_COBERTURA = 1.15
-PASTA_DOCUMENTOS = Path("dados/documentos")
-PASTA_INDICE = Path("dados/indice_faiss")
-TAMANHO_PEDACO, SOBREPOSICAO = 800, 100
-COMANDO_INDICE = "python scripts/build_index.py"
+NO_COVERAGE_THRESHOLD = 1.15
+DOCUMENTS_DIR = Path("dados/documentos")
+INDEX_DIR = Path("dados/indice_faiss")
+CHUNK_SIZE, OVERLAP = 800, 100
+INDEX_COMMAND = "python scripts/build_index.py"
+HEADER_KEYS = {"tipo": "kind", "servico": "service", "assunto": "subject"}  # cabeçalho dos .md
 
-SISTEMA_RECUPERACAO = """Persona:
+SYSTEM_RETRIEVAL = """Persona:
 You are a documentation assistant for an on-call incident team.
 
 Task:
 Answer the engineer's question using only the documentation found by the tool
-buscar_documentacao. Before calling the tool, rewrite the user's question into technical
+search_documentation. Before calling the tool, rewrite the user's question into technical
 terms (query transformation): replace everyday words with the vocabulary a runbook would use
-(symptoms, error names, components). Optionally filter by tipo (runbook or documentacao).
+(symptoms, error names, components). Optionally filter by kind (runbook or documentacao).
 
 Context:
 The tool returns excerpts with title, type and a distance score (lower is better). When it
@@ -60,97 +61,97 @@ Short answer citing the title of each document used.
 Always answer in Brazilian Portuguese."""
 
 
-def _ler_cabecalho(texto: str) -> tuple[dict[str, str], str]:
+def _read_header(text: str) -> tuple[dict[str, str], str]:
     """Separa o cabeçalho simples (`chave: valor` entre `---`) do corpo."""
-    partes = texto.split("---", 2)
-    if len(partes) < 3 or partes[0].strip():
-        return {}, texto.strip()
-    metadados = {}
-    for linha in partes[1].strip().splitlines():
-        chave, _, valor = linha.partition(":")
-        metadados[chave.strip()] = valor.strip()
-    return metadados, partes[2].strip()
+    parts = text.split("---", 2)
+    if len(parts) < 3 or parts[0].strip():
+        return {}, text.strip()
+    metadata = {}
+    for line in parts[1].strip().splitlines():
+        key, _, value = line.partition(":")
+        metadata[HEADER_KEYS.get(key.strip(), key.strip())] = value.strip()
+    return metadata, parts[2].strip()
 
 
-def carregar_documentos(pasta: Path = PASTA_DOCUMENTOS) -> list[Document]:
+def load_documents(folder: Path = DOCUMENTS_DIR) -> list[Document]:
     """Um `Document` por arquivo `.md`; o cabeçalho vira metadados (mais o nome do arquivo)."""
-    documentos = []
-    for arquivo in sorted(Path(pasta).glob("*.md")):
-        metadados, corpo = _ler_cabecalho(arquivo.read_text(encoding="utf-8"))
-        documentos.append(
-            Document(page_content=corpo, metadata={**metadados, "arquivo": arquivo.name})
-        )
-    return documentos
+    documents = []
+    for file in sorted(Path(folder).glob("*.md")):
+        metadata, body = _read_header(file.read_text(encoding="utf-8"))
+        documents.append(Document(page_content=body, metadata={**metadata, "file": file.name}))
+    return documents
 
 
-def dividir(documentos: list[Document]) -> list[Document]:
+def split(documents: list[Document]) -> list[Document]:
     """Divide em pedaços; os metadados do documento acompanham cada pedaço."""
-    divisor = RecursiveCharacterTextSplitter(chunk_size=TAMANHO_PEDACO, chunk_overlap=SOBREPOSICAO)
-    return divisor.split_documents(documentos)
+    divider = RecursiveCharacterTextSplitter(chunk_size=CHUNK_SIZE, chunk_overlap=OVERLAP)
+    return divider.split_documents(documents)
 
 
-def construir_indice(
-    embeddings: Embeddings, destino: Path = PASTA_INDICE, pasta: Path = PASTA_DOCUMENTOS
+def build_index(
+    embeddings: Embeddings, destination: Path = INDEX_DIR, folder: Path = DOCUMENTS_DIR
 ) -> FAISS:
     """Lê o corpus, divide, indexa com `FAISS.from_documents` e grava em `destino`."""
-    indice = FAISS.from_documents(dividir(carregar_documentos(pasta)), embeddings)
-    indice.save_local(str(destino))
-    return indice
+    index = FAISS.from_documents(split(load_documents(folder)), embeddings)
+    index.save_local(str(destination))
+    return index
 
 
-def carregar_indice(origem: Path, embeddings: Embeddings) -> FAISS:
+def load_index(origin: Path, embeddings: Embeddings) -> FAISS:
     """Carrega o índice gravado; se não existir, diz qual comando o cria."""
-    if not (Path(origem) / "index.faiss").exists():
-        raise FileNotFoundError(f"Índice FAISS ausente em {origem}. Crie com: {COMANDO_INDICE}")
-    return FAISS.load_local(str(origem), embeddings, allow_dangerous_deserialization=True)
+    if not (Path(origin) / "index.faiss").exists():
+        raise FileNotFoundError(f"Índice FAISS ausente em {origin}. Crie com: {INDEX_COMMAND}")
+    return FAISS.load_local(str(origin), embeddings, allow_dangerous_deserialization=True)
 
 
-def buscar_com_score(
-    indice: FAISS, consulta: str, k: int = 3, filtro: dict | None = None
+def search_with_score(
+    index: FAISS, query: str, k: int = 3, filter_spec: dict | None = None
 ) -> list[tuple[Document, float]]:
     """Os `k` pedaços mais próximos com a distância L2 (menor = melhor)."""
-    achados = indice.similarity_search_with_score(consulta, k=k, filter=filtro)
-    return [(doc, float(score)) for doc, score in achados]
+    findings = index.similarity_search_with_score(query, k=k, filter=filter_spec)
+    return [(doc, float(score)) for doc, score in findings]
 
 
-def _formatar(achados: list[tuple[Document, float]], limiar: float) -> str:
-    if not achados or achados[0][1] > limiar:
-        melhor = f" (melhor score {achados[0][1]:.2f}, limiar {limiar:.2f})" if achados else ""
-        return f"Sem cobertura: a documentação não cobre esta consulta{melhor}."
-    blocos = [
-        f"[{doc.metadata.get('titulo')}] tipo: {doc.metadata.get('tipo')} "
+def _format(findings: list[tuple[Document, float]], threshold: float) -> str:
+    if not findings or findings[0][1] > threshold:
+        best = f" (melhor score {findings[0][1]:.2f}, limiar {threshold:.2f})" if findings else ""
+        return f"Sem cobertura: a documentação não cobre esta consulta{best}."
+    blocks = [
+        f"[{doc.metadata.get('titulo')}] tipo: {doc.metadata.get('kind')} "
         f"score: {score:.2f}\n{doc.page_content}"
-        for doc, score in achados
+        for doc, score in findings
     ]
-    return "\n---\n".join(blocos)
+    return "\n---\n".join(blocks)
 
 
-def montar_ferramenta_recuperacao(indice: FAISS, limiar: float = LIMIAR_SEM_COBERTURA) -> BaseTool:
-    """Ferramenta `buscar_documentacao`: trechos com título, tipo e score, ou "sem cobertura"."""
+def build_retrieval_tool(index: FAISS, threshold: float = NO_COVERAGE_THRESHOLD) -> BaseTool:
+    """Ferramenta `search_documentation`: trechos com título, tipo e score, ou "sem cobertura"."""
 
     @tool
-    def buscar_documentacao(consulta: str, tipo: str | None = None) -> str:
-        """Searches runbooks and documentation (FAISS). Write `consulta` in technical terms
-        (symptoms, error names, components). Optional `tipo`: runbook or documentacao.
+    def search_documentation(query: str, kind: str | None = None) -> str:
+        """Searches runbooks and documentation (FAISS). Write `query` in technical terms
+        (symptoms, error names, components). Optional `kind`: runbook or documentacao.
         Returns excerpts with title, type and distance score (lower is better), or states
         that there is no coverage."""
-        filtro = {"tipo": tipo} if tipo else None
-        return _observacao(lambda: _formatar(buscar_com_score(indice, consulta, 3, filtro), limiar))
+        filter_spec = {"kind": kind} if kind else None
+        return _observation(
+            lambda: _format(search_with_score(index, query, 3, filter_spec), threshold)
+        )
 
-    return buscar_documentacao
+    return search_documentation
 
 
-def montar_agente_recuperacao(llm, indice: FAISS, limiar: float = LIMIAR_SEM_COBERTURA) -> Runnable:
+def build_retrieval_agent(llm, index: FAISS, threshold: float = NO_COVERAGE_THRESHOLD) -> Runnable:
     """Agente isolado (`create_agent`) que só tem a ferramenta de recuperação."""
-    ferramenta = montar_ferramenta_recuperacao(indice, limiar)
-    return create_agent(llm, [ferramenta], system_prompt=SISTEMA_RECUPERACAO)
+    tool_name = build_retrieval_tool(index, threshold)
+    return create_agent(llm, [tool_name], system_prompt=SYSTEM_RETRIEVAL)
 
 
-def ferramenta_retriever_comparacao(indice: FAISS) -> BaseTool:
+def retriever_comparison_tool(index: FAISS) -> BaseTool:
     """Mesma busca via `create_retriever_tool`, só para comparar: sem score, sem filtro, sem
     declaração de cobertura."""
     return create_retriever_tool(
-        indice.as_retriever(search_kwargs={"k": 3}),
-        "buscar_documentacao_retriever",
+        index.as_retriever(search_kwargs={"k": 3}),
+        "search_documentation_retriever",
         "Searches runbooks and documentation and returns the excerpts found.",
     )

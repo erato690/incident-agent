@@ -9,571 +9,586 @@ from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.runnables import Runnable, RunnableBranch, RunnableLambda, RunnablePassthrough
 from langchain_core.runnables.config import patch_config
 
-from agent.masking import mascarar
-from agent.memory import MemoriaLongoPrazo
-from agent.preprocessing import preprocessar
+from agent.labels import SOURCE_LABEL, label
+from agent.masking import mask
+from agent.memory import LongTermMemory
+from agent.preprocessing import preprocess
 from agent.prompts import (
-    montar_nlu,
-    montar_resolucao_memoria,
-    prompt_investigacao,
-    prompt_investigacao_json,
-    respostas_fixas,
-    texto_causa_registrada,
-    texto_causa_trocada,
-    texto_fato_registrado,
+    build_memory_resolution,
+    build_nlu,
+    fixed_responses,
+    investigation_json_prompt,
+    investigation_prompt,
+    recorded_cause_text,
+    recorded_fact_text,
+    replaced_cause_text,
 )
-from agent.quality import sanear_analise, sanear_nlu
-from agent.react_agent import SISTEMA_REGISTRO_FATO, montar_registrador
+from agent.quality import sanitize_analysis, sanitize_nlu
+from agent.react_agent import SYSTEM_RECORD_FACT, build_recorder
 from agent.schemas import (
-    AnaliseIncidente,
-    ContextoTurno,
-    EpisodioEncontrado,
-    FatoSemantico,
-    RespostaFixa,
-    RespostaTurno,
-    ResultadoInvestigacao,
-    ResultadoModeracao,
+    FixedResponse,
+    FoundEpisode,
+    IncidentAnalysis,
+    InvestigationResult,
+    ModerationResult,
+    SemanticFact,
+    TurnContext,
+    TurnResponse,
 )
 from agent.tools import (
-    CHAVE_CONTEXTO,
-    montar_ferramentas_fato,
-    montar_ferramentas_memoria,
+    CONTEXT_KEY,
+    build_fact_tools,
+    build_memory_tools,
 )
 
 # Intenções que recebem resposta fixa (camada 2). Ponto de extensão da US2.
-INTENCOES_FIXAS = {
-    "saudacao",
-    "fora_do_escopo",
-    "conteudo_proibido",
-    "pedido_de_acao",
-    "tentativa_de_injecao",
-    "gerar_relatorio",
-    "confirmar_causa",
-    "confirmar_fato",
+FIXED_INTENTS = {
+    "greeting",
+    "out_of_scope",
+    "forbidden_content",
+    "action_request",
+    "injection_attempt",
+    "generate_report",
+    "confirm_cause",
+    "confirm_fact",
 }
 
 
-def _texto_fixo(categoria: str) -> str:
+def _fixed_text(category: str) -> str:
     """Texto do PromptTemplate da categoria."""
-    return respostas_fixas[categoria].format()
+    return fixed_responses[category].format()
 
 
-def _fixa(camada: int, categoria: str) -> RespostaFixa:
-    return RespostaFixa(texto=_texto_fixo(categoria), camada=camada, categoria=categoria)
+def _fixed(layer: int, category: str) -> FixedResponse:
+    return FixedResponse(text=_fixed_text(category), layer=layer, category=category)
 
 
-def _mascarar_opcional(texto: str | None) -> str | None:
-    return mascarar(texto) if texto else texto
+def _mask_optional(text: str | None) -> str | None:
+    return mask(text) if text else text
 
 
-def _mascarar_entrada(entrada: dict) -> dict:
+def _mask_input(input_data: dict) -> dict:
     """Mascara a mensagem e o histórico antes de qualquer envio externo (FR-000)."""
-    historico = [
-        msg.model_copy(update={"content": mascarar(msg.content)})
+    history = [
+        msg.model_copy(update={"content": mask(msg.content)})
         if isinstance(msg.content, str)
         else msg
-        for msg in entrada.get("historico") or []
+        for msg in input_data.get("history") or []
     ]
     return {
-        "mensagem": mascarar(entrada.get("mensagem") or ""),
-        "historico": historico,
-        "incidente_id": _mascarar_opcional(entrada.get("incidente_id")),
-        "session_id": _mascarar_opcional(entrada.get("session_id")),
+        "message": mask(input_data.get("message") or ""),
+        "history": history,
+        "incident_id": _mask_optional(input_data.get("incident_id")),
+        "session_id": _mask_optional(input_data.get("session_id")),
         # serviço que a sessão já conhece (cenário escolhido ou turno anterior); vem do sistema
-        "servico_sessao": entrada.get("servico_sessao"),
+        "session_service": input_data.get("session_service"),
     }
 
 
-def _resp_vazia(estado: dict) -> RespostaTurno:
-    mod = ResultadoModeracao(status="pulada", motivo="mensagem vazia")
-    return RespostaTurno(rota="fixa", moderacao=mod, fixa=_fixa(2, "vazia"))
+def _resp_empty(state_data: dict) -> TurnResponse:
+    mod = ModerationResult(status="skipped", reason="mensagem vazia")
+    return TurnResponse(route="fixed", moderation=mod, fixed=_fixed(2, "empty"))
 
 
-def _resp_sinalizada(estado: dict) -> RespostaTurno:
-    return RespostaTurno(rota="fixa", moderacao=estado["moderacao"], fixa=_fixa(1, "sinalizada"))
-
-
-def _resp_fixa_nlu(estado: dict) -> RespostaTurno:
-    nlu = estado["nlu"]
-    return RespostaTurno(
-        rota="fixa", moderacao=estado["moderacao"], nlu=nlu, fixa=_fixa(2, nlu.intencao)
+def _resp_flagged(state_data: dict) -> TurnResponse:
+    return TurnResponse(
+        route="fixed", moderation=state_data["moderation"], fixed=_fixed(1, "flagged")
     )
 
 
-def _resp_investigacao(estado: dict) -> RespostaTurno:
-    resultado = estado["resultado"]
-    base = {"moderacao": estado["moderacao"], "nlu": estado["nlu"]}
-    if isinstance(resultado, ResultadoInvestigacao):  # com agente: traz a trajetória
-        base["trajetoria"] = resultado.trajetoria
-        resultado = resultado.erro if resultado.erro is not None else resultado.analise
-    if isinstance(resultado, str):
-        return RespostaTurno(rota="erro", erro=resultado, **base)
-    return RespostaTurno(rota="investigacao", analise=resultado, **base)
+def _resp_fixed_nlu(state_data: dict) -> TurnResponse:
+    nlu = state_data["nlu"]
+    return TurnResponse(
+        route="fixed", moderation=state_data["moderation"], nlu=nlu, fixed=_fixed(2, nlu.intent)
+    )
 
 
-def _preprocessar_estado(estado: dict) -> dict:
+def _resp_investigation(state_data: dict) -> TurnResponse:
+    result = state_data["result"]
+    base = {"moderation": state_data["moderation"], "nlu": state_data["nlu"]}
+    if isinstance(result, InvestigationResult):  # com agente: traz a trajetória
+        base["trajectory"] = result.trajectory
+        result = result.error if result.error is not None else result.analysis
+    if isinstance(result, str):
+        return TurnResponse(route="error", error=result, **base)
+    return TurnResponse(route="investigation", analysis=result, **base)
+
+
+def _preprocess_state(state_data: dict) -> dict:
     """Aplica preprocessar ao estado e devolve as variáveis do prompt de investigação."""
-    nlu = estado.get("nlu")
-    erro = preprocessar(estado["mensagem"], nlu.servico if nlu else None)
-    impressao = erro.impressao
+    nlu = state_data.get("nlu")
+    error = preprocess(state_data["message"], nlu.service if nlu else None)
+    printout = error.printout
     return {
-        "texto_limpo": erro.texto_limpo,
-        "excecao": impressao.excecao or "não identificada",
-        "primeiro_frame": impressao.primeiro_frame or "não identificado",
-        "servico": impressao.servico or "não identificado",
-        "historico": estado.get("historico", []),
+        "clean_text": error.clean_text,
+        "exception_value": printout.exception_value or "não identificada",
+        "first_frame": printout.first_frame or "não identificado",
+        "service": printout.service or "não identificado",
+        "history": state_data.get("history", []),
     }
 
 
-def montar_investigacao_json(llm) -> Runnable:
+def build_investigation_json(llm) -> Runnable:
     """Estado -> dict JSON da análise, sem validação; usado no stream (JSON parcial)."""
-    parser = JsonOutputParser(pydantic_object=AnaliseIncidente)
+    parser = JsonOutputParser(pydantic_object=IncidentAnalysis)
     return (
-        RunnableLambda(_preprocessar_estado)
-        | prompt_investigacao.partial(format_instructions=parser.get_format_instructions())
+        RunnableLambda(_preprocess_state)
+        | investigation_prompt.partial(format_instructions=parser.get_format_instructions())
         | llm
         | parser
     )
 
 
-def _correcao_json(llm) -> Runnable:
+def _json_correction(llm) -> Runnable:
     """Mesmo pedido com a ordem explícita de responder só o JSON (resposta em prosa)."""
-    parser = JsonOutputParser(pydantic_object=AnaliseIncidente)
+    parser = JsonOutputParser(pydantic_object=IncidentAnalysis)
     return (
-        RunnableLambda(_preprocessar_estado)
-        | prompt_investigacao_json.partial(format_instructions=parser.get_format_instructions())
+        RunnableLambda(_preprocess_state)
+        | investigation_json_prompt.partial(format_instructions=parser.get_format_instructions())
         | llm
         | parser
-        | RunnableLambda(AnaliseIncidente.model_validate)
+        | RunnableLambda(IncidentAnalysis.model_validate)
     )
 
 
-def montar_investigacao(llm) -> Runnable:
-    """Estado -> AnaliseIncidente (até duas novas tentativas e, se o modelo insistir em prosa,
+def build_investigation(llm) -> Runnable:
+    """Estado -> IncidentAnalysis (até duas novas tentativas e, se o modelo insistir em prosa,
     um pedido explícito de JSON); falha final vira str com o erro."""
-    nucleo = (
-        montar_investigacao_json(llm) | RunnableLambda(AnaliseIncidente.model_validate)
+    core = (
+        build_investigation_json(llm) | RunnableLambda(IncidentAnalysis.model_validate)
     ).with_retry(stop_after_attempt=3, wait_exponential_jitter=False)
-    nucleo = nucleo.with_fallbacks([_correcao_json(llm)])
-    falha = RunnableLambda(
-        lambda estado: (
-            f"JSON inválido da investigação: {estado['excecao']} | mensagem: {estado['mensagem']}"
+    core = core.with_fallbacks([_json_correction(llm)])
+    failure = RunnableLambda(
+        lambda state_data: (
+            f"JSON inválido da investigação: {state_data['exception_value']}"
+            f" | mensagem: {state_data['message']}"
         )
     )
-    return nucleo.with_fallbacks([falha], exception_key="excecao")
+    return core.with_fallbacks([failure], exception_key="exception_value")
 
 
-def _ja_respondido(estado: dict) -> bool:
+def _already_answered(state_data: dict) -> bool:
     """True quando algum passo anterior já deixou a resposta pronta em estado["resposta"]."""
-    return estado.get("resposta") is not None
+    return state_data.get("response") is not None
 
 
-def _se_pendente(runnable: Runnable) -> Runnable:
+def _if_pending(runnable: Runnable) -> Runnable:
     """Roda o passo só se ainda não há resposta; com resposta pronta, o estado passa direto."""
-    return RunnableBranch((_ja_respondido, RunnablePassthrough()), runnable)
+    return RunnableBranch((_already_answered, RunnablePassthrough()), runnable)
 
 
-def _marcar(decide: Callable[[dict], RespostaTurno | None]) -> Runnable:
-    """Acrescenta a chave "resposta" (RespostaTurno ou None) sem perder as outras."""
-    return RunnablePassthrough.assign(resposta=RunnableLambda(decide))
+def _mark(decider: Callable[[dict], TurnResponse | None]) -> Runnable:
+    """Acrescenta a chave "resposta" (TurnResponse ou None) sem perder as outras."""
+    return RunnablePassthrough.assign(response=RunnableLambda(decider))
 
 
-def _decide_vazia(estado: dict) -> RespostaTurno | None:
-    return None if estado["mensagem"].strip() else _resp_vazia(estado)
+def _decide_empty(state_data: dict) -> TurnResponse | None:
+    return None if state_data["message"].strip() else _resp_empty(state_data)
 
 
-def _decide_moderacao(estado: dict) -> RespostaTurno | None:
-    return _resp_sinalizada(estado) if estado["moderacao"].status == "sinalizada" else None
+def _decide_moderation(state_data: dict) -> TurnResponse | None:
+    return _resp_flagged(state_data) if state_data["moderation"].status == "flagged" else None
 
 
-def _resp_pedido(estado: dict, categoria: str) -> RespostaTurno:
-    return RespostaTurno(
-        rota="fixa", moderacao=estado["moderacao"], nlu=estado["nlu"], fixa=_fixa(2, categoria)
+def _resp_request(state_data: dict, category: str) -> TurnResponse:
+    return TurnResponse(
+        route="fixed",
+        moderation=state_data["moderation"],
+        nlu=state_data["nlu"],
+        fixed=_fixed(2, category),
     )
 
 
-def _falta_dado(estado: dict) -> str | None:
+def _missing_data(state_data: dict) -> str | None:
     """Categoria da resposta fixa que pede o dado sem o qual não se registra a causa."""
-    if not estado.get("incidente_id"):
-        return "pedir_incidente"
-    if not estado["nlu"].servico:
-        return "pedir_servico"
-    return None if estado.get("session_id") else "pedir_sessao"
+    if not state_data.get("incident_id"):
+        return "ask_incident"
+    if not state_data["nlu"].service:
+        return "ask_service"
+    return None if state_data.get("session_id") else "ask_session"
 
 
-def _decide_roteador(
-    memoria: MemoriaLongoPrazo | None, com_postmortem: bool = False
-) -> Callable[[dict], RespostaTurno | None]:
-    """Com memória, confirmar_causa (se houver serviço e incidente) e confirmar_fato seguem
-    para o passo 6; com a função de post-mortem, gerar_relatorio também."""
-    fixas = INTENCOES_FIXAS - {"confirmar_causa", "confirmar_fato"} if memoria else INTENCOES_FIXAS
-    if com_postmortem:
-        fixas = fixas - {"gerar_relatorio"}
+def _decide_router(
+    memory: LongTermMemory | None, with_postmortem: bool = False
+) -> Callable[[dict], TurnResponse | None]:
+    """Com memória, confirm_cause (se houver serviço e incidente) e confirm_fact seguem
+    para o passo 6; com a função de post-mortem, generate_report também."""
+    fixed_items = FIXED_INTENTS - {"confirm_cause", "confirm_fact"} if memory else FIXED_INTENTS
+    if with_postmortem:
+        fixed_items = fixed_items - {"generate_report"}
 
-    def decide(estado: dict) -> RespostaTurno | None:
-        intencao = estado["nlu"].intencao
-        if intencao in fixas:
-            return _resp_fixa_nlu(estado)
-        faltando = _falta_dado(estado) if memoria and intencao == "confirmar_causa" else None
-        return _resp_pedido(estado, faltando) if faltando else None
+    def decider(state_data: dict) -> TurnResponse | None:
+        intent = state_data["nlu"].intent
+        if intent in fixed_items:
+            return _resp_fixed_nlu(state_data)
+        still_missing = _missing_data(state_data) if memory and intent == "confirm_cause" else None
+        return _resp_request(state_data, still_missing) if still_missing else None
 
-    return decide
+    return decider
 
 
-def _contexto_do_estado(estado: dict) -> ContextoTurno:
+def _state_context(state_data: dict) -> TurnContext:
     """Contexto que trava as ferramentas de memória; vem do estado, nunca do modelo."""
-    nlu = estado["nlu"]
-    return ContextoTurno(
-        intencao=nlu.intencao,
-        servico=nlu.servico,
-        incidente_id=estado.get("incidente_id"),
-        session_id=estado.get("session_id"),
+    nlu = state_data["nlu"]
+    return TurnContext(
+        intent=nlu.intent,
+        service=nlu.service,
+        incident_id=state_data.get("incident_id"),
+        session_id=state_data.get("session_id"),
     )
 
 
-def _palavras(texto: str | None) -> set[str]:
-    return {palavra for palavra in re.findall(r"\w+", (texto or "").lower()) if len(palavra) >= 4}
+def _words(text: str | None) -> set[str]:
+    return {word for word in re.findall(r"\w+", (text or "").lower()) if len(word) >= 4}
 
 
-def _citacao(achado: EpisodioEncontrado) -> str:
-    episodio = achado.episodio
+def _citation(finding: FoundEpisode) -> str:
+    episode = finding.episode
     return (
-        f"consultar_memoria: incidente {episodio.incidente_id} em {episodio.criado_em:%Y-%m-%d}: "
-        f"{episodio.causa} (histórico, não é observação atual)"
+        f"query_memory: incidente {episode.incident_id} em {episode.created_at:%Y-%m-%d}: "
+        f"{episode.cause} (histórico, não é observação atual)"
     )
 
 
-def citar_episodios(
-    analise: AnaliseIncidente, achados: list[EpisodioEncontrado]
-) -> AnaliseIncidente:
-    """Cita o incidente parecido: cada episódio que `consultar_memoria` devolveu acima do
+def cite_episodes(analysis: IncidentAnalysis, findings: list[FoundEpisode]) -> IncidentAnalysis:
+    """Cita o incidente parecido: cada episódio que `query_memory` devolveu acima do
     limiar entra na evidência da hipótese com mais palavras em comum com a causa do episódio
     (nenhuma em comum: não entra). Determinístico; não depende de o modelo citar o id e a data."""
-    hipoteses = [hipotese.model_copy() for hipotese in analise.hipoteses]
-    for achado in achados:
-        causa = _palavras(achado.episodio.causa)
-        comuns = [len(causa & _palavras(f"{h.causa} {h.evidencia}")) for h in hipoteses]
-        if not comuns or max(comuns) == 0:
+    hypotheses = [hypothesis.model_copy() for hypothesis in analysis.hypotheses]
+    for finding in findings:
+        cause = _words(finding.episode.cause)
+        common = [len(cause & _words(f"{h.cause} {h.evidence}")) for h in hypotheses]
+        if not common or max(common) == 0:
             continue
-        alvo = hipoteses[comuns.index(max(comuns))]
-        if achado.episodio.incidente_id in (alvo.evidencia or ""):
+        target = hypotheses[common.index(max(common))]
+        if finding.episode.incident_id in (target.evidence or ""):
             continue
-        alvo.evidencia = "; ".join(filter(None, [alvo.evidencia, _citacao(achado)]))
-    return analise.model_copy(update={"hipoteses": hipoteses})
+        target.evidence = "; ".join(filter(None, [target.evidence, _citation(finding)]))
+    return analysis.model_copy(update={"hypotheses": hypotheses})
 
 
-def _citacao_fato(fato: FatoSemantico) -> str:
-    texto = fato.fato if len(fato.fato) <= 160 else fato.fato[:157] + "..."
+def _fact_citation(fact: SemanticFact) -> str:
+    text = fact.fact if len(fact.fact) <= 160 else fact.fact[:157] + "..."
     return (
-        f"consultar_wiki: {fato.assunto}: {texto} "
-        f"(fonte {fato.fonte}, verificado em {fato.verificado_em:%Y-%m-%d})"
+        f"query_wiki: {fact.subject}: {text} "
+        f"(fonte {label(SOURCE_LABEL, fact.source)}, verificado em {fact.verified_at:%Y-%m-%d})"
     )
 
 
-def citar_fatos(analise: AnaliseIncidente, fatos: list[FatoSemantico]) -> AnaliseIncidente:
-    """Fonte e data de cada fato que `consultar_wiki` usou entram na evidência da hipótese com
+def cite_facts(analysis: IncidentAnalysis, facts: list[SemanticFact]) -> IncidentAnalysis:
+    """Fonte e data de cada fato que `query_wiki` usou entram na evidência da hipótese com
     mais palavras em comum com o fato (nenhuma em comum: não entra). Determinístico, como a
     citação dos episódios; o mesmo fato não se repete."""
-    hipoteses = [hipotese.model_copy() for hipotese in analise.hipoteses]
-    for fato in fatos:
-        palavras = _palavras(f"{fato.assunto} {fato.fato}")
-        comuns = [len(palavras & _palavras(f"{h.causa} {h.evidencia}")) for h in hipoteses]
-        if not comuns or max(comuns) == 0:
+    hypotheses = [hypothesis.model_copy() for hypothesis in analysis.hypotheses]
+    for fact in facts:
+        words = _words(f"{fact.subject} {fact.fact}")
+        common = [len(words & _words(f"{h.cause} {h.evidence}")) for h in hypotheses]
+        if not common or max(common) == 0:
             continue
-        alvo = hipoteses[comuns.index(max(comuns))]
-        citacao = _citacao_fato(fato)
-        if citacao in (alvo.evidencia or ""):
+        target = hypotheses[common.index(max(common))]
+        citation = _fact_citation(fact)
+        if citation in (target.evidence or ""):
             continue
-        alvo.evidencia = "; ".join(filter(None, [alvo.evidencia, citacao]))
-    return analise.model_copy(update={"hipoteses": hipoteses})
+        target.evidence = "; ".join(filter(None, [target.evidence, citation]))
+    return analysis.model_copy(update={"hypotheses": hypotheses})
 
 
-def _com_fatos_citados(resultado: object, contexto: ContextoTurno) -> object:
-    if not contexto.fatos_consultados:
-        return resultado
-    return _na_analise(resultado, lambda a: citar_fatos(a, contexto.fatos_consultados))
+def _with_cited_facts(result: object, context: TurnContext) -> object:
+    if not context.queried_facts:
+        return result
+    return _in_analysis(result, lambda a: cite_facts(a, context.queried_facts))
 
 
-def _na_analise(resultado: object, transforma: Callable[[AnaliseIncidente], AnaliseIncidente]):
-    """Aplica `transforma` à análise do resultado (direta ou dentro de ResultadoInvestigacao)."""
-    if isinstance(resultado, AnaliseIncidente):
-        return transforma(resultado)
-    if isinstance(resultado, ResultadoInvestigacao) and resultado.analise is not None:
-        return resultado.model_copy(update={"analise": transforma(resultado.analise)})
-    return resultado
+def _in_analysis(result: object, transform: Callable[[IncidentAnalysis], IncidentAnalysis]):
+    """Aplica `transforma` à análise do resultado (direta ou dentro de InvestigationResult)."""
+    if isinstance(result, IncidentAnalysis):
+        return transform(result)
+    if isinstance(result, InvestigationResult) and result.analysis is not None:
+        return result.model_copy(update={"analysis": transform(result.analysis)})
+    return result
 
 
-def _com_episodios_citados(resultado: object, contexto: ContextoTurno) -> object:
-    if not contexto.episodios_consultados:
-        return resultado
-    return _na_analise(resultado, lambda a: citar_episodios(a, contexto.episodios_consultados))
+def _with_cited_episodes(result: object, context: TurnContext) -> object:
+    if not context.queried_episodes:
+        return result
+    return _in_analysis(result, lambda a: cite_episodes(a, context.queried_episodes))
 
 
-def _com_acoes_sugeridas(resultado: object, contexto: ContextoTurno) -> object:
-    """As ações que `sugerir_acao` guardou no contexto entram na análise por código."""
-    if not contexto.acoes_sugeridas:
-        return resultado
-    acoes = list(contexto.acoes_sugeridas)
-    return _na_analise(resultado, lambda a: a.model_copy(update={"acoes_sugeridas": acoes}))
+def _with_suggested_actions(result: object, context: TurnContext) -> object:
+    """As ações que `suggest_action` guardou no contexto entram na análise por código."""
+    if not context.suggested_actions:
+        return result
+    actions = list(context.suggested_actions)
+    return _in_analysis(result, lambda a: a.model_copy(update={"suggested_actions": actions}))
 
 
-def _investigar_com_contexto(investigacao: Runnable) -> Callable[[dict, dict], object]:
-    def investigar(estado: dict, config: dict) -> object:
-        contexto = _contexto_do_estado(estado)
-        configurado = patch_config(config, configurable={CHAVE_CONTEXTO: contexto})
-        resultado = _com_episodios_citados(investigacao.invoke(estado, configurado), contexto)
-        resultado = _com_fatos_citados(resultado, contexto)
-        return _sem_consulta_repetida(_com_acoes_sugeridas(resultado, contexto))
+def _investigate_with_context(investigation: Runnable) -> Callable[[dict, dict], object]:
+    def investigate(state_data: dict, config: dict) -> object:
+        context = _state_context(state_data)
+        configured = patch_config(config, configurable={CONTEXT_KEY: context})
+        result = _with_cited_episodes(investigation.invoke(state_data, configured), context)
+        result = _with_cited_facts(result, context)
+        return _without_repeated_query(_with_suggested_actions(result, context))
 
-    return investigar
+    return investigate
 
 
-def _sem_consulta_repetida(resultado: object) -> object:
+def _without_repeated_query(result: object) -> object:
     """Trava de qualidade: tira ação que só manda olhar dados e passo que repete uma consulta
     que as ferramentas do turno já fizeram (o agente usa o dado, não devolve a tarefa)."""
-    trajetoria = getattr(resultado, "trajetoria", None) or []
-    ferramentas = {passo.ferramenta for passo in trajetoria}
-    return _na_analise(resultado, lambda analise: sanear_analise(analise, ferramentas))
+    trajectory = getattr(result, "trajectory", None) or []
+    tools = {step.tool_name for step in trajectory}
+    return _in_analysis(result, lambda analysis: sanitize_analysis(analysis, tools))
 
 
-def _nlu_saneado(estado: dict) -> dict:
+def _sanitized_nlu(state_data: dict) -> dict:
     """Trava de qualidade: dado faltante que é a causa, a própria pergunta ou algo que as
     ferramentas alcançam não é pedido ao engenheiro; sem serviço na mensagem, vale o da sessão
     (e o "qual serviço?" não é pedido)."""
-    nlu = sanear_nlu(estado.get("nlu"), estado.get("mensagem", ""), estado.get("servico_sessao"))
-    return {**estado, "nlu": nlu}
+    nlu = sanitize_nlu(
+        state_data.get("nlu"), state_data.get("message", ""), state_data.get("session_service")
+    )
+    return {**state_data, "nlu": nlu}
 
 
-def _resp_erro_registro(
-    estado: dict, motivo: str, contexto: ContextoTurno, o_que: str = "a causa"
-) -> RespostaTurno:
-    erro = f"Não consegui registrar {o_que}, nada foi registrado: {mascarar(motivo)}"
-    return RespostaTurno(
-        rota="erro",
-        moderacao=estado["moderacao"],
-        nlu=estado["nlu"],
-        erro=erro,
-        trajetoria=contexto.trajetoria,
+def _resp_turn_log_error(
+    state_data: dict, reason: str, context: TurnContext, what: str = "a causa"
+) -> TurnResponse:
+    error = f"Não consegui registrar {what}, nada foi registrado: {mask(reason)}"
+    return TurnResponse(
+        route="error",
+        moderation=state_data["moderation"],
+        nlu=state_data["nlu"],
+        error=error,
+        trajectory=context.trajectory,
     )
 
 
-def _resp_registro(estado: dict, contexto: ContextoTurno) -> RespostaTurno:
-    registro = contexto.registro
-    episodio, anterior = registro.episodio, registro.arquivado
-    dados = {"servico": episodio.servico, "causa": episodio.causa}
-    texto = (
-        texto_causa_trocada.format(anterior=anterior.causa, **dados)
-        if anterior
-        else texto_causa_registrada.format(**dados)
+def _resp_turn_log(state_data: dict, context: TurnContext) -> TurnResponse:
+    turn_log = context.turn_log
+    episode, previous = turn_log.episode, turn_log.archived
+    data = {"service": episode.service, "cause": episode.cause}
+    text = (
+        replaced_cause_text.format(previous=previous.cause, **data)
+        if previous
+        else recorded_cause_text.format(**data)
     )
-    fixa = RespostaFixa(texto=texto, camada=2, categoria="confirmar_causa")
-    return RespostaTurno(
-        rota="memoria",
-        moderacao=estado["moderacao"],
-        nlu=estado["nlu"],
-        fixa=fixa,
-        episodio=episodio,
-        episodio_anterior=anterior,
-        resolucao=registro.decisao,
-        trajetoria=contexto.trajetoria,
+    fixed = FixedResponse(text=text, layer=2, category="confirm_cause")
+    return TurnResponse(
+        route="memory",
+        moderation=state_data["moderation"],
+        nlu=state_data["nlu"],
+        fixed=fixed,
+        episode=episode,
+        previous_episode=previous,
+        resolution=turn_log.decision,
+        trajectory=context.trajectory,
     )
 
 
-def _entregar_ao_registro(registro: Runnable) -> Callable[[dict, dict], RespostaTurno]:
-    """Passo 6 da confirmação: o Registrador decide chamar `gravar_episodio` (a trava
+def _deliver_to_turn_log(turn_log: Runnable) -> Callable[[dict, dict], TurnResponse]:
+    """Passo 6 da confirmação: o Registrador decide chamar `record_episode` (a trava
     da ferramenta confere o contexto) e a resposta lê o resultado do contexto do turno."""
 
-    def entregar(estado: dict, config: dict) -> RespostaTurno:
-        contexto = _contexto_do_estado(estado)
-        configurado = patch_config(config, configurable={CHAVE_CONTEXTO: contexto})
+    def deliver(state_data: dict, config: dict) -> TurnResponse:
+        context = _state_context(state_data)
+        configured = patch_config(config, configurable={CONTEXT_KEY: context})
         try:
-            registro.invoke(estado, configurado)
-        except Exception as excecao:  # erro legível, nada registrado (padrão with_fallbacks)
-            return _resp_erro_registro(estado, str(excecao), contexto)
-        if contexto.registro is None:
-            motivo = contexto.erro_registro or "o agente não gravou o episódio (gravar_episodio)"
-            return _resp_erro_registro(estado, motivo, contexto)
-        return _resp_registro(estado, contexto)
+            turn_log.invoke(state_data, configured)
+        except (
+            Exception
+        ) as exception_value:  # erro legível, nada registrado (padrão with_fallbacks)
+            return _resp_turn_log_error(state_data, str(exception_value), context)
+        if context.turn_log is None:
+            reason = context.record_error or "o agente não gravou o episódio (record_episode)"
+            return _resp_turn_log_error(state_data, reason, context)
+        return _resp_turn_log(state_data, context)
 
-    return entregar
+    return deliver
 
 
-def _resp_fato(estado: dict, contexto: ContextoTurno) -> RespostaTurno:
-    fato = contexto.fato_gravado
-    texto = texto_fato_registrado.format(
-        assunto=fato.assunto, fato=fato.fato, validade=f"{fato.valido_ate:%Y-%m-%d}"
+def _resp_fact(state_data: dict, context: TurnContext) -> TurnResponse:
+    fact = context.recorded_fact
+    text = recorded_fact_text.format(
+        subject=fact.subject, fact=fact.fact, validity=f"{fact.valid_until:%Y-%m-%d}"
     )
-    return RespostaTurno(
-        rota="memoria",
-        moderacao=estado["moderacao"],
-        nlu=estado["nlu"],
-        fixa=RespostaFixa(texto=texto, camada=2, categoria="confirmar_fato"),
-        fato=fato,
-        trajetoria=contexto.trajetoria,
+    return TurnResponse(
+        route="memory",
+        moderation=state_data["moderation"],
+        nlu=state_data["nlu"],
+        fixed=FixedResponse(text=text, layer=2, category="confirm_fact"),
+        fact=fact,
+        trajectory=context.trajectory,
     )
 
 
-def _entregar_ao_registro_fato(registro: Runnable) -> Callable[[dict, dict], RespostaTurno]:
-    """Confirmação de fato: o Registrador chama `gravar_fato` (trava no contexto do turno)."""
+def _deliver_fact_to_turn_log(turn_log: Runnable) -> Callable[[dict, dict], TurnResponse]:
+    """Confirmação de fato: o Registrador chama `record_fact` (trava no contexto do turno)."""
 
-    def entregar(estado: dict, config: dict) -> RespostaTurno:
-        contexto = _contexto_do_estado(estado)
-        configurado = patch_config(config, configurable={CHAVE_CONTEXTO: contexto})
+    def deliver(state_data: dict, config: dict) -> TurnResponse:
+        context = _state_context(state_data)
+        configured = patch_config(config, configurable={CONTEXT_KEY: context})
         try:
-            registro.invoke(estado, configurado)
-        except Exception as excecao:  # erro legível, nada registrado
-            return _resp_erro_registro(estado, str(excecao), contexto, "o fato")
-        if contexto.fato_gravado is None:
-            motivo = "o agente não gravou o fato (gravar_fato)"
-            return _resp_erro_registro(estado, motivo, contexto, "o fato")
-        return _resp_fato(estado, contexto)
+            turn_log.invoke(state_data, configured)
+        except Exception as exception_value:  # erro legível, nada registrado
+            return _resp_turn_log_error(state_data, str(exception_value), context, "o fato")
+        if context.recorded_fact is None:
+            reason = "o agente não gravou o fato (record_fact)"
+            return _resp_turn_log_error(state_data, reason, context, "o fato")
+        return _resp_fact(state_data, context)
 
-    return entregar
-
-
-def _registrador_padrao(llm, memoria: MemoriaLongoPrazo) -> Runnable:
-    ferramentas = montar_ferramentas_memoria(memoria, montar_resolucao_memoria(llm))
-    return montar_registrador(llm, ferramentas)
+    return deliver
 
 
-def _registrador_fato_padrao(llm, memoria: MemoriaLongoPrazo) -> Runnable:
-    return montar_registrador(
-        llm, montar_ferramentas_fato(memoria), system_prompt=SISTEMA_REGISTRO_FATO
-    )
+def _default_recorder(llm, memory: LongTermMemory) -> Runnable:
+    tools = build_memory_tools(memory, build_memory_resolution(llm))
+    return build_recorder(llm, tools)
 
 
-def _investigar_e_responder(investigacao: Runnable) -> Runnable:
+def _default_fact_recorder(llm, memory: LongTermMemory) -> Runnable:
+    return build_recorder(llm, build_fact_tools(memory), system_prompt=SYSTEM_RECORD_FACT)
+
+
+def _investigate_and_respond(investigation: Runnable) -> Runnable:
     return RunnablePassthrough.assign(
-        resultado=RunnableLambda(_investigar_com_contexto(investigacao))
-    ) | _marcar(_resp_investigacao)
+        result=RunnableLambda(_investigate_with_context(investigation))
+    ) | _mark(_resp_investigation)
 
 
-def _passo6_com_memoria(
+def _step6_with_memory(
     llm,
-    memoria: MemoriaLongoPrazo,
-    investigacao: Runnable,
-    registro: Runnable | None,
-    registro_fato: Runnable | None = None,
+    memory: LongTermMemory,
+    investigation: Runnable,
+    turn_log: Runnable | None,
+    fact_record: Runnable | None = None,
     auditor: Runnable | None = None,
-    gerar_postmortem: Callable[[dict], RespostaTurno] | None = None,
+    generate_postmortem: Callable[[dict], TurnResponse] | None = None,
 ) -> Runnable:
     """Confirmações vão aos Registradores; o resto, à investigação com o contexto do turno."""
-    registro = registro or _registrador_padrao(llm, memoria)
-    registro_fato = registro_fato or _registrador_fato_padrao(llm, memoria)
+    turn_log = turn_log or _default_recorder(llm, memory)
+    fact_record = fact_record or _default_fact_recorder(llm, memory)
     return RunnableBranch(
         (
-            lambda estado: estado["nlu"].intencao == "confirmar_causa",
-            _marcar(_entregar_ao_registro(registro)),
+            lambda state_data: state_data["nlu"].intent == "confirm_cause",
+            _mark(_deliver_to_turn_log(turn_log)),
         ),
         (
-            lambda estado: estado["nlu"].intencao == "confirmar_fato",
-            _marcar(_entregar_ao_registro_fato(registro_fato)),
+            lambda state_data: state_data["nlu"].intent == "confirm_fact",
+            _mark(_deliver_fact_to_turn_log(fact_record)),
         ),
-        _investigar_e_responder(investigacao),
+        _investigate_and_respond(investigation),
     )
 
 
-def _auditar_resposta(auditor: Runnable) -> Callable[[dict, dict], dict]:
+def _audit_response(auditor: Runnable) -> Callable[[dict, dict], dict]:
     """Audita a resposta de investigação pronta; reprovada sai com aviso, sem nova tentativa."""
 
-    def auditar(estado: dict, config: dict) -> dict:
-        resposta = estado["resposta"]
-        if resposta.rota != "investigacao" or resposta.analise is None:
-            return estado
-        entrada = {
-            "analise": resposta.analise,
-            "trajetoria": resposta.trajetoria,
-            "mensagem": estado["mensagem"],
+    def run_audit(state_data: dict, config: dict) -> dict:
+        response = state_data["response"]
+        if response.route != "investigation" or response.analysis is None:
+            return state_data
+        input_data = {
+            "analysis": response.analysis,
+            "trajectory": response.trajectory,
+            "message": state_data["message"],
         }
-        auditoria = auditor.invoke(entrada, patch_config(config, run_name="auditoria"))
-        atualiza = {"auditoria": auditoria}
-        if not auditoria.aprovada:
-            atualiza["aviso"] = "Resposta reprovada pelo auditor: " + "; ".join(auditoria.motivos)
-        return {**estado, "resposta": resposta.model_copy(update=atualiza)}
+        audit = auditor.invoke(input_data, patch_config(config, run_name="audit"))
+        update_data = {"audit": audit}
+        if not audit.approved:
+            update_data["warning"] = "Resposta reprovada pelo auditor: " + "; ".join(audit.reasons)
+        return {**state_data, "response": response.model_copy(update=update_data)}
 
-    return auditar
+    return run_audit
 
 
-def montar_etapas(
+def build_stages(
     llm,
-    moderar: Callable[[str], ResultadoModeracao],
+    moderate: Callable[[str], ModerationResult],
     nlu: Runnable | None = None,
-    investigacao: Runnable | None = None,
-    memoria: MemoriaLongoPrazo | None = None,
-    registro: Runnable | None = None,
-    registro_fato: Runnable | None = None,
+    investigation: Runnable | None = None,
+    memory: LongTermMemory | None = None,
+    turn_log: Runnable | None = None,
+    fact_record: Runnable | None = None,
     auditor: Runnable | None = None,
-    gerar_postmortem: Callable[[dict], RespostaTurno] | None = None,
+    generate_postmortem: Callable[[dict], TurnResponse] | None = None,
 ) -> dict[str, Runnable]:
     """Etapas do pipeline na ordem em que a mensagem passa (cada uma é um Runnable)."""
-    nlu = nlu or montar_nlu(llm)
-    investigacao = investigacao or montar_investigacao(llm)
-    if memoria is None:
-        passo6 = _investigar_e_responder(investigacao)
+    nlu = nlu or build_nlu(llm)
+    investigation = investigation or build_investigation(llm)
+    if memory is None:
+        step6 = _investigate_and_respond(investigation)
     else:
-        passo6 = _passo6_com_memoria(llm, memoria, investigacao, registro, registro_fato)
-    if gerar_postmortem is not None:
-        passo6 = RunnableBranch(
+        step6 = _step6_with_memory(llm, memory, investigation, turn_log, fact_record)
+    if generate_postmortem is not None:
+        step6 = RunnableBranch(
             (
-                lambda estado: estado["nlu"].intencao == "gerar_relatorio",
-                _marcar(gerar_postmortem),
+                lambda state_data: state_data["nlu"].intent == "generate_report",
+                _mark(generate_postmortem),
             ),
-            passo6,
+            step6,
         )
-    etapas = {
+    stages = {
         # entra {mensagem, historico} -> sai {mensagem, historico} com segredos mascarados
-        "passo1_mascara": RunnableLambda(_mascarar_entrada),
-        # entra estado mascarado -> sai estado + resposta (fixa "vazia" ou None)
-        "passo2_vazia": _se_pendente(_marcar(_decide_vazia)),  # 1ª checagem: sempre roda
+        "step1_mask": RunnableLambda(_mask_input),
+        # entra estado mascarado -> sai estado + resposta (fixa "empty" ou None)
+        "step2_empty": _if_pending(_mark(_decide_empty)),  # 1ª checagem: sempre roda
         # entra estado sem resposta -> sai estado + moderacao + resposta (fixa se sinalizada)
-        "passo3_moderacao": _se_pendente(
-            RunnablePassthrough.assign(moderacao=lambda estado: moderar(estado["mensagem"]))
-            | _marcar(_decide_moderacao)
+        "step3_moderation": _if_pending(
+            RunnablePassthrough.assign(
+                moderation=lambda state_data: moderate(state_data["message"])
+            )
+            | _mark(_decide_moderation)
         ),
-        # entra estado sem resposta -> sai estado + nlu (AnaliseNLU)
-        "passo4_nlu": _se_pendente(
-            RunnablePassthrough.assign(nlu=nlu) | RunnableLambda(_nlu_saneado)
+        # entra estado sem resposta -> sai estado + nlu (NluAnalysis)
+        "step4_nlu": _if_pending(
+            RunnablePassthrough.assign(nlu=nlu) | RunnableLambda(_sanitized_nlu)
         ),
         # entra estado + nlu -> sai estado + resposta (fixa se a intenção for de resposta fixa)
-        "passo5_roteador": _se_pendente(
-            _marcar(_decide_roteador(memoria, gerar_postmortem is not None))
-        ),
+        "step5_router": _if_pending(_mark(_decide_router(memory, generate_postmortem is not None))),
         # entra estado sem resposta -> sai estado + resposta (investigação ou erro)
-        "passo6_investigacao": _se_pendente(passo6),
-        # entra estado com resposta -> sai só o RespostaTurno
-        "passo7_resposta": RunnableLambda(lambda estado: estado["resposta"]),
+        "step6_investigation": _if_pending(step6),
+        # entra estado com resposta -> sai só o TurnResponse
+        "step7_response": RunnableLambda(lambda state_data: state_data["response"]),
     }
     if auditor is not None:
         # entra estado com resposta -> sai estado; investigação ganha auditoria (e aviso)
-        etapas = {
-            **{n: e for n, e in etapas.items() if n != "passo7_resposta"},
-            "passo6b_auditoria": RunnableLambda(_auditar_resposta(auditor)),
-            "passo7_resposta": etapas["passo7_resposta"],
+        stages = {
+            **{n: e for n, e in stages.items() if n != "step7_response"},
+            "step6b_audit": RunnableLambda(_audit_response(auditor)),
+            "step7_response": stages["step7_response"],
         }
-    for nome, etapa in etapas.items():
-        etapa.name = nome  # nome legível no grafo (get_graph) e no trace
-    return etapas
+    for name, stage in stages.items():
+        stage.name = name  # nome legível no grafo (get_graph) e no trace
+    return stages
 
 
-def montar_pipeline(
+def build_pipeline(
     llm,
-    moderar: Callable[[str], ResultadoModeracao],
+    moderate: Callable[[str], ModerationResult],
     nlu: Runnable | None = None,
-    investigacao: Runnable | None = None,
-    memoria: MemoriaLongoPrazo | None = None,
-    registro: Runnable | None = None,
-    registro_fato: Runnable | None = None,
+    investigation: Runnable | None = None,
+    memory: LongTermMemory | None = None,
+    turn_log: Runnable | None = None,
+    fact_record: Runnable | None = None,
     auditor: Runnable | None = None,
-    gerar_postmortem: Callable[[dict], RespostaTurno] | None = None,
+    generate_postmortem: Callable[[dict], TurnResponse] | None = None,
 ) -> Runnable:
-    """Entrada {"mensagem", "historico", "incidente_id", "session_id"} -> RespostaTurno.
+    """Entrada {"mensagem", "historico", "incident_id", "session_id"} -> TurnResponse.
 
-    nlu, investigacao, registro e registro_fato (Registradores) são injetáveis; sem memória o
+    nlu, investigacao, registro e fact_record (Registradores) são injetáveis; sem memória o
     comportamento não muda. O auditor (opcional) roda depois da investigação. Com
-    `gerar_postmortem`, a intenção gerar_relatorio é entregue a ela (recebe o estado, com
-    incidente_id e session_id) em vez de receber o texto fixo.
+    `generate_postmortem`, a intenção generate_report é entregue a ela (recebe o estado, com
+    incident_id e session_id) em vez de receber o texto fixo.
     """
-    etapas = montar_etapas(
-        llm, moderar, nlu, investigacao, memoria, registro, registro_fato, auditor, gerar_postmortem
+    stages = build_stages(
+        llm,
+        moderate,
+        nlu,
+        investigation,
+        memory,
+        turn_log,
+        fact_record,
+        auditor,
+        generate_postmortem,
     )
-    return reduce(or_, etapas.values())
+    return reduce(or_, stages.values())

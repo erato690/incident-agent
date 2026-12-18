@@ -2,7 +2,7 @@
 
 Cada especialista (subgrafo compilado com estado privado) é embrulhado por `AgentTool`:
 - `invoke_isolated(tarefa)`: executa em contexto privado, captura qualquer exceção e devolve
-  `(EnvelopeMensagem, Achado)` com `status="falha"`, sem derrubar o grafo do Supervisor;
+  `(MessageEnvelope, Finding)` com `status="failure"`, sem derrubar o grafo do Supervisor;
 - `as_tool()`: expõe o especialista ao `llm.bind_tools(...)` do Supervisor com argumentos
   estritamente de domínio (metadados do envelope nunca vazam para o LLM).
 """
@@ -16,24 +16,24 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
 from agent.multiagent.contracts import (
-    Achado,
-    EnvelopeMensagem,
-    NomeEspecialista,
-    Tarefa,
+    Finding,
+    MessageEnvelope,
+    SpecialistName,
+    Task,
 )
 
 
-class EntradaAgentTool(BaseModel):
+class AgentToolInput(BaseModel):
     """Argumentos expostos ao Supervisor via `bind_tools` (somente domínio, sem envelope)."""
 
-    objetivo: str = Field(
+    goal: str = Field(
         description="Pergunta ou hipótese específica que o especialista deve investigar."
     )
-    servico: str | None = Field(
+    service: str | None = Field(
         default=None,
         description="Nome do serviço afetado, quando conhecido (ex.: pedidos-api).",
     )
-    janela: str | None = Field(
+    window: str | None = Field(
         default=None,
         description="Janela temporal do incidente, quando conhecida.",
     )
@@ -43,68 +43,68 @@ class EntradaAgentTool(BaseModel):
 class AgentTool:
     """Encapsula um especialista com estado privado e isolamento determinístico de falhas."""
 
-    worker: NomeEspecialista
-    nome_tool: str
-    descricao: str
-    executor: Callable[[Tarefa], Achado]
+    worker: SpecialistName
+    tool_name: str
+    description_text: str
+    executor: Callable[[Task], Finding]
 
     def invoke_isolated(
         self,
-        tarefa: Tarefa,
+        task: Task,
         *,
         sender: str = "supervisor",
-    ) -> tuple[EnvelopeMensagem, Achado]:
-        """Executa o especialista isolado; qualquer exceção vira `Achado(status='falha')`."""
+    ) -> tuple[MessageEnvelope, Finding]:
+        """Executa o especialista isolado; qualquer exceção vira `Finding(status='failure')`."""
         try:
-            achado = self.executor(tarefa)
-            if not isinstance(achado, Achado):
-                achado = Achado.model_validate(achado)
-            envelope = EnvelopeMensagem(
+            finding = self.executor(task)
+            if not isinstance(finding, Finding):
+                finding = Finding.model_validate(finding)
+            envelope = MessageEnvelope(
                 sender=self.worker,
                 recipient=sender,
-                status="error" if achado.status == "falha" else "done",
-                payload=achado.model_dump(mode="json"),
+                status="error" if finding.status == "failure" else "done",
+                payload=finding.model_dump(mode="json"),
             )
-            return envelope, achado
-        except Exception as erro:  # noqa: BLE001 - isolamento explícito do padrão AgentTool
-            achado_falha = Achado(
+            return envelope, finding
+        except Exception as error:  # noqa: BLE001 - isolamento explícito do padrão AgentTool
+            failure_finding = Finding(
                 worker=self.worker,
-                status="falha",
-                fatos=[],
-                hipotese=None,
-                confianca=0.0,
-                fato_novo=False,
-                resumo=f"Especialista '{self.worker}' falhou durante a investigação.",
-                erro=f"{type(erro).__name__}: {erro}",
+                status="failure",
+                facts=[],
+                hypothesis=None,
+                confidence=0.0,
+                new_fact=False,
+                summary=f"Especialista '{self.worker}' falhou durante a investigação.",
+                error=f"{type(error).__name__}: {error}",
             )
-            envelope = EnvelopeMensagem(
+            envelope = MessageEnvelope(
                 sender=self.worker,
                 recipient=sender,
                 status="error",
-                payload=achado_falha.model_dump(mode="json"),
+                payload=failure_finding.model_dump(mode="json"),
             )
-            return envelope, achado_falha
+            return envelope, failure_finding
 
     def as_tool(self) -> StructuredTool:
         """Expõe o especialista como `StructuredTool` compatível com `llm.bind_tools(...)`."""
 
-        def _executar_tool(
-            objetivo: str,
-            servico: str | None = None,
-            janela: str | None = None,
+        def _execute_tool(
+            goal: str,
+            service: str | None = None,
+            window: str | None = None,
         ) -> str:
-            tarefa = Tarefa(
+            task = Task(
                 worker=self.worker,
-                objetivo=objetivo,
-                servico=servico,
-                janela=janela,
+                goal=goal,
+                service=service,
+                window=window,
             )
-            envelope, _ = self.invoke_isolated(tarefa)
+            envelope, _ = self.invoke_isolated(task)
             return envelope.model_dump_json()
 
         return StructuredTool.from_function(
-            func=_executar_tool,
-            name=self.nome_tool,
-            description=self.descricao,
-            args_schema=EntradaAgentTool,
+            func=_execute_tool,
+            name=self.tool_name,
+            description=self.description_text,
+            args_schema=AgentToolInput,
         )

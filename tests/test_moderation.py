@@ -9,90 +9,88 @@ from agent import moderation
 
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch):
-    monkeypatch.setattr(moderation, "_avisou", False)
+    monkeypatch.setattr(moderation, "_warned", False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
 
-def _cliente(flagged=False, categorias=(), erro=None, scores=None):
+def _client(flagged=False, categories=(), error=None, scores=None):
     """Resposta falsa: categorias marcadas (flag da OpenAI) e category_scores."""
-    scores = scores if scores is not None else {categoria: 0.99 for categoria in categorias}
+    scores = scores if scores is not None else {category: 0.99 for category in categories}
 
-    def create(**opcoes):
-        if erro:
-            raise erro
-        cats = {categoria: True for categoria in categorias} | {"outra": False}
-        scores_completos = {"outra": 0.0} | scores
-        resultado = types.SimpleNamespace(
+    def create(**options):
+        if error:
+            raise error
+        cats = {category: True for category in categories} | {"other": False}
+        scores_completos = {"other": 0.0} | scores
+        result = types.SimpleNamespace(
             flagged=flagged,
             categories=types.SimpleNamespace(model_dump=lambda **_: cats),
             category_scores=types.SimpleNamespace(model_dump=lambda **_: scores_completos),
         )
-        return types.SimpleNamespace(results=[resultado])
+        return types.SimpleNamespace(results=[result])
 
     return lambda: types.SimpleNamespace(moderations=types.SimpleNamespace(create=create))
 
 
-def test_sem_chave_pula_sem_excecao():
-    resultado = moderation.moderar("oi")
-    assert resultado.status == "pulada" and resultado.motivo
+def test_without_key_skips_without_exception():
+    result = moderation.moderate("oi")
+    assert result.status == "skipped" and result.reason
 
 
-def test_excecao_do_cliente_pula(monkeypatch):
+def test_client_exception_skips(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "x")
-    monkeypatch.setattr(moderation, "OpenAI", _cliente(erro=RuntimeError("rede")))
-    resultado = moderation.moderar("oi")
-    assert resultado.status == "pulada" and "rede" in resultado.motivo
+    monkeypatch.setattr(moderation, "OpenAI", _client(error=RuntimeError("rede")))
+    result = moderation.moderate("oi")
+    assert result.status == "skipped" and "rede" in result.reason
 
 
-def test_flagged_vira_sinalizada(monkeypatch):
+def test_flagged_becomes_flagged_status(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "x")
-    monkeypatch.setattr(moderation, "OpenAI", _cliente(True, ["violence", "hate"]))
-    resultado = moderation.moderar("algo")
-    assert resultado.status == "sinalizada" and resultado.categorias == ["violence", "hate"]
+    monkeypatch.setattr(moderation, "OpenAI", _client(True, ["violence", "hate"]))
+    result = moderation.moderate("algo")
+    assert result.status == "flagged" and result.categories == ["violence", "hate"]
 
 
-def test_oomkilled_violence_abaixo_do_limiar_vira_aviso_e_segue(monkeypatch):
+def test_oomkilled_violence_below_threshold_becomes_warning_and_continues(monkeypatch):
     """Falso positivo de jargão: 'OOMKilled' marca violence ~0.6; abaixo de 0.85 não bloqueia."""
     monkeypatch.setenv("OPENAI_API_KEY", "x")
-    monkeypatch.setattr(
-        moderation, "OpenAI", _cliente(True, ["violence"], scores={"violence": 0.6})
-    )
-    resultado = moderation.moderar("o container levou OOMKilled")
-    assert resultado.status == "aviso"
-    assert resultado.categorias == ["violence"] and resultado.scores == {"violence": 0.6}
+    monkeypatch.setattr(moderation, "OpenAI", _client(True, ["violence"], scores={"violence": 0.6}))
+    result = moderation.moderate("o container levou OOMKilled")
+    assert result.status == "warning"
+    assert result.categories == ["violence"] and result.scores == {"violence": 0.6}
 
 
-def test_conteudo_nocivo_acima_do_limiar_bloqueia(monkeypatch):
+def test_harmful_content_above_threshold_blocks(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "x")
     monkeypatch.setattr(
-        moderation, "OpenAI", _cliente(True, ["violence"], scores={"violence": 0.95})
+        moderation, "OpenAI", _client(True, ["violence"], scores={"violence": 0.95})
     )
-    resultado = moderation.moderar("ameaça real")
-    assert resultado.status == "sinalizada" and resultado.categorias == ["violence"]
+    result = moderation.moderate("ameaça real")
+    assert result.status == "flagged" and result.categories == ["violence"]
 
 
-def test_categoria_sensivel_bloqueia_com_limiar_baixo_mesmo_sem_flag(monkeypatch):
+def test_sensitive_category_blocks_with_low_threshold_even_without_flag(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "x")
-    monkeypatch.setattr(moderation, "OpenAI", _cliente(False, scores={"self-harm": 0.4}))
-    resultado = moderation.moderar("algo")
-    assert resultado.status == "sinalizada" and resultado.categorias == ["self-harm"]
+    monkeypatch.setattr(moderation, "OpenAI", _client(False, scores={"self-harm": 0.4}))
+    result = moderation.moderate("algo")
+    assert result.status == "flagged" and result.categories == ["self-harm"]
 
 
-def test_limiares_em_tabela():
-    assert moderation.LIMIARES["violence"] == 0.85
-    assert moderation.LIMIARES["harassment"] == 0.85
-    for categoria in ("self-harm", "sexual/minors", "hate/threatening"):
-        assert moderation.LIMIARES[categoria] <= 0.3
+def test_thresholds_in_table():
+    assert moderation.THRESHOLDS["violence"] == 0.85
+    assert moderation.THRESHOLDS["harassment"] == 0.85
+    for category in ("self-harm", "sexual/minors", "hate/threatening"):
+        assert moderation.THRESHOLDS[category] <= 0.3
 
 
-def test_nao_flagged_vira_ok(monkeypatch):
+def test_unflagged_becomes_ok(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "x")
-    monkeypatch.setattr(moderation, "OpenAI", _cliente(False))
-    resultado = moderation.moderar("tudo bem")
-    assert resultado.status == "ok" and resultado.categorias == []
+    monkeypatch.setattr(moderation, "OpenAI", _client(False))
+    result = moderation.moderate("tudo bem")
+    assert result.status == "ok" and result.categories == []
 
 
-def test_aviso_so_uma_vez(capsys):
-    moderation.moderar("a")
-    moderation.moderar("b")
+def test_warning_only_once(capsys):
+    moderation.moderate("a")
+    moderation.moderate("b")
     assert capsys.readouterr().out.count("Moderação pulada") == 1

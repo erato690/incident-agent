@@ -5,15 +5,15 @@ const $ = (id) => document.getElementById(id);
 const estado = { cenarios: [], sessoes: [], atual: null, enviando: false, mensagemAnalise: null };
 
 const SEVERIDADE = { baixa: "baixa", media: "média", alta: "alta", critica: "crítica" };
-const RISCO = { baixo: ["baixo", "chip-ok"], medio: ["médio", "chip-medio"], alto: ["alto", "chip-erro"] };
-const STATUS_CHECAGEM = { confirmada: "confirmada", contraditoria: "contraditória", nao_verificada: "não verificada" };
+const RISCO = { low: ["baixo", "chip-ok"], medium: ["médio", "chip-medio"], high: ["alto", "chip-erro"] };
+const STATUS_CHECAGEM = { confirmed: "confirmada", contradicted: "contraditória", unverified: "não verificada" };
 const NOME_FERRAMENTA = {
-  buscar_logs: "logs da loja", buscar_metricas: "métricas", listar_deploys: "deploys",
-  comparar_versoes: "diff entre versões", consultar_estatisticas_banco: "estatísticas do banco",
-  consultar_memoria: "incidentes anteriores", gravar_episodio: "registro da causa",
-  buscar_documentacao: "documentação indexada", consultar_wiki: "wiki de fatos",
-  gravar_fato: "registro de fato", sugerir_acao: "runbooks (ações sugeridas)",
-  consultar_sql: "histórico de incidentes (SQL)",
+  search_logs: "logs da loja", search_metrics: "métricas", list_deploys: "deploys",
+  compare_versions: "diff entre versões", query_database_stats: "estatísticas do banco",
+  query_memory: "incidentes anteriores", record_episode: "registro da causa",
+  search_documentation: "documentação indexada", query_wiki: "wiki de fatos",
+  record_fact: "registro de fato", suggest_action: "runbooks (ações sugeridas)",
+  query_sql: "histórico de incidentes (SQL)",
 };
 
 // ---------- utilidades de DOM ----------
@@ -140,7 +140,7 @@ async function enviarComPassos(sessaoId, texto, aoPasso) {
   const resposta = await fetch(`/api/sessoes/${sessaoId}/mensagens/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ texto }),
+    body: JSON.stringify({ text: texto }),
   });
   if (!resposta.ok) {
     let detalhe = `Erro ${resposta.status}`;
@@ -166,8 +166,8 @@ async function enviarComPassos(sessaoId, texto, aoPasso) {
         if (i > 0) campos[linha.slice(0, i)] = linha.slice(i + 2);
       }
       const dados = JSON.parse(campos.data || "{}");
-      if (campos.event === "passo") aoPasso(dados);
-      else return dados; // "resposta" ou "erro": a mensagem final do agente
+      if (campos.event === "step") aoPasso(dados);
+      else return dados; // "response" ou "error": a mensagem final do agente
     }
   }
   throw new Error("A conexão terminou antes da resposta.");
@@ -184,11 +184,11 @@ function desenharSessoes() {
   }
   for (const s of estado.sessoes) {
     const atual = estado.atual && estado.atual.id === s.id;
-    const turnos = s.turnos === 1 ? "1 resposta" : `${s.turnos} respostas`;
+    const turnos = s.turns === 1 ? "1 resposta" : `${s.turns} respostas`;
     lista.append(el("li", {},
       el("button", { type: "button", "aria-current": atual ? "true" : "false", onclick: () => abrirSessao(s.id) },
-        el("span", { classe: "sessao-titulo" }, s.titulo),
-        el("span", { classe: "sessao-meta" }, `${s.servico || s.titulo_cenario} · ${turnos} · ${hora(s.criada_em)}`))));
+        el("span", { classe: "sessao-titulo" }, s.title),
+        el("span", { classe: "sessao-meta" }, `${s.service || s.scenario_title} · ${turnos} · ${hora(s.created_at)}`))));
   }
 }
 
@@ -206,28 +206,28 @@ function fecharLateralNoCelular() {
 // ---------- cartão de resposta do agente ----------
 
 function blocoCausa(analise, mensagem) {
-  const [principal, ...outras] = analise.hipoteses;
-  const pct = Math.round(principal.confianca * 100);
+  const [principal, ...outras] = analise.hypotheses;
+  const pct = Math.round(principal.confidence * 100);
   const secao = el("section", {},
     el("h3", {}, "Causa provável"),
-    el("p", { classe: "causa" }, principal.causa),
+    el("p", { classe: "causa" }, principal.cause),
     el("div", { classe: "confianca" },
       el("span", { classe: "barra", role: "img", "aria-label": `Confiança de ${pct}%` }, el("span", { style: `width:${pct}%` })),
       `Confiança ${pct}%`));
-  if (principal.evidencia) {
-    secao.append(el("blockquote", { classe: "evidencia" }, el("strong", {}, "Evidência: "), principal.evidencia));
+  if (principal.evidence) {
+    secao.append(el("blockquote", { classe: "evidencia" }, el("strong", {}, "Evidência: "), principal.evidence));
   } else {
     secao.append(el("p", { classe: "fonte" }, "Sem evidência direta nos dados consultados."));
   }
-  const fontes = mensagem.fontes && mensagem.fontes.length ? mensagem.fontes.join(", ") : "texto do engenheiro";
-  secao.append(el("p", { classe: "fonte" }, `Fonte: ${fontes} · consultado em ${dataHora(mensagem.criada_em)}`));
+  const fontes = mensagem.sources && mensagem.sources.length ? mensagem.sources.join(", ") : "texto do engenheiro";
+  secao.append(el("p", { classe: "fonte" }, `Fonte: ${fontes} · consultado em ${dataHora(mensagem.created_at)}`));
   if (outras.length) {
     const detalhes = el("details", {}, el("summary", {}, `Outras hipóteses (${outras.length})`));
     const ul = el("ul", {});
     for (const h of outras) {
-      ul.append(el("li", {}, el("strong", {}, h.causa), ` · confiança ${Math.round(h.confianca * 100)}%. `,
-        el("span", { classe: "sutil" }, `Evidência: ${h.evidencia || "sem evidência direta"}`),
-        h.dado_que_falta ? el("span", { classe: "sutil" }, ` Falta: ${h.dado_que_falta}`) : null));
+      ul.append(el("li", {}, el("strong", {}, h.cause), ` · confiança ${Math.round(h.confidence * 100)}%. `,
+        el("span", { classe: "sutil" }, `Evidência: ${h.evidence || "sem evidência direta"}`),
+        h.missing_item ? el("span", { classe: "sutil" }, ` Falta: ${h.missing_item}`) : null));
     }
     detalhes.append(ul);
     secao.append(detalhes);
@@ -236,38 +236,38 @@ function blocoCausa(analise, mensagem) {
 }
 
 function blocoAcoes(analise) {
-  if (!analise.acoes_sugeridas || !analise.acoes_sugeridas.length) return null;
+  if (!analise.suggested_actions || !analise.suggested_actions.length) return null;
   const ul = el("ul", { classe: "acoes-lista" });
-  for (const a of analise.acoes_sugeridas) {
-    const [risco, classe] = RISCO[a.risco] || [a.risco, ""];
+  for (const a of analise.suggested_actions) {
+    const [risco, classe] = RISCO[a.risk] || [a.risk, ""];
     ul.append(el("li", { classe: "acao" },
-      el("div", { classe: "acao-titulo" }, chip("Não executada"), chip(`Risco ${risco}`, classe), el("span", {}, a.acao)),
-      el("p", {}, a.motivo, a.runbook ? ` Runbook: ${a.runbook.replace(/^runbook:\s*/i, "")}.` : "")));
+      el("div", { classe: "acao-titulo" }, chip("Não executada"), chip(`Risco ${risco}`, classe), el("span", {}, a.action)),
+      el("p", {}, a.reason, a.runbook ? ` Runbook: ${a.runbook.replace(/^runbook:\s*/i, "")}.` : "")));
   }
   return el("section", {}, el("h3", {}, "Ações sugeridas"), ul);
 }
 
 // Pergunta ao engenheiro: a resposta vira mensagem dele na mesma sessão e roda um turno novo.
-// "fato" (a wiki não tinha o fato): a resposta é enviada como confirmação e gravada (com trava).
+// "fact" (a wiki não tinha o fato): a resposta é enviada como confirmação e gravada (com trava).
 function respondida(mensagem, texto) {
-  const mensagens = estado.atual ? estado.atual.mensagens : [];
+  const mensagens = estado.atual ? estado.atual.messages : [];
   const depois = mensagens.slice(mensagens.indexOf(mensagem) + 1);
-  return depois.find((m) => m.papel === "engenheiro" && m.texto.includes(`${texto}:`)) || null;
+  return depois.find((m) => m.role === "engineer" && m.text.includes(`${texto}:`)) || null;
 }
 
 function blocoPerguntas(mensagem) {
-  const lista = mensagem.perguntas || (mensagem.dados_faltantes || []).map((t) => ({ texto: t, tipo: "dado" }));
-  return lista.map(({ texto, tipo }) => {
+  const lista = mensagem.questions || (mensagem.missing_data_items || []).map((t) => ({ text: t, kind: "datum" }));
+  return lista.map(({ text: texto, kind: tipo }) => {
     const ja = respondida(mensagem, texto);
-    const titulo = tipo === "fato" ? "Não achei este fato na wiki nem na documentação: " : "Preciso deste dado para continuar: ";
+    const titulo = tipo === "fact" ? "Não achei este fato na wiki nem na documentação: " : "Preciso deste dado para continuar: ";
     const cartao = el("div", { classe: `alerta alerta-pergunta${ja ? " respondida" : ""}` },
       el("div", { classe: "alerta-cabeca" }, icone(ja ? "ok" : "pergunta"), el("p", {}, el("strong", {}, titulo), texto)));
     if (ja) {
-      cartao.append(el("p", { classe: "fonte" }, `Respondido: ${ja.texto.slice(ja.texto.indexOf(":") + 1).trim()}`));
+      cartao.append(el("p", { classe: "fonte" }, `Respondido: ${ja.text.slice(ja.text.indexOf(":") + 1).trim()}`));
       return cartao;
     }
-    const campo = el("textarea", { rows: "1", "aria-label": `Resposta: ${texto}`, placeholder: tipo === "fato" ? "Escreva o valor confirmado" : "Escreva o dado aqui" });
-    const botao = el("button", { type: "submit", classe: "botao pequeno" }, tipo === "fato" ? "Confirmar e registrar" : "Responder");
+    const campo = el("textarea", { rows: "1", "aria-label": `Resposta: ${texto}`, placeholder: tipo === "fact" ? "Escreva o valor confirmado" : "Escreva o dado aqui" });
+    const botao = el("button", { type: "submit", classe: "botao pequeno" }, tipo === "fact" ? "Confirmar e registrar" : "Responder");
     const erro = el("p", { classe: "fonte erro-envio", role: "alert", hidden: true });
     const enviar = async (evento) => {
       evento.preventDefault();
@@ -275,7 +275,7 @@ function blocoPerguntas(mensagem) {
       if (!valor) { campo.focus(); return; }
       botao.disabled = true; campo.disabled = true; erro.hidden = true;
       botao.replaceChildren(el("span", { classe: "pontos", "aria-hidden": "true" }, el("span"), el("span"), el("span")), " Enviando");
-      const texto_msg = tipo === "fato" ? `Confirmado: ${texto}: ${valor}` : `${texto}: ${valor}`;
+      const texto_msg = tipo === "fact" ? `Confirmado: ${texto}: ${valor}` : `${texto}: ${valor}`;
       const falha = await enviarMensagem(texto_msg);
       if (falha === null) {
         cartao.classList.add("respondida");
@@ -283,7 +283,7 @@ function blocoPerguntas(mensagem) {
         formulario.replaceWith(el("p", { classe: "fonte" }, `Respondido: ${valor}`));
       } else {
         botao.disabled = false; campo.disabled = false;
-        botao.replaceChildren(tipo === "fato" ? "Confirmar e registrar" : "Responder");
+        botao.replaceChildren(tipo === "fact" ? "Confirmar e registrar" : "Responder");
         erro.textContent = `Não consegui enviar: ${falha}`; erro.hidden = false;
       }
     };
@@ -298,10 +298,10 @@ function blocoPerguntas(mensagem) {
 }
 
 function blocoLacunas(mensagem) {
-  const itens = mensagem.lacunas || [];
-  const neutra = mensagem.resposta && mensagem.resposta.auditoria && mensagem.resposta.auditoria.veredito === "neutra";
+  const itens = mensagem.gaps || [];
+  const neutra = mensagem.response && mensagem.response.audit && mensagem.response.audit.verdict === "neutral";
   if (!itens.length && !neutra) return null;
-  const investigado = (mensagem.investigado || []).join(", ") || "nenhuma ferramenta";
+  const investigado = (mensagem.investigated || []).join(", ") || "nenhuma ferramenta";
   return el("div", { classe: "alerta alerta-info" }, icone("analise"),
     el("div", {},
       el("p", {}, el("strong", {}, "O que investiguei: "), investigado, "."),
@@ -310,10 +310,14 @@ function blocoLacunas(mensagem) {
 }
 
 const VEREDITO = {
-  apoia: ["apoia", "chip-ok", "as evidências sustentam a hipótese principal"],
-  refuta: ["refuta", "chip-erro", "as evidências contradizem a hipótese principal"],
-  neutra: ["neutra", "chip-medio", "as evidências não bastam para a hipótese principal"],
+  supports: ["apoia", "chip-ok", "as evidências sustentam a hipótese principal"],
+  refutes: ["refuta", "chip-erro", "as evidências contradizem a hipótese principal"],
+  neutral: ["neutra", "chip-medio", "as evidências não bastam para a hipótese principal"],
 };
+
+function rotuloVeredito(veredito) {
+  return (VEREDITO[veredito] || [veredito])[0];
+}
 
 function chipVeredito(veredito) {
   const [rotulo, classe, explicacao] = VEREDITO[veredito] || [veredito, "", ""];
@@ -321,21 +325,21 @@ function chipVeredito(veredito) {
 }
 
 function seloAuditor(resposta) {
-  const a = resposta.auditoria;
+  const a = resposta.audit;
   if (!a) return chip("Não auditada");
-  const selo = a.aprovada
+  const selo = a.approved
     ? el("span", { classe: "chip chip-ok" }, icone("ok"), "Auditor aprovou")
     : el("span", { classe: "chip chip-erro" }, icone("alerta"), "Auditor reprovou");
-  return a.veredito ? el("span", { classe: "chips" }, selo, chipVeredito(a.veredito)) : selo;
+  return a.verdict ? el("span", { classe: "chips" }, selo, chipVeredito(a.verdict)) : selo;
 }
 
-const STATUS_TECNICA = { ok: ["ok", "chip-ok"], falha: ["falhou", "chip-erro"], nao_se_aplica: ["não se aplica", ""] };
+const STATUS_TECNICA = { ok: ["ok", "chip-ok"], failure: ["falhou", "chip-erro"], not_applicable: ["não se aplica", ""] };
 
 // As quatro técnicas do auditor, uma linha cada (trajetória, fatos, NLI, extração com Pydantic).
 function blocoTecnicas(tecnicas, recolhido) {
   const lista = el("ul", { classe: "tecnicas" }, tecnicas.map((t) => {
     const [rotulo, classe] = STATUS_TECNICA[t.status] || [t.status, ""];
-    return el("li", {}, chip(rotulo, classe), el("strong", {}, t.tecnica), el("span", { classe: "sutil" }, t.detalhe));
+    return el("li", {}, chip(rotulo, classe), el("strong", {}, t.technique), el("span", { classe: "sutil" }, t.detail));
   }));
   if (!recolhido) return lista;
   const ok = tecnicas.filter((t) => t.status === "ok").length;
@@ -371,38 +375,38 @@ function botaoBaixar(texto) {
 
 function cartaoAgente(mensagem) {
   const cartao = el("article", { classe: "cartao", "aria-label": "Resposta do agente" });
-  const r = mensagem.resposta;
+  const r = mensagem.response;
   if (!r) {
     cartao.append(el("div", { classe: "alerta alerta-erro", role: "alert" }, icone("alerta"),
-      el("div", {}, el("p", {}, el("strong", {}, "A investigação falhou. "), mensagem.erro || "Erro sem detalhes."),
+      el("div", {}, el("p", {}, el("strong", {}, "A investigação falhou. "), mensagem.error || "Erro sem detalhes."),
         el("button", { type: "button", classe: "botao pequeno", style: "margin-top:8px", onclick: tentarDeNovo }, "Tentar de novo"))));
     return cartao;
   }
-  if (r.aviso) {
-    const motivos = (r.auditoria && r.auditoria.motivos) || [];
+  if (r.warning) {
+    const motivos = (r.audit && r.audit.reasons) || [];
     cartao.append(el("div", { classe: "alerta alerta-erro", role: "alert" }, icone("alerta"),
-      el("div", {}, el("p", {}, el("strong", {}, "O auditor reprovou esta resposta. "), r.aviso),
+      el("div", {}, el("p", {}, el("strong", {}, "O auditor reprovou esta resposta. "), r.warning),
         motivos.length ? el("ul", {}, motivos.map((m) => el("li", {}, m))) : null)));
   }
   cartao.append(...blocoPerguntas(mensagem));
   const lacunasNo = blocoLacunas(mensagem);
   if (lacunasNo) cartao.append(lacunasNo);
   let textoPostmortem = null;
-  if (r.analise) {
-    const a = r.analise;
+  if (r.analysis) {
+    const a = r.analysis;
     cartao.append(el("div", { classe: "chips" },
-      chip(`Severidade ${SEVERIDADE[a.severidade] || a.severidade}`, a.severidade === "alta" || a.severidade === "critica" ? "chip-erro" : a.severidade === "media" ? "chip-medio" : ""),
-      chip(a.categoria)));
-    cartao.append(el("p", {}, a.resumo));
+      chip(`Severidade ${SEVERIDADE[a.severity] || a.severity}`, a.severity === "alta" || a.severity === "critica" ? "chip-erro" : a.severity === "media" ? "chip-medio" : ""),
+      chip(a.category)));
+    cartao.append(el("p", {}, a.summary));
     cartao.append(blocoCausa(a, mensagem));
-    if (a.proximos_passos && a.proximos_passos.length) {
-      cartao.append(el("section", {}, el("h3", {}, "Próximos passos"), el("ol", {}, a.proximos_passos.map((p) => el("li", {}, p)))));
+    if (a.next_steps && a.next_steps.length) {
+      cartao.append(el("section", {}, el("h3", {}, "Próximos passos"), el("ol", {}, a.next_steps.map((p) => el("li", {}, p)))));
     }
     const acoes = blocoAcoes(a);
     if (acoes) cartao.append(acoes);
-  } else if (r.fixa) {
-    cartao.append(markdown(r.fixa.texto));
-    if (mensagem.causa_a_confirmar && !respondida(mensagem, "Confirmado")) {
+  } else if (r.fixed) {
+    cartao.append(markdown(r.fixed.text));
+    if (mensagem.cause_to_confirm && !respondida(mensagem, "Confirmado")) {
       const botao = el("button", { type: "button", classe: "botao primario" }, icone("ok"), "Confirmar esta causa");
       const erro = el("p", { classe: "fonte erro-envio", role: "alert", hidden: true });
       botao.addEventListener("click", async () => {
@@ -412,12 +416,12 @@ function cartaoAgente(mensagem) {
         const aviso = el("p", { classe: "fonte", role: "status" }, "Enviando a confirmação…");
         botao.replaceWith(aviso);
         let terminou = false;
-        const falha = await enviarMensagem(`Confirmado: ${mensagem.causa_a_confirmar}`, {
+        const falha = await enviarMensagem(`Confirmado: ${mensagem.cause_to_confirm}`, {
           gerando: () => { aviso.textContent = "Causa confirmada. Gerando o post-mortem…"; },
-          fim: (categoria) => {
+          fim: (category) => {
             terminou = true;
-            if (categoria === "gerar_relatorio") aviso.textContent = "Causa confirmada. Post-mortem gerado.";
-            else if (categoria === "postmortem_sem_confirmacao") {
+            if (category === "generate_report") aviso.textContent = "Causa confirmada. Post-mortem gerado.";
+            else if (category === "postmortem_without_confirmation") {
               aviso.textContent = "Causa confirmada, mas o post-mortem não saiu: faltou confirmação.";
             } else aviso.textContent = "Causa confirmada, mas o post-mortem não saiu. Peça de novo.";
           },
@@ -429,28 +433,28 @@ function cartaoAgente(mensagem) {
       });
       cartao.append(el("div", { classe: "chips" }, botao), erro);
     }
-    if (r.fixa.categoria === "gerar_relatorio" && r.fixa.texto.includes("\n")) {
-      textoPostmortem = r.fixa.texto.replace(/^Post-mortem gerado em [^\n]*\n+/, "");
+    if (r.fixed.category === "generate_report" && r.fixed.text.includes("\n")) {
+      textoPostmortem = r.fixed.text.replace(/^Post-mortem gerado em [^\n]*\n+/, "");
     }
-  } else if (r.erro) {
-    cartao.append(el("div", { classe: "alerta alerta-erro", role: "alert" }, icone("alerta"), el("p", {}, el("strong", {}, "Erro na investigação: "), r.erro)));
+  } else if (r.error) {
+    cartao.append(el("div", { classe: "alerta alerta-erro", role: "alert" }, icone("alerta"), el("p", {}, el("strong", {}, "Erro na investigação: "), r.error)));
   }
   const rodape = el("footer", { classe: "cartao-rodape" }, seloAuditor(r),
-    el("span", {}, `${hora(mensagem.criada_em)} · ${segundos(mensagem.duracao_ms || 0)}`),
+    el("span", {}, `${hora(mensagem.created_at)} · ${segundos(mensagem.duration_ms || 0)}`),
     el("span", { classe: "espaco" }));
   if (textoPostmortem) rodape.append(botaoBaixar(textoPostmortem));
-  if (r.trajetoria && r.trajetoria.length) {
+  if (r.trajectory && r.trajectory.length) {
     rodape.append(el("button", { type: "button", classe: "botao pequeno", onclick: () => abrirAnalise(mensagem.id) }, icone("analise"), "Ver análise"));
   }
-  rodape.append(botaoCopiar(mensagem.texto || ""));
-  if (mensagem.tecnicas && mensagem.tecnicas.length) cartao.append(blocoTecnicas(mensagem.tecnicas, true));
+  rodape.append(botaoCopiar(mensagem.text || ""));
+  if (mensagem.techniques && mensagem.techniques.length) cartao.append(blocoTecnicas(mensagem.techniques, true));
   cartao.append(rodape);
   return cartao;
 }
 
 function noMensagem(mensagem) {
-  if (mensagem.papel === "engenheiro") {
-    return el("div", { classe: "msg msg-eng" }, el("span", { classe: "sr-only" }, "Você disse:"), el("div", { classe: "bolha" }, mensagem.texto));
+  if (mensagem.role === "engineer") {
+    return el("div", { classe: "msg msg-eng" }, el("span", { classe: "sr-only" }, "Você disse:"), el("div", { classe: "bolha" }, mensagem.text));
   }
   return el("div", { classe: "msg msg-agente" }, cartaoAgente(mensagem));
 }
@@ -459,19 +463,19 @@ function noMensagem(mensagem) {
 
 function desenharConversa() {
   const s = estado.atual;
-  $("titulo").textContent = s ? s.titulo : "Nova conversa";
-  $("subtitulo").textContent = s ? `${s.servico || "serviço não informado"} · ${s.titulo_cenario}` : "";
-  const mensagens = s ? s.mensagens : [];
+  $("titulo").textContent = s ? s.title : "Nova conversa";
+  $("subtitulo").textContent = s ? `${s.service || "serviço não informado"} · ${s.scenario_title}` : "";
+  const mensagens = s ? s.messages : [];
   $("mensagens").replaceChildren(...mensagens.map(noMensagem));
   $("vazio").hidden = mensagens.length > 0;
-  $("postmortem").disabled = !mensagens.some((m) => m.resposta && m.resposta.analise);
+  $("postmortem").disabled = !mensagens.some((m) => m.response && m.response.analysis);
   if (!mensagens.length) desenharSugestoes();
   estado.colado = true;
   irParaOFim(true);
 }
 
 function desenharSugestoes() {
-  const servico = (estado.atual && estado.atual.servico) || "o serviço";
+  const servico = (estado.atual && estado.atual.service) || "o serviço";
   const textos = [
     `O ${servico} está com erros desde as 14h. Qual a causa provável?`,
     `Teve deploy do ${servico} antes do erro começar?`,
@@ -485,7 +489,7 @@ function desenharSugestoes() {
 async function abrirSessao(id) {
   estado.atual = await api(`/api/sessoes/${id}`);
   const seletor = $("cenario");
-  if (seletor.value !== estado.atual.cenario) seletor.value = estado.atual.cenario;
+  if (seletor.value !== estado.atual.scenario) seletor.value = estado.atual.scenario;
   desenharSessoes();
   desenharConversa();
   fecharLateralNoCelular();
@@ -495,7 +499,7 @@ async function abrirSessao(id) {
 
 async function novaConversa() {
   const cenario = $("cenario").value;
-  const criada = await api("/api/sessoes", { method: "POST", body: JSON.stringify({ cenario }) });
+  const criada = await api("/api/sessoes", { method: "POST", body: JSON.stringify({ scenario: cenario }) });
   estado.atual = criada;
   await atualizarSessoes();
   desenharConversa();
@@ -522,8 +526,8 @@ function indicadorDigitando() {
 }
 
 function ultimaPerguntaSemResposta() {
-  const mensagens = estado.atual ? estado.atual.mensagens : [];
-  for (let i = mensagens.length - 1; i >= 0; i--) if (mensagens[i].papel === "engenheiro") return mensagens[i].texto;
+  const mensagens = estado.atual ? estado.atual.messages : [];
+  for (let i = mensagens.length - 1; i >= 0; i--) if (mensagens[i].role === "engineer") return mensagens[i].text;
   return null;
 }
 
@@ -540,17 +544,17 @@ function mostrarAvisoChave(texto) {
 
 // O texto confirma exatamente a causa pendente da última mensagem do agente (nunca um fato).
 function confirmaCausaPendente(texto) {
-  const mensagens = estado.atual ? estado.atual.mensagens : [];
+  const mensagens = estado.atual ? estado.atual.messages : [];
   const ultima = mensagens[mensagens.length - 1];
-  if (!ultima || ultima.papel === "engenheiro" || !ultima.causa_a_confirmar) return false;
+  if (!ultima || ultima.role === "engineer" || !ultima.cause_to_confirm) return false;
   // Ignora caixa, espaços e pontuação final: "Confirmado: O limite ... timeouts." também vale.
   const normaliza = (t) => t.trim().replace(/[\s.;!]+$/u, "").replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
-  return normaliza(texto) === normaliza(`Confirmado: ${ultima.causa_a_confirmar}`);
+  return normaliza(texto) === normaliza(`Confirmado: ${ultima.cause_to_confirm}`);
 }
 
 // Confirmar a causa pendente (botão ou "Confirmado:" digitado) gera o post-mortem em seguida.
 // `pedirPostmortem` usa `enviarTurno`, então não há recursão. `avisos.gerando()` avisa o início
-// e `avisos.fim(categoria)` entrega a categoria da resposta do post-mortem.
+// e `avisos.fim(category)` entrega a category da resposta do post-mortem.
 async function enviarMensagem(texto, avisos = null) {
   const confirmaCausa = confirmaCausaPendente(texto);
   const id = estado.atual && estado.atual.id;
@@ -559,9 +563,9 @@ async function enviarMensagem(texto, avisos = null) {
   if (avisos) avisos.gerando();
   await pedirPostmortem();
   if (!estado.atual || estado.atual.id !== id) return resultado;
-  const ultima = estado.atual.mensagens[estado.atual.mensagens.length - 1];
-  const fixa = ultima && ultima.resposta && ultima.resposta.fixa;
-  if (avisos) avisos.fim(fixa ? fixa.categoria : null);
+  const ultima = estado.atual.messages[estado.atual.messages.length - 1];
+  const fixa = ultima && ultima.response && ultima.response.fixed;
+  if (avisos) avisos.fim(fixa ? fixa.category : null);
   return resultado;
 }
 
@@ -575,8 +579,8 @@ async function enviarTurno(texto) {
   $("vazio").hidden = true;
   const sessaoId = estado.atual.id;
   let resultado = "sem resposta";
-  const local = { id: `local-${Date.now()}`, papel: "engenheiro", texto, criada_em: new Date().toISOString() };
-  estado.atual.mensagens.push(local);
+  const local = { id: `local-${Date.now()}`, role: "engineer", text: texto, created_at: new Date().toISOString() };
+  estado.atual.messages.push(local);
   $("mensagens").append(noMensagem(local));
   const digitando = indicadorDigitando();
   $("mensagens").append(digitando.no);
@@ -584,18 +588,18 @@ async function enviarTurno(texto) {
   irParaOFim(true);
   anunciar("Mensagem enviada. O agente está investigando.");
   try {
-    const resposta = await enviarComPassos(sessaoId, texto, (passo) => digitando.adicionar(passo.texto));
+    const resposta = await enviarComPassos(sessaoId, texto, (passo) => digitando.adicionar(passo.text));
     estado.atual = await api(`/api/sessoes/${sessaoId}`);
-    const ultima = estado.atual.mensagens[estado.atual.mensagens.length - 1] || resposta;
+    const ultima = estado.atual.messages[estado.atual.messages.length - 1] || resposta;
     digitando.no.replaceWith(noMensagem(ultima));
-    anunciar(ultima.erro ? "A investigação falhou." : "Resposta do agente pronta.");
-    resultado = ultima.erro ? ultima.erro : null;
-    $("postmortem").disabled = !estado.atual.mensagens.some((m) => m.resposta && m.resposta.analise);
-    $("titulo").textContent = estado.atual.titulo;
+    anunciar(ultima.error ? "A investigação falhou." : "Resposta do agente pronta.");
+    resultado = ultima.error ? ultima.error : null;
+    $("postmortem").disabled = !estado.atual.messages.some((m) => m.response && m.response.analysis);
+    $("titulo").textContent = estado.atual.title;
     await atualizarSessoes();
     if (!$("analise").hidden) desenharAnalise();
   } catch (erro) {
-    estado.atual.mensagens.pop();
+    estado.atual.messages.pop();
     resultado = erro.message;
     if (erro.status === 503) mostrarAvisoChave(erro.message);
     digitando.no.replaceWith(el("div", { classe: "msg msg-agente" },
@@ -633,35 +637,35 @@ function fecharAnalise() {
 function blocoTrajetoria(passos) {
   if (!passos || !passos.length) return el("p", { classe: "sutil" }, "Este turno não chamou ferramentas.");
   return el("ol", { classe: "trajetoria" }, passos.map((p) => el("li", {},
-    el("span", {}, NOME_FERRAMENTA[p.ferramenta] || p.ferramenta, " ", el("code", {}, p.ferramenta)),
-    el("span", { classe: "sutil" }, `${p.duracao_ms} ms`),
-    p.erro ? el("span", { classe: "nota" }, `Falhou: ${p.erro}`) : null,
-    p.reserva ? el("span", { classe: "nota" }, `Observação: ${p.motivo_reserva || "resposta de reserva"}`) : null)));
+    el("span", {}, NOME_FERRAMENTA[p.tool_name] || p.tool_name, " ", el("code", {}, p.tool_name)),
+    el("span", { classe: "sutil" }, `${p.duration_ms} ms`),
+    p.error ? el("span", { classe: "nota" }, `Falhou: ${p.error}`) : null,
+    p.fallback ? el("span", { classe: "nota" }, `Observação: ${p.fallback_reason || "resposta de reserva"}`) : null)));
 }
 
 function blocoAuditoria(auditoria) {
   if (!auditoria) return el("p", { classe: "sutil" }, "Turno sem auditoria (resposta fixa ou sem investigação).");
-  const veredito = auditoria.veredito ? VEREDITO[auditoria.veredito] : null;
+  const veredito = auditoria.verdict ? VEREDITO[auditoria.verdict] : null;
   const bloco = el("div", { classe: "veredito-bloco" },
     veredito ? el("p", { classe: `veredito-destaque ${veredito[1]}` },
       el("strong", {}, `Veredito: ${veredito[0]}`), el("span", {}, veredito[2])) : null,
-    auditoria.veredito_rebaixado ? el("p", { classe: "fonte" },
-      `O juiz disse "${auditoria.coerencia ? auditoria.coerencia.veredito : "?"}"; a checagem de fatos rebaixou o veredito.`) : null,
-    auditoria.aprovada
+    auditoria.downgraded_verdict ? el("p", { classe: "fonte" },
+      `O juiz disse "${auditoria.coherence ? rotuloVeredito(auditoria.coherence.verdict) : "?"}"; a checagem de fatos rebaixou o veredito.`) : null,
+    auditoria.approved
       ? el("span", { classe: "chip chip-ok" }, icone("ok"), "Aprovada")
       : el("span", { classe: "chip chip-erro" }, icone("alerta"), "Reprovada"));
-  if (auditoria.motivos && auditoria.motivos.length) bloco.append(el("ul", {}, auditoria.motivos.map((m) => el("li", {}, m))));
-  if (auditoria.coerencia) {
-    bloco.append(el("p", { classe: "fonte" }, `Coerência: ${auditoria.coerencia.veredito}. ${auditoria.coerencia.justificativa}`));
+  if (auditoria.reasons && auditoria.reasons.length) bloco.append(el("ul", {}, auditoria.reasons.map((m) => el("li", {}, m))));
+  if (auditoria.coherence) {
+    bloco.append(el("p", { classe: "fonte" }, `Coerência: ${rotuloVeredito(auditoria.coherence.verdict)}. ${auditoria.coherence.justification}`));
   }
-  if (auditoria.checagens && auditoria.checagens.length) {
-    const verificaveis = auditoria.checagens.filter((c) => c.afirmacao.chave !== "outro");
-    const confirmadas = verificaveis.filter((c) => c.status === "confirmada").length;
+  if (auditoria.checks && auditoria.checks.length) {
+    const verificaveis = auditoria.checks.filter((c) => c.assertion.key !== "other");
+    const confirmadas = verificaveis.filter((c) => c.status === "confirmed").length;
     bloco.append(el("p", { classe: "fonte" }, `Checagem de fatos: ${confirmadas} de ${verificaveis.length} afirmações verificáveis confirmadas.`));
     bloco.append(el("table", { classe: "checagens" },
       el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Afirmação"), el("th", { scope: "col" }, "Situação"))),
-      el("tbody", {}, auditoria.checagens.map((c) => el("tr", {},
-        el("td", {}, c.afirmacao.texto),
+      el("tbody", {}, auditoria.checks.map((c) => el("tr", {},
+        el("td", {}, c.assertion.text),
         el("td", {}, STATUS_CHECAGEM[c.status] || c.status))))));
   }
   return bloco;
@@ -670,16 +674,16 @@ function blocoAuditoria(auditoria) {
 async function desenharAnalise() {
   const conteudo = $("analise-conteudo");
   if (!estado.atual) { conteudo.replaceChildren(el("p", { classe: "sutil" }, "Abra uma conversa.")); return; }
-  const respostas = estado.atual.mensagens.filter((m) => m.papel === "agente" && m.resposta);
+  const respostas = estado.atual.messages.filter((m) => m.role === "agent" && m.response);
   if (!respostas.length) {
     conteudo.replaceChildren(el("p", { classe: "sutil" }, "Nenhuma resposta nesta conversa ainda."));
     return;
   }
   let turnos = [];
   try { turnos = await api(`/api/sessoes/${estado.atual.id}/analise`); } catch (e) { turnos = []; }
-  const auditados = turnos.filter((t) => t.auditoria_aprovada !== null);
-  const aprovados = auditados.filter((t) => t.auditoria_aprovada).length;
-  const media = turnos.length ? turnos.reduce((s, t) => s + t.duracao_ms, 0) / turnos.length : 0;
+  const auditados = turnos.filter((t) => t.audit_approved !== null);
+  const aprovados = auditados.filter((t) => t.audit_approved).length;
+  const media = turnos.length ? turnos.reduce((s, t) => s + t.duration_ms, 0) / turnos.length : 0;
   const escolhida = respostas.find((m) => m.id === estado.mensagemAnalise) || respostas[respostas.length - 1];
   const indice = respostas.indexOf(escolhida);
   const seletor = el("select", { id: "turno-analise", onchange: (e) => { estado.mensagemAnalise = e.target.value; desenharAnalise(); } },
@@ -691,16 +695,16 @@ async function desenharAnalise() {
       el("div", { classe: "metrica" }, el("strong", {}, `${aprovados}/${auditados.length}`), el("span", {}, "aprovados")),
       el("div", { classe: "metrica" }, el("strong", {}, segundos(media)), el("span", {}, "duração média"))),
     el("div", {}, el("label", { classe: "rotulo", for: "turno-analise" }, "Turno"), seletor),
-    el("section", { classe: "bloco" }, el("h3", {}, `Trajetória do turno ${indice + 1}`), blocoTrajetoria(escolhida.resposta.trajetoria)),
+    el("section", { classe: "bloco" }, el("h3", {}, `Trajetória do turno ${indice + 1}`), blocoTrajetoria(escolhida.response.trajectory)),
     el("section", { classe: "bloco" }, el("h3", {}, "As 4 técnicas do auditor"),
-      escolhida.tecnicas && escolhida.tecnicas.length ? blocoTecnicas(escolhida.tecnicas, false) : el("p", { classe: "sutil" }, "Turno sem auditoria.")),
-    el("section", { classe: "bloco" }, el("h3", {}, "Veredito do auditor"), blocoAuditoria(escolhida.resposta.auditoria)));
+      escolhida.techniques && escolhida.techniques.length ? blocoTecnicas(escolhida.techniques, false) : el("p", { classe: "sutil" }, "Turno sem auditoria.")),
+    el("section", { classe: "bloco" }, el("h3", {}, "Veredito do auditor"), blocoAuditoria(escolhida.response.audit)));
 }
 
 function perguntaDe(mensagemAgente) {
-  const mensagens = estado.atual.mensagens;
+  const mensagens = estado.atual.messages;
   const i = mensagens.indexOf(mensagemAgente);
-  for (let j = i - 1; j >= 0; j--) if (mensagens[j].papel === "engenheiro") return mensagens[j].texto;
+  for (let j = i - 1; j >= 0; j--) if (mensagens[j].role === "engineer") return mensagens[j].text;
   return "turno";
 }
 
@@ -782,12 +786,12 @@ async function iniciar() {
   ligarEventos();
   try {
     const [situacao, cenarios] = await Promise.all([api("/api/estado"), api("/api/cenarios")]);
-    if (!situacao.chave_configurada) {
+    if (!situacao.key_configured) {
       mostrarAvisoChave("Chave de API não encontrada. Configure OPENAI_API_KEY no .env e reinicie o servidor.");
     }
     estado.cenarios = cenarios;
-    $("cenario").replaceChildren(...cenarios.map((c) => el("option", { value: c.id }, c.titulo)));
-    if (situacao.cenario_padrao) $("cenario").value = situacao.cenario_padrao;
+    $("cenario").replaceChildren(...cenarios.map((c) => el("option", { value: c.id }, c.title)));
+    if (situacao.default_scenario) $("cenario").value = situacao.default_scenario;
     await atualizarSessoes();
     if (estado.sessoes.length) await abrirSessao(estado.sessoes[0].id);
     else await novaConversa();

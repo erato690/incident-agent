@@ -4,11 +4,11 @@ import json
 import sqlite3
 from pathlib import Path
 
-RAIZ = Path(__file__).resolve().parent.parent
-DESTINO_PADRAO = RAIZ / "dados" / "incidentes.db"
-CENARIOS = RAIZ / "dados_dummy" / "cenarios"
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DESTINATION = ROOT / "dados" / "incidentes.db"
+SCENARIOS = ROOT / "dados_dummy" / "cenarios"
 
-ESQUEMA_SQL = """
+SQL_SCHEMA = """
 CREATE TABLE servicos (
     nome TEXT PRIMARY KEY, time TEXT NOT NULL, linguagem TEXT NOT NULL,
     banco TEXT, dependencia_externa TEXT
@@ -24,7 +24,7 @@ CREATE TABLE incidentes (
 );
 """
 
-SERVICOS = [
+SERVICES = [
     ("pedidos-api", "Loja", "Java", "db-principal", None),
     ("pagamentos-api", "Pagamentos", "Java", None, "PagaFácil"),
     ("estoque-worker", "Loja", "Python", "db-principal", None),
@@ -32,7 +32,7 @@ SERVICOS = [
 ]
 
 # (servico, versao, horario, autor, mudanca); os deploys dos cenários vêm dos JSON gravados.
-DEPLOYS_ANTERIORES = [
+PREVIOUS_DEPLOYS = [
     ("pedidos-api", "3.1.0", "2026-09-22T10:00:00-03:00", "Equipe Loja", "feat: filtro de pedidos"),
     (
         "pagamentos-api",
@@ -45,7 +45,7 @@ DEPLOYS_ANTERIORES = [
     ("auth-api", "1.7.9", "2026-10-20T09:15:00-03:00", "beatriz.alves", "chore: atualiza deps"),
 ]
 
-CAUSAS_CENARIO = {
+SCENARIO_CAUSES = {
     "pool_esgotado": ("pool_conexoes", "alta", "pool de conexões esgotado após a v3.2.0"),
     "banco_lento_com_deploy": (
         "banco_lento",
@@ -69,7 +69,7 @@ CAUSAS_CENARIO = {
 }
 
 # (servico, inicio, fim, severidade, categoria, causa)
-HISTORICO = [
+HISTORY = [
     (
         "pedidos-api",
         "2026-01-14T10:05",
@@ -201,57 +201,63 @@ HISTORICO = [
 ]
 
 
-def _deploys_dos_cenarios() -> list[tuple]:
+def _scenario_deploys() -> list[tuple]:
     deploys = []
-    for arquivo in sorted(CENARIOS.glob("*.json")):
-        for item in json.loads(arquivo.read_text(encoding="utf-8"))["deploys"]["deploys"]:
+    for file in sorted(SCENARIOS.glob("*.json")):
+        for item in json.loads(file.read_text(encoding="utf-8"))["deploys"]["deploys"]:
             deploys.append(
-                (item["servico"], item["versao"], item["horario"], item["autor"], item["mensagem"])
+                (
+                    item["servico"],
+                    item["versao"],
+                    item["horario"],
+                    item["autor"],
+                    item["mensagem"],
+                )
             )
     return deploys
 
 
-def _incidentes_dos_cenarios() -> list[tuple]:
-    incidentes = []
-    for arquivo in sorted(CENARIOS.glob("*.json")):
-        cenario = json.loads(arquivo.read_text(encoding="utf-8"))["cenario"]
-        categoria, severidade, causa = CAUSAS_CENARIO[cenario["id"]]
-        incidentes.append(
+def _scenario_incidents() -> list[tuple]:
+    incidents = []
+    for file in sorted(SCENARIOS.glob("*.json")):
+        scenario = json.loads(file.read_text(encoding="utf-8"))["cenario"]
+        categoria, severity, cause = SCENARIO_CAUSES[scenario["id"]]
+        incidents.append(
             (
-                cenario["servico"],
-                cenario["sintoma_inicio"],
-                cenario["janela"]["fim"],
-                severidade,
+                scenario["servico"],
+                scenario["sintoma_inicio"],
+                scenario["janela"]["fim"],
+                severity,
                 categoria,
-                causa,
-                cenario["id"],
+                cause,
+                scenario["id"],
             )
         )
-    return incidentes
+    return incidents
 
 
-def construir(destino: Path | str = DESTINO_PADRAO) -> Path:
+def build(destination: Path | str = DEFAULT_DESTINATION) -> Path:
     """Recria o arquivo SQLite em `destino` e devolve o caminho."""
-    destino = Path(destino)
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.unlink(missing_ok=True)
-    historico = [(*linha, None) for linha in HISTORICO]
-    deploys = sorted(DEPLOYS_ANTERIORES + _deploys_dos_cenarios(), key=lambda d: d[2])
-    incidentes = sorted(historico + _incidentes_dos_cenarios(), key=lambda i: i[1])
-    with sqlite3.connect(destino) as conexao:
-        conexao.executescript(ESQUEMA_SQL)
-        conexao.executemany("INSERT INTO servicos VALUES (?,?,?,?,?)", SERVICOS)
-        conexao.executemany(
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.unlink(missing_ok=True)
+    history = [(*line, None) for line in HISTORY]
+    deploys = sorted(PREVIOUS_DEPLOYS + _scenario_deploys(), key=lambda d: d[2])
+    incidents = sorted(history + _scenario_incidents(), key=lambda i: i[1])
+    with sqlite3.connect(destination) as connection:
+        connection.executescript(SQL_SCHEMA)
+        connection.executemany("INSERT INTO servicos VALUES (?,?,?,?,?)", SERVICES)
+        connection.executemany(
             "INSERT INTO deploys (servico, versao, horario, autor, mudanca) VALUES (?,?,?,?,?)",
             deploys,
         )
-        conexao.executemany(
+        connection.executemany(
             "INSERT INTO incidentes (servico, inicio, fim, severidade, categoria, causa, cenario)"
             " VALUES (?,?,?,?,?,?,?)",
-            incidentes,
+            incidents,
         )
-    return destino
+    return destination
 
 
 if __name__ == "__main__":
-    print(f"Base gerada em {construir()}")
+    print(f"Base gerada em {build()}")

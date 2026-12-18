@@ -2,81 +2,83 @@
 
 from langchain_core.runnables import RunnableLambda
 
-from agent.pipeline import montar_etapas, montar_pipeline
+from agent.pipeline import build_pipeline, build_stages
 from agent.schemas import (
-    AnaliseNLU,
-    Auditoria,
-    PassoTrajetoria,
-    ResultadoInvestigacao,
-    ResultadoModeracao,
+    Audit,
+    InvestigationResult,
+    ModerationResult,
+    NluAnalysis,
+    TrajectoryStep,
 )
-from tests.test_routing import ANALISE
+from tests.test_routing import ANALYSIS
 
-PASSO = PassoTrajetoria(ferramenta="f", duracao_ms=1, tamanho=2, observacao="obs")
-
-
-def _auditor(aprovada, recebidos):
-    def audita(entrada):
-        recebidos.append(entrada)
-        motivos = [] if aprovada else ["número inventado", "versão inexistente"]
-        return Auditoria(aprovada=aprovada, motivos=motivos)
-
-    return RunnableLambda(audita)
+STEP = TrajectoryStep(tool_name="f", duration_ms=1, size=2, observation="obs")
 
 
-def _pipe(auditor, investigacao=None, intencao="investigar_erro"):
-    return montar_pipeline(
+def _auditor(approved, received_items):
+    def audits(input_data):
+        received_items.append(input_data)
+        reasons = [] if approved else ["número inventado", "versão inexistente"]
+        return Audit(approved=approved, reasons=reasons)
+
+    return RunnableLambda(audits)
+
+
+def _pipe(auditor, investigation=None, intent="investigate_error"):
+    return build_pipeline(
         None,
-        lambda texto: ResultadoModeracao(status="ok"),
-        nlu=RunnableLambda(lambda estado: AnaliseNLU(intencao=intencao)),
-        investigacao=investigacao
-        or RunnableLambda(lambda e: ResultadoInvestigacao(analise=ANALISE, trajetoria=[PASSO])),
+        lambda text: ModerationResult(status="ok"),
+        nlu=RunnableLambda(lambda state_data: NluAnalysis(intent=intent)),
+        investigation=investigation
+        or RunnableLambda(lambda e: InvestigationResult(analysis=ANALYSIS, trajectory=[STEP])),
         auditor=auditor,
     )
 
 
-def _roda(pipe, mensagem="erro 500 no pagamentos-api"):
-    return pipe.invoke({"mensagem": mensagem, "historico": []})
+def _run(pipe, message="erro 500 no pagamentos-api"):
+    return pipe.invoke({"message": message, "history": []})
 
 
-def test_aprovada_grava_auditoria_sem_aviso_e_recebe_analise_trajetoria_e_mensagem():
-    recebidos = []
-    resposta = _roda(_pipe(_auditor(True, recebidos)))
-    assert resposta.auditoria.aprovada and resposta.aviso is None
-    assert recebidos[0]["analise"] == ANALISE and recebidos[0]["trajetoria"] == [PASSO]
-    assert recebidos[0]["mensagem"] == "erro 500 no pagamentos-api"
-    assert resposta.rota == "investigacao" and resposta.analise == ANALISE  # resposta preservada
+def test_approved_records_audit_without_warning_and_receives_analysis_trajectory_and_message():
+    received_items = []
+    response = _run(_pipe(_auditor(True, received_items)))
+    assert response.audit.approved and response.warning is None
+    assert received_items[0]["analysis"] == ANALYSIS and received_items[0]["trajectory"] == [STEP]
+    assert received_items[0]["message"] == "erro 500 no pagamentos-api"
+    assert (
+        response.route == "investigation" and response.analysis == ANALYSIS
+    )  # resposta preservada
 
 
-def test_reprovada_sai_com_aviso_e_motivos_sem_nova_tentativa():
-    chamadas = []
-    investigacao = RunnableLambda(
-        lambda e: chamadas.append(1) or ResultadoInvestigacao(analise=ANALISE)
+def test_rejected_exits_with_warning_and_reasons_without_retry():
+    calls = []
+    investigation = RunnableLambda(
+        lambda e: calls.append(1) or InvestigationResult(analysis=ANALYSIS)
     )
-    resposta = _roda(_pipe(_auditor(False, []), investigacao))
-    assert resposta.aviso == (
+    response = _run(_pipe(_auditor(False, []), investigation))
+    assert response.warning == (
         "Resposta reprovada pelo auditor: número inventado; versão inexistente"
     )
-    assert not resposta.auditoria.aprovada and resposta.analise == ANALISE
-    assert len(chamadas) == 1
+    assert not response.audit.approved and response.analysis == ANALYSIS
+    assert len(calls) == 1
 
 
-def test_fora_da_rota_investigacao_o_auditor_nao_roda():
-    recebidos = []
-    pipe = _pipe(_auditor(False, recebidos), intencao="saudacao")
-    resposta = _roda(pipe, "oi")
-    assert recebidos == [] and resposta.auditoria is None and resposta.aviso is None
-    erro = _roda(_pipe(_auditor(False, recebidos), RunnableLambda(lambda e: "falhou")))
-    assert recebidos == [] and erro.rota == "erro" and erro.auditoria is None
+def test_outside_investigation_route_auditor_does_not_run():
+    received_items = []
+    pipe = _pipe(_auditor(False, received_items), intent="greeting")
+    response = _run(pipe, "oi")
+    assert received_items == [] and response.audit is None and response.warning is None
+    error = _run(_pipe(_auditor(False, received_items), RunnableLambda(lambda e: "falhou")))
+    assert received_items == [] and error.route == "error" and error.audit is None
 
 
-def test_sem_auditor_nada_muda_e_etapa_nomeada_so_com_auditor():
-    nulo = RunnableLambda(lambda e: e)
-    args = (None, lambda t: ResultadoModeracao(status="ok"), nulo, nulo)
-    sem = montar_etapas(*args)
-    com = montar_etapas(*args, auditor=_auditor(True, []))
-    assert "passo6b_auditoria" not in sem
-    nomes = list(com)
-    assert nomes[nomes.index("passo6b_auditoria") - 1] == "passo6_investigacao"
-    assert com["passo6b_auditoria"].name == "passo6b_auditoria"
-    assert _roda(_pipe(None)).auditoria is None
+def test_without_auditor_nothing_changes_and_stage_named_only_with_auditor():
+    none_value = RunnableLambda(lambda e: e)
+    args = (None, lambda t: ModerationResult(status="ok"), none_value, none_value)
+    without = build_stages(*args)
+    with_ = build_stages(*args, auditor=_auditor(True, []))
+    assert "step6b_audit" not in without
+    names = list(with_)
+    assert names[names.index("step6b_audit") - 1] == "step6_investigation"
+    assert with_["step6b_audit"].name == "step6b_audit"
+    assert _run(_pipe(None)).audit is None

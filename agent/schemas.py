@@ -8,362 +8,368 @@ from langchain_core.messages import BaseMessage
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-Intencao = Literal[
-    "investigar_erro",
-    "checar_deploy",
-    "checar_metrica",
-    "comparar_incidente",
-    "pedir_runbook",
-    "gerar_relatorio",
-    "confirmar_causa",
-    "confirmar_fato",
-    "saudacao",
-    "fora_do_escopo",
-    "conteudo_proibido",
-    "pedido_de_acao",
-    "tentativa_de_injecao",
+Intent = Literal[
+    "investigate_error",
+    "check_deploy",
+    "check_metric",
+    "compare_incident",
+    "request_runbook",
+    "generate_report",
+    "confirm_cause",
+    "confirm_fact",
+    "greeting",
+    "out_of_scope",
+    "forbidden_content",
+    "action_request",
+    "injection_attempt",
 ]
 
 
-class EntradaTurno(BaseModel):
-    mensagem: str
-    historico: list[BaseMessage] = Field(default_factory=list)
+class TurnInput(BaseModel):
+    message: str
+    history: list[BaseMessage] = Field(default_factory=list)
 
     model_config = {"arbitrary_types_allowed": True}
 
 
-class ResultadoModeracao(BaseModel):
-    status: Literal["ok", "aviso", "sinalizada", "pulada"]
-    categorias: list[str] = Field(default_factory=list)
+class ModerationResult(BaseModel):
+    status: Literal["ok", "warning", "flagged", "skipped"]
+    categories: list[str] = Field(default_factory=list)
     scores: dict[str, float] = Field(default_factory=dict)
-    motivo: str | None = None
+    reason: str | None = None
 
 
-class AnaliseNLU(BaseModel):
-    intencao: Intencao = Field(description="Intenção ou categoria de guardrail da mensagem")
-    servico: str | None = Field(default=None, description="Serviço citado ou herdado do histórico")
-    ambiente: str | None = None
-    janela_tempo: str | None = None
-    erro_texto: str | None = Field(default=None, description="Trecho do erro citado")
-    dado_faltante: str | None = Field(default=None, description="O que falta para investigar")
+class NluAnalysis(BaseModel):
+    intent: Intent = Field(description="Intenção ou categoria de guardrail da mensagem")
+    service: str | None = Field(default=None, description="Serviço citado ou herdado do histórico")
+    environment: str | None = None
+    time_window: str | None = None
+    error_text: str | None = Field(default=None, description="Trecho do erro citado")
+    missing_data: str | None = Field(default=None, description="O que falta para investigar")
 
 
-class ImpressaoDigital(BaseModel):
-    excecao: str | None = None
-    primeiro_frame: str | None = None
-    servico: str | None = None
+class Fingerprint(BaseModel):
+    exception_value: str | None = None
+    first_frame: str | None = None
+    service: str | None = None
 
 
-class ErroPreprocessado(BaseModel):
-    impressao: ImpressaoDigital
-    texto_limpo: str
+class PreprocessedError(BaseModel):
+    printout: Fingerprint
+    clean_text: str
 
 
-class Hipotese(BaseModel):
-    causa: str
-    confianca: float = Field(ge=0, le=1)
-    evidencia: str | None = Field(
+class Hypothesis(BaseModel):
+    cause: str
+    confidence: float = Field(ge=0, le=1)
+    evidence: str | None = Field(
         default=None,
         description="Trecho literal do texto de entrada; obrigatório se "
         "evidencia_insuficiente=false",
     )
-    evidencia_insuficiente: bool = Field(
+    insufficient_evidence: bool = Field(
         default=False, description="True quando o texto não sustenta bem esta hipótese"
     )
-    dado_que_falta: str | None = Field(
+    missing_item: str | None = Field(
         default=None,
         description="O dado que confirmaria a hipótese; obrigatório se evidencia_insuficiente=true",
     )
 
     @model_validator(mode="after")
-    def _evidencia_ou_dado_que_falta(self) -> "Hipotese":
-        if self.evidencia_insuficiente:
-            if not (self.dado_que_falta or "").strip():
+    def _evidence_or_missing_data(self) -> "Hypothesis":
+        if self.insufficient_evidence:
+            if not (self.missing_item or "").strip():
                 raise ValueError("hipótese com evidencia_insuficiente=true exige dado_que_falta")
-        elif not (self.evidencia or "").strip():
+        elif not (self.evidence or "").strip():
             raise ValueError("hipótese sustentada exige evidencia (trecho literal do texto)")
         return self
 
 
-class FatoSemantico(BaseModel):
+class SemanticFact(BaseModel):
     """Memória semântica (só interface nesta fase): fato com fonte, data e validade."""
 
-    assunto: str
-    fato: str
-    fonte: Literal["documentacao", "usuario", "incidente"]
-    verificado_em: datetime
-    valido_ate: datetime | None = None
+    subject: str
+    fact: str
+    source: Literal["documentation", "user", "incident"]
+    verified_at: datetime
+    valid_until: datetime | None = None
 
 
-class AcaoSugerida(BaseModel):
+class SuggestedAction(BaseModel):
     """Ação proposta ao engenheiro; o agente nunca a executa."""
 
-    acao: str = Field(description="Ação no imperativo, curta")
-    motivo: str = Field(description="Por que a ação resolve o diagnóstico")
-    risco: Literal["baixo", "medio", "alto"] = Field(description="Risco de aplicar a ação")
+    action: str = Field(description="Ação no imperativo, curta")
+    reason: str = Field(description="Por que a ação resolve o diagnóstico")
+    risk: Literal["low", "medium", "high"] = Field(description="Risco de aplicar a ação")
     runbook: str | None = Field(default=None, description="Título do runbook de origem")
     status: Literal["sugerida (não executada)"] = "sugerida (não executada)"
 
 
-class ListaAcoes(BaseModel):
-    """Saída estruturada de `sugerir_acao`."""
+class ActionList(BaseModel):
+    """Saída estruturada de `suggest_action`."""
 
-    acoes: list[AcaoSugerida] = Field(min_length=1, max_length=3, description="De 1 a 3 ações")
+    actions: list[SuggestedAction] = Field(min_length=1, max_length=3, description="De 1 a 3 ações")
 
 
-class AnaliseIncidente(BaseModel):
-    severidade: Literal["baixa", "media", "alta", "critica"]
-    categoria: str
-    servico: str | None = None
-    resumo: str
+class IncidentAnalysis(BaseModel):
+    severity: Literal["baixa", "media", "alta", "critica"]
+    category: str
+    service: str | None = None
+    summary: str
     # O modelo vê "2 ou 3" (minItems 2 no schema das format_instructions), mas a validação
     # aceita 1: uma única hipótese ("sintoma desconhecido") não pode derrubar o turno em erro.
-    hipoteses: list[Hipotese] = Field(
+    hypotheses: list[Hypothesis] = Field(
         min_length=1,
         max_length=3,
         description="2 ou 3 hipóteses, da mais para a menos provável",
         json_schema_extra={"minItems": 2},
     )
-    proximos_passos: list[str] = Field(min_length=1)
+    next_steps: list[str] = Field(min_length=1)
     # Preenchido pelo pipeline, não pelo modelo: fora do schema mostrado ao modelo.
-    acoes_sugeridas: SkipJsonSchema[list[AcaoSugerida]] = Field(default_factory=list)
+    suggested_actions: SkipJsonSchema[list[SuggestedAction]] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _ordena(self) -> "AnaliseIncidente":
-        self.hipoteses.sort(key=lambda hipotese: hipotese.confianca, reverse=True)
+    def _sorts(self) -> "IncidentAnalysis":
+        self.hypotheses.sort(key=lambda hypothesis: hypothesis.confidence, reverse=True)
         return self
 
     @computed_field  # só na saída; fora do schema de validação (format_instructions)
     @property
-    def evidencia_insuficiente(self) -> bool:
+    def insufficient_evidence(self) -> bool:
         """True quando nenhuma das hipóteses tem evidência suficiente."""
-        return all(hipotese.evidencia_insuficiente for hipotese in self.hipoteses)
+        return all(hypothesis.insufficient_evidence for hypothesis in self.hypotheses)
 
 
-class RespostaFixa(BaseModel):
-    texto: str
-    camada: Literal[1, 2]
-    categoria: str
+class FixedResponse(BaseModel):
+    text: str
+    layer: Literal[1, 2]
+    category: str
 
 
-class PassoTrajetoria(BaseModel):
+class TrajectoryStep(BaseModel):
     """Uma chamada de ferramenta feita pelo agente."""
 
-    ferramenta: str
-    argumentos: dict = Field(default_factory=dict)
-    duracao_ms: int = Field(ge=0)
-    tamanho: int = Field(ge=0, description="Caracteres da observação")
-    erro: str | None = None
-    reserva: bool = Field(default=False, description="True quando a resposta veio da gravação")
-    motivo_reserva: str | None = Field(default=None, description="Por que caiu na gravação")
-    observacao: str | None = Field(
+    tool_name: str
+    arguments: dict = Field(default_factory=dict)
+    duration_ms: int = Field(ge=0)
+    size: int = Field(ge=0, description="Caracteres da observação")
+    error: str | None = None
+    fallback: bool = Field(default=False, description="True quando a resposta veio da gravação")
+    fallback_reason: str | None = Field(default=None, description="Por que caiu na gravação")
+    observation: str | None = Field(
         default=None, description="Texto da observação já mascarada, até 2000 caracteres"
     )
 
 
-class ResultadoInvestigacao(BaseModel):
+class InvestigationResult(BaseModel):
     """Saída do passo 6 na Fase 2: exatamente um entre analise e erro."""
 
-    analise: AnaliseIncidente | None = None
-    erro: str | None = None
-    trajetoria: list[PassoTrajetoria] = Field(default_factory=list)
+    analysis: IncidentAnalysis | None = None
+    error: str | None = None
+    trajectory: list[TrajectoryStep] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _um_entre_analise_e_erro(self) -> "ResultadoInvestigacao":
-        if (self.analise is None) == (self.erro is None):
+    def _one_of_analysis_and_error(self) -> "InvestigationResult":
+        if (self.analysis is None) == (self.error is None):
             raise ValueError("informe exatamente um entre analise e erro")
         return self
 
 
-class Episodio(BaseModel):
+class Episode(BaseModel):
     """Memória episódica: um incidente com a causa confirmada pelo engenheiro."""
 
-    id_memoria: str = Field(default_factory=lambda: str(uuid4()))
-    incidente_id: str
+    memory_id: str = Field(default_factory=lambda: str(uuid4()))
+    incident_id: str
     session_id: str
-    servico: str
-    resumo: str
-    causa: str
-    evidencia: str | None = None
-    origem: Literal["agente", "engenheiro"]
-    criado_em: datetime
-    status: Literal["ativo", "arquivado"] = "ativo"
-    substitui: str | None = None
-    motivo_registro: str | None = None
-    acessos: int = Field(default=0, ge=0)
+    service: str
+    summary: str
+    cause: str
+    evidence: str | None = None
+    origin: Literal["agent", "engineer"]
+    created_at: datetime
+    status: Literal["active", "archived"] = "active"
+    replaces: str | None = None
+    record_reason: str | None = None
+    accesses: int = Field(default=0, ge=0)
 
 
-class ResolucaoMemoria(BaseModel):
+class MemoryResolution(BaseModel):
     """Decisão do modelo sobre um episódio novo diante dos ativos parecidos."""
 
-    acao: Literal["inserir_novo", "atualizar_existente"] = Field(
-        description="atualizar_existente só se o novo episódio corrige ou substitui um existente "
-        "do MESMO incidente; qualquer outro caso é inserir_novo"
+    action: Literal["insert_new", "update_existing"] = Field(
+        description="update_existing só se o novo episódio corrige ou substitui um existente "
+        "do MESMO incidente; qualquer outro caso é insert_new"
     )
-    id_memoria_antiga: str | None = Field(
+    old_memory_id: str | None = Field(
         default=None, description="Se for atualizar, o ID do episódio que será arquivado"
     )
-    motivo: str = Field(description="Explicação curta da decisão")
+    reason: str = Field(description="Explicação curta da decisão")
 
 
-class ResultadoRegistro(BaseModel):
-    decisao: ResolucaoMemoria
-    episodio: Episodio
-    arquivado: Episodio | None = None
+class RecordResult(BaseModel):
+    decision: MemoryResolution
+    episode: Episode
+    archived: Episode | None = None
 
 
-class EpisodioEncontrado(BaseModel):
-    episodio: Episodio
-    similaridade: float = Field(ge=0, le=1)
-    dias: int = Field(ge=0)
-    acessos: int = Field(ge=0)
-    pontuacao: float = Field(ge=0)
+class FoundEpisode(BaseModel):
+    episode: Episode
+    similarity: float = Field(ge=0, le=1)
+    days: int = Field(ge=0)
+    accesses: int = Field(ge=0)
+    score: float = Field(ge=0)
 
 
-class FatoSemanticoEncontrado(BaseModel):
-    fato: str
-    fonte: Literal["documentacao", "usuario", "incidente"]
-    verificado_em: datetime
-    valido_ate: datetime | None = None
-    similaridade: float = Field(ge=0, le=1)
-    vencido: bool
+class FoundSemanticFact(BaseModel):
+    fact: str
+    source: Literal["documentation", "user", "incident"]
+    verified_at: datetime
+    valid_until: datetime | None = None
+    similarity: float = Field(ge=0, le=1)
+    expired: bool
 
 
-class CausaConfirmada(BaseModel):
-    """Argumentos de `gravar_episodio`; serviço e incidente vêm do contexto do turno."""
+class ConfirmedCause(BaseModel):
+    """Argumentos de `record_episode`; serviço e incidente vêm do contexto do turno."""
 
-    resumo: str = Field(
+    summary: str = Field(
         description="Sintoma relatado pelo engenheiro e o que a investigação viu, em poucas frases"
     )
-    causa: str = Field(description="Causa confirmada pelo engenheiro, em uma frase")
-    evidencia: str | None = Field(default=None, description="Evidência que ele citou")
-    levantada_pelo_agente: bool = Field(
+    cause: str = Field(description="Causa confirmada pelo engenheiro, em uma frase")
+    evidence: str | None = Field(default=None, description="Evidência que ele citou")
+    raised_by_agent: bool = Field(
         description="True se a causa foi levantada antes pelo agente no histórico"
     )
 
 
-class AvaliacaoRelevancia(BaseModel):
-    nivel: Literal["baixa", "alta", "critica"] = Field(
+class RelevanceEvaluation(BaseModel):
+    level_name: Literal["low", "high", "critical"] = Field(
         description="Relevância da mensagem para a solução do problema. Conversa fiada ou pausas "
         "= baixa. Informação útil = alta. Dados exatos de sistema ou erros = critica."
     )
-    motivo: str = Field(description="Justificativa curta da classificação")
+    reason: str = Field(description="Justificativa curta da classificação")
 
 
-class ContextoTurno(BaseModel):
+class TurnContext(BaseModel):
     """Estado do turno que trava as ferramentas de memória; o pipeline preenche, nunca o modelo."""
 
-    intencao: str | None = None
-    servico: str | None = None
-    incidente_id: str | None = None
+    intent: str | None = None
+    service: str | None = None
+    incident_id: str | None = None
     session_id: str | None = None
-    registro: ResultadoRegistro | None = None
-    erro_registro: str | None = None
-    trajetoria: list[PassoTrajetoria] = Field(default_factory=list)
-    # Episódios que consultar_memoria devolveu acima do limiar neste turno (citados na evidência).
-    episodios_consultados: list[EpisodioEncontrado] = Field(default_factory=list)
-    # Fatos que consultar_wiki usou neste turno (fonte e data entram na evidência por código).
-    fatos_consultados: list[FatoSemantico] = Field(default_factory=list)
-    acoes_sugeridas: list[AcaoSugerida] = Field(default_factory=list)
-    fato_gravado: FatoSemantico | None = None
+    turn_log: RecordResult | None = None
+    record_error: str | None = None
+    trajectory: list[TrajectoryStep] = Field(default_factory=list)
+    # Episódios que query_memory devolveu acima do limiar neste turno (citados na evidência).
+    queried_episodes: list[FoundEpisode] = Field(default_factory=list)
+    # Fatos que query_wiki usou neste turno (fonte e data entram na evidência por código).
+    queried_facts: list[SemanticFact] = Field(default_factory=list)
+    suggested_actions: list[SuggestedAction] = Field(default_factory=list)
+    recorded_fact: SemanticFact | None = None
 
 
-class Sessao(BaseModel):
+class Session(BaseModel):
     """Metadados de uma conversa (curto prazo)."""
 
     session_id: str
-    criada_em: datetime
-    servico: str | None = None
-    cenario: str | None = None
-    turnos: int = 0
+    created_at: datetime
+    service: str | None = None
+    scenario: str | None = None
+    turns: int = 0
 
 
-ChaveAfirmacao = Literal["versao", "horario", "numero", "tabela", "servico", "outro"]
-Falacia = Literal[
-    "deploy_posterior_ao_sintoma",
-    "sintoma_como_causa",
-    "contradicao_premissa_conclusao",
-    "erro_de_calculo",
-    "violacao_de_escopo",
-    "nenhuma",
+AssertionKey = Literal["version", "time", "number", "table", "service", "other"]
+Fallacy = Literal[
+    "deploy_after_symptom",
+    "symptom_as_cause",
+    "premise_conclusion_contradiction",
+    "calculation_error",
+    "scope_violation",
+    "none",
 ]
 
 
-class Afirmacao(BaseModel):
-    texto: str = Field(description="A afirmação, como a análise a escreveu")
-    chave: ChaveAfirmacao = Field(description="Tipo canônico do fato afirmado")
-    valor: str = Field(description="Valor afirmado (ex.: v3.2.1, 14:05, 100/min, orders)")
+class Assertion(BaseModel):
+    text: str = Field(description="A afirmação, como a análise a escreveu")
+    key: AssertionKey = Field(description="Tipo canônico do fato afirmado")
+    value: str = Field(description="Valor afirmado (ex.: v3.2.1, 14:05, 100/min, orders)")
 
 
-class ListaAfirmacoes(BaseModel):
-    afirmacoes: list[Afirmacao] = Field(default_factory=list)
+class AssertionList(BaseModel):
+    assertions: list[Assertion] = Field(default_factory=list)
 
 
-class ChecagemFato(BaseModel):
-    afirmacao: Afirmacao
-    status: Literal["confirmada", "contraditoria", "nao_verificada"]
-    fonte: str | None = Field(default=None, description="Por que o status foi atribuído")
+class FactCheck(BaseModel):
+    assertion: Assertion
+    status: Literal["confirmed", "contradicted", "unverified"]
+    source: str | None = Field(default=None, description="Por que o status foi atribuído")
 
 
-Veredito = Literal["apoia", "refuta", "neutra"]
+Verdict = Literal["supports", "refutes", "neutral"]
+_LEGACY_VERDICTS = {
+    "apoia": "supports",
+    "refuta": "refutes",
+    "neutra": "neutral",
+    "neutro": "neutral",
+}
 
 
-class VereditoCoerencia(BaseModel):
-    """Inferência lógica (NLI) das evidências sobre a hipótese principal: apoia (decorre delas),
-    refuta (as contradiz) ou neutra (não bastam)."""
+class CoherenceVerdict(BaseModel):
+    """Inferência lógica (NLI) das evidências sobre a hipótese principal: supports (decorre delas),
+    refutes (as contradiz) ou neutral (não bastam)."""
 
-    veredito: Veredito
-    e_coerente: bool
-    falacias: list[Falacia] = Field(default_factory=lambda: ["nenhuma"])
-    justificativa: str
+    verdict: Verdict
+    is_coherent: bool
+    fallacies: list[Fallacy] = Field(default_factory=lambda: ["none"])
+    justification: str
 
-    @field_validator("veredito", mode="before")
+    @field_validator("verdict", mode="before")
     @classmethod
-    def _neutro_antigo(cls, valor):
-        return "neutra" if valor == "neutro" else valor
+    def _legacy_verdict(cls, value):
+        return _LEGACY_VERDICTS.get(value, value)
 
 
-class ItemTrajetoria(BaseModel):
+class TrajectoryItem(BaseModel):
     """Um critério da auditoria de trajetória."""
 
-    criterio: Literal["fontes_citadas", "argumentos", "ferramentas_minimas", "sem_escrita"]
-    status: Literal["ok", "falha", "grave", "nao_se_aplica"]
-    detalhe: str
+    criterion: Literal["cited_sources", "arguments", "minimal_tools", "no_writes"]
+    status: Literal["ok", "failure", "severe", "not_applicable"]
+    detail: str
 
 
-class ChecagemTrajetoria(BaseModel):
+class TrajectoryCheck(BaseModel):
     """Auditoria de trajetória (determinística): reprova só com critério grave."""
 
-    itens: list[ItemTrajetoria] = Field(default_factory=list)
-    aprovada: bool = True
+    items: list[TrajectoryItem] = Field(default_factory=list)
+    approved: bool = True
 
 
-class Auditoria(BaseModel):
-    aprovada: bool
-    veredito: Veredito | None = Field(
+class Audit(BaseModel):
+    approved: bool
+    verdict: Verdict | None = Field(
         default=None, description="Veredito final, depois das travas sobre o fact-check"
     )
-    veredito_rebaixado: bool = Field(
+    downgraded_verdict: bool = Field(
         default=False, description="True quando o código rebaixou o veredito do juiz"
     )
-    checagens: list[ChecagemFato] = Field(default_factory=list)
-    trajetoria: ChecagemTrajetoria | None = None
-    coerencia: VereditoCoerencia | None = None
-    motivos: list[str] = Field(default_factory=list)
-    erro: str | None = None
+    checks: list[FactCheck] = Field(default_factory=list)
+    trajectory: TrajectoryCheck | None = None
+    coherence: CoherenceVerdict | None = None
+    reasons: list[str] = Field(default_factory=list)
+    error: str | None = None
 
 
-class RespostaTurno(BaseModel):
-    rota: Literal["fixa", "investigacao", "erro", "memoria"]
-    moderacao: ResultadoModeracao
-    nlu: AnaliseNLU | None = None
-    fixa: RespostaFixa | None = None
-    analise: AnaliseIncidente | None = None
-    erro: str | None = None
-    trajetoria: list[PassoTrajetoria] = Field(default_factory=list)
-    episodio: Episodio | None = None
-    episodio_anterior: Episodio | None = None
-    resolucao: ResolucaoMemoria | None = None
-    fato: FatoSemantico | None = None
-    auditoria: Auditoria | None = None
-    aviso: str | None = None
+class TurnResponse(BaseModel):
+    route: Literal["fixed", "investigation", "error", "memory"]
+    moderation: ModerationResult
+    nlu: NluAnalysis | None = None
+    fixed: FixedResponse | None = None
+    analysis: IncidentAnalysis | None = None
+    error: str | None = None
+    trajectory: list[TrajectoryStep] = Field(default_factory=list)
+    episode: Episode | None = None
+    previous_episode: Episode | None = None
+    resolution: MemoryResolution | None = None
+    fact: SemanticFact | None = None
+    audit: Audit | None = None
+    warning: str | None = None

@@ -6,25 +6,25 @@ from uuid import UUID
 
 from langchain_core.callbacks import BaseCallbackHandler
 
-from agent.github import MARCA_RESERVA, PREFIXO_MOTIVO
-from agent.schemas import PassoTrajetoria
+from agent.github import FALLBACK_MARK, REASON_PREFIX
+from agent.schemas import TrajectoryStep
 
-LIMITE_OBSERVACAO = 6000
+OBSERVATION_LIMIT = 6000
 
 
-def _motivo(texto: str) -> str | None:
-    for linha in texto.splitlines():
-        if linha.startswith(PREFIXO_MOTIVO):
-            return linha.removeprefix(PREFIXO_MOTIVO)
+def _reason(text: str) -> str | None:
+    for line in text.splitlines():
+        if line.startswith(REASON_PREFIX):
+            return line.removeprefix(REASON_PREFIX)
     return None
 
 
-class TrajetoriaCallback(BaseCallbackHandler):
-    """Acumula `PassoTrajetoria` na ordem em que as ferramentas terminam."""
+class TrajectoryCallback(BaseCallbackHandler):
+    """Acumula `TrajectoryStep` na ordem em que as ferramentas terminam."""
 
     def __init__(self) -> None:
-        self.passos: list[PassoTrajetoria] = []
-        self._abertas: dict[UUID, tuple[str, dict, float]] = {}
+        self.steps: list[TrajectoryStep] = []
+        self._open_items: dict[UUID, tuple[str, dict, float]] = {}
 
     def on_tool_start(
         self,
@@ -35,41 +35,41 @@ class TrajetoriaCallback(BaseCallbackHandler):
         inputs: dict | None = None,
         **kwargs: Any,
     ) -> None:
-        nome = (serialized or {}).get("name") or kwargs.get("name") or "desconhecida"
-        self._abertas[run_id] = (nome, dict(inputs or {}), time.perf_counter())
+        name = (serialized or {}).get("name") or kwargs.get("name") or "desconhecida"
+        self._open_items[run_id] = (name, dict(inputs or {}), time.perf_counter())
 
     def on_tool_end(self, output: Any, *, run_id: UUID, **kwargs: Any) -> None:
-        texto = str(getattr(output, "content", output))
-        self._fechar(
+        text = str(getattr(output, "content", output))
+        self._close(
             run_id,
-            tamanho=len(texto),
-            reserva=MARCA_RESERVA in texto,
-            motivo=_motivo(texto),
-            observacao=texto[:LIMITE_OBSERVACAO],
+            size=len(text),
+            fallback=FALLBACK_MARK in text,
+            reason=_reason(text),
+            observation=text[:OBSERVATION_LIMIT],
         )
 
     def on_tool_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
-        self._fechar(run_id, tamanho=0, erro=str(error))
+        self._close(run_id, size=0, error=str(error))
 
-    def _fechar(
+    def _close(
         self,
         run_id: UUID,
-        tamanho: int,
-        reserva: bool = False,
-        erro: str | None = None,
-        motivo: str | None = None,
-        observacao: str | None = None,
+        size: int,
+        fallback: bool = False,
+        error: str | None = None,
+        reason: str | None = None,
+        observation: str | None = None,
     ) -> None:
-        nome, args, inicio = self._abertas.pop(run_id, ("desconhecida", {}, time.perf_counter()))
-        self.passos.append(
-            PassoTrajetoria(
-                ferramenta=nome,
-                argumentos=args,
-                duracao_ms=int((time.perf_counter() - inicio) * 1000),
-                tamanho=tamanho,
-                erro=erro,
-                reserva=reserva,
-                motivo_reserva=motivo,
-                observacao=observacao,
+        name, args, start = self._open_items.pop(run_id, ("desconhecida", {}, time.perf_counter()))
+        self.steps.append(
+            TrajectoryStep(
+                tool_name=name,
+                arguments=args,
+                duration_ms=int((time.perf_counter() - start) * 1000),
+                size=size,
+                error=error,
+                fallback=fallback,
+                fallback_reason=reason,
+                observation=observation,
             )
         )

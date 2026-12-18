@@ -1,4 +1,4 @@
-"""Consulta SQL só leitura sobre a base de incidentes (`consultar_sql` + agente SQL)."""
+"""Consulta SQL só leitura sobre a base de incidentes (`query_sql` + agente SQL)."""
 
 import re
 import sqlite3
@@ -8,12 +8,12 @@ from langchain.agents import create_agent
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, Field
 
-from agent.tools import _observacao
+from agent.tools import _observation
 
-LISTA_NEGRA = ["DROP", "DELETE", "UPDATE", "INSERT", "ALTER", "TRUNCATE", "REPLACE"]
-MAX_LINHAS = 50
+BLOCKLIST = ["DROP", "DELETE", "UPDATE", "INSERT", "ALTER", "TRUNCATE", "REPLACE"]
+MAX_LINES = 50
 
-ESQUEMA = """servicos(nome PK, time, linguagem, banco, dependencia_externa)
+SCHEMA = """servicos(nome PK, time, linguagem, banco, dependencia_externa)
 deploys(id PK, servico FK servicos.nome, versao, horario ISO, autor, mudanca)
 incidentes(id PK, servico FK servicos.nome, inicio ISO, fim ISO, severidade, categoria, causa)
 Servicos: pedidos-api, pagamentos-api, estoque-worker, auth-api.
@@ -21,18 +21,18 @@ Severidade: baixa, media, alta, critica.
 Categorias: pool_conexoes, banco_lento, deploy_com_bug, configuracao, certificado,
             vazamento_memoria, dependencia_externa, rate_limit."""
 
-SISTEMA_SQL = f"""Persona:
+SYSTEM_SQL = f"""Persona:
 You are a data analyst for an on-call team. You answer questions about past incidents,
 deploys and services by querying a read-only SQLite database.
 
 Task:
-Translate the question into ONE SELECT query, call consultar_sql, read the result and answer.
+Translate the question into ONE SELECT query, call query_sql, read the result and answer.
 Only SELECT is allowed; any other command is refused and never reaches the database. If the
 query fails, fix it and try again.
 
 Context:
 Database schema:
-{ESQUEMA}
+{SCHEMA}
 
 Example queries:
 - Most common cause in a service:
@@ -52,107 +52,107 @@ Always answer in Brazilian Portuguese.
 """
 
 
-DESCRICAO_SQL = f"""Queries the history of incidents, deploys and services (read-only, one SELECT).
+SQL_DESCRIPTION = f"""Queries the history of incidents, deploys and services (read-only, 1 SELECT).
 Use it for counts and history: how many times, most common cause, deploy history.
 For "most common cause" or "how many incidents of each kind", GROUP BY categoria (the causa
 column is free text and unique per incident).
 Database schema:
-{ESQUEMA}"""
+{SCHEMA}"""
 
 
-class EntradaSQL(BaseModel):
-    """Entrada da ferramenta consultar_sql."""
+class SqlInput(BaseModel):
+    """Entrada da ferramenta query_sql."""
 
     query: str = Field(description="Apenas SELECT; uma única consulta SQLite sobre o esquema.")
 
 
-def validar_consulta(query: str) -> str | None:
+def validate_query(query: str) -> str | None:
     """Devolve o motivo da recusa, ou None se a consulta é um SELECT simples."""
-    texto = query.strip().rstrip(";").strip()
-    maiusculo = texto.upper()
-    if not maiusculo.startswith("SELECT"):
+    text = query.strip().rstrip(";").strip()
+    uppercase = text.upper()
+    if not uppercase.startswith("SELECT"):
         return "Recusado: apenas consultas SELECT são permitidas."
-    proibido = [p for p in LISTA_NEGRA if re.search(rf"\b{p}\b", maiusculo)]
-    if proibido:
-        return f"Recusado: comando proibido ({', '.join(proibido)}). Apenas SELECT."
-    if ";" in texto:
+    forbidden = [p for p in BLOCKLIST if re.search(rf"\b{p}\b", uppercase)]
+    if forbidden:
+        return f"Recusado: comando proibido ({', '.join(forbidden)}). Apenas SELECT."
+    if ";" in text:
         return "Recusado: apenas uma consulta por vez (sem ';' seguido de outro comando)."
     return None
 
 
-_VISAO_INCIDENTES = (
+_INCIDENTS_VIEW = (
     "CREATE TEMP VIEW incidentes AS SELECT id, servico, inicio, fim, severidade, categoria, causa "
     "FROM fonte.incidentes WHERE cenario IS NULL"
 )
-_ACOES_NEGADAS = (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_PRAGMA)
+_DENIED_ACTIONS = (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_PRAGMA)
 
 
-def _autorizar(acao: int, _p1, _p2, banco: str | None, origem: str | None) -> int:
+def _authorize(action: int, _p1, _p2, database: str | None, origin: str | None) -> int:
     """Nega leitura direta de `fonte.*` (só passa por visão) e ATTACH/DETACH/PRAGMA."""
-    if acao in _ACOES_NEGADAS:
+    if action in _DENIED_ACTIONS:
         return sqlite3.SQLITE_DENY
-    if acao == sqlite3.SQLITE_READ and banco == "fonte" and origem is None:
+    if action == sqlite3.SQLITE_READ and database == "fonte" and origin is None:
         return sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_OK
 
 
-class BancoSQL:
+class SqlDatabase:
     """Abre o arquivo SQLite e executa consultas já validadas."""
 
-    def __init__(self, caminho: Path | str):
-        self._caminho = Path(caminho)
+    def __init__(self, path: Path | str):
+        self._path = Path(path)
 
-    def _abrir(self) -> sqlite3.Connection:
+    def _open(self) -> sqlite3.Connection:
         """Conexão em memória com o arquivo anexado só leitura e o gabarito escondido."""
-        conexao = sqlite3.connect(":memory:", uri=True)
-        conexao.execute(
-            "ATTACH DATABASE ? AS fonte", (f"{self._caminho.resolve().as_uri()}?mode=ro",)
+        connection = sqlite3.connect(":memory:", uri=True)
+        connection.execute(
+            "ATTACH DATABASE ? AS fonte", (f"{self._path.resolve().as_uri()}?mode=ro",)
         )
-        for tabela in ("servicos", "deploys"):
-            conexao.execute(f"CREATE TEMP VIEW {tabela} AS SELECT * FROM fonte.{tabela}")
-        conexao.execute(_VISAO_INCIDENTES)
-        conexao.set_authorizer(_autorizar)
-        return conexao
+        for table in ("servicos", "deploys"):
+            connection.execute(f"CREATE TEMP VIEW {table} AS SELECT * FROM fonte.{table}")
+        connection.execute(_INCIDENTS_VIEW)
+        connection.set_authorizer(_authorize)
+        return connection
 
-    def executar(self, query: str) -> str:
+    def execute(self, query: str) -> str:
         """Colunas e até 50 linhas em texto legível; erro de SQL vira texto."""
         try:
-            conexao = self._abrir()
+            connection = self._open()
             try:
-                cursor = conexao.execute(query)
-                colunas = [c[0] for c in cursor.description or []]
-                linhas = cursor.fetchmany(MAX_LINHAS + 1)
+                cursor = connection.execute(query)
+                columns = [c[0] for c in cursor.description or []]
+                lines = cursor.fetchmany(MAX_LINES + 1)
             finally:
-                conexao.close()
-        except sqlite3.Error as erro:
-            return f"Erro de SQL: {erro}"
-        return _formatar(colunas, linhas)
+                connection.close()
+        except sqlite3.Error as error:
+            return f"Erro de SQL: {error}"
+        return _format(columns, lines)
 
 
-def _formatar(colunas: list[str], linhas: list[tuple]) -> str:
-    if not linhas:
-        return f"Colunas: {' | '.join(colunas)}\n(nenhuma linha)"
-    exibidas = linhas[:MAX_LINHAS]
-    corpo = [" | ".join(str(valor) for valor in linha) for linha in exibidas]
-    aviso = f"\n(mostrando as primeiras {MAX_LINHAS} linhas)" if len(linhas) > MAX_LINHAS else ""
-    return f"Colunas: {' | '.join(colunas)}\n" + "\n".join(corpo) + aviso
+def _format(columns: list[str], lines: list[tuple]) -> str:
+    if not lines:
+        return f"Colunas: {' | '.join(columns)}\n(nenhuma linha)"
+    displayed = lines[:MAX_LINES]
+    body = [" | ".join(str(value) for value in line) for line in displayed]
+    warning = f"\n(mostrando as primeiras {MAX_LINES} linhas)" if len(lines) > MAX_LINES else ""
+    return f"Colunas: {' | '.join(columns)}\n" + "\n".join(body) + warning
 
 
-def montar_ferramenta_sql(banco: BancoSQL) -> BaseTool:
-    """`consultar_sql`: valida (lista negra) e só então consulta o banco."""
+def build_sql_tool(database: SqlDatabase) -> BaseTool:
+    """`query_sql`: valida (lista negra) e só então consulta o banco."""
 
-    @tool("consultar_sql", args_schema=EntradaSQL, description=DESCRICAO_SQL)
-    def consultar_sql(query: str) -> str:
+    @tool("query_sql", args_schema=SqlInput, description=SQL_DESCRIPTION)
+    def query_sql(query: str) -> str:
         """Consulta o histórico de incidentes, deploys e serviços (somente leitura, SELECT)."""
 
-        def produzir() -> str:
-            return validar_consulta(query) or banco.executar(query)
+        def produce() -> str:
+            return validate_query(query) or database.execute(query)
 
-        return _observacao(produzir)
+        return _observation(produce)
 
-    return consultar_sql
+    return query_sql
 
 
-def montar_agente_sql(llm, banco: BancoSQL):
-    """Agente `create_agent` com a ferramenta `consultar_sql`."""
-    return create_agent(llm, [montar_ferramenta_sql(banco)], system_prompt=SISTEMA_SQL)
+def build_sql_agent(llm, database: SqlDatabase):
+    """Agente `create_agent` com a ferramenta `query_sql`."""
+    return create_agent(llm, [build_sql_tool(database)], system_prompt=SYSTEM_SQL)

@@ -8,70 +8,74 @@ já existem.
 import json
 import random
 
-FONTE = 2  # Helvetica no Excalidraw
+SOURCE = 2  # Helvetica no Excalidraw
 TXT = "#1f2933"
 
 # papel -> (traço, fundo); os mesmos tons usados nos diagramas
-PAPEIS = {
+ROLES = {
     "llm": ("#159a6b", "#d5eee4"),
-    "sistema": ("#2a78d6", "#d9e7f8"),
-    "fixa": ("#e8701f", "#fbe5d4"),
+    "system_text": ("#2a78d6", "#d9e7f8"),
+    "fixed": ("#e8701f", "#fbe5d4"),
     "externo": ("#5f6368", "#e8e9ea"),
     "grupo": ("#b0368a", "#f3dbea"),
 }
 
 
-class Diagrama:
-    def __init__(self, caminho: str):
-        self.caminho = caminho
-        with open(caminho, encoding="utf-8") as f:
+class Diagram:
+    def __init__(self, path: str):
+        self.path = path
+        with open(path, encoding="utf-8") as f:
             self.doc = json.load(f)
         self.els = self.doc["elements"]
         self._seq = 1 + max(int(e["id"][1:]) for e in self.els if e["id"][1:].isdigit())
 
     # --- busca -------------------------------------------------------------------------------
-    def por_id(self, id_: str) -> dict:
+    def by_id(self, id_: str) -> dict:
         return next(e for e in self.els if e["id"] == id_)
 
-    def texto(self, trecho: str) -> dict:
+    def text(self, snippet: str) -> dict:
         """O elemento de texto que contém o trecho (precisa ser único)."""
-        achados = [
+        findings = [
             e
             for e in self.els
-            if e["type"] == "text" and trecho in e["text"] and not e.get("isDeleted")
+            if e["type"] == "text" and snippet in e["text"] and not e.get("isDeleted")
         ]
-        if len(achados) != 1:
-            raise ValueError(f"{len(achados)} textos com {trecho!r}")
-        return achados[0]
+        if len(findings) != 1:
+            raise ValueError(f"{len(findings)} textos com {snippet!r}")
+        return findings[0]
 
-    def caixa(self, trecho: str) -> dict:
+    def box(self, snippet: str) -> dict:
         """O contêiner do texto que contém o trecho."""
-        return self.por_id(self.texto(trecho)["containerId"])
+        return self.by_id(self.text(snippet)["containerId"])
 
     # --- edição ------------------------------------------------------------------------------
-    def trocar_texto(self, trecho: str, novo: str, tam: int | None = None) -> None:
-        t = self.texto(trecho)
-        t["text"] = t["originalText"] = novo
-        if tam:
-            t["fontSize"] = tam
-        self._medir(t)
+    def replace_text(self, snippet: str, new_item: str, font_size: int | None = None) -> None:
+        t = self.text(snippet)
+        t["text"] = t["originalText"] = new_item
+        if font_size:
+            t["fontSize"] = font_size
+        self._measure(t)
         if t.get("containerId"):
-            cont = self.por_id(t["containerId"])
-            if cont["type"] == "arrow":
-                self._rotulo_no_meio(
-                    t, [(cont["x"] + px, cont["y"] + py) for px, py in cont["points"]]
+            container_el = self.by_id(t["containerId"])
+            if container_el["type"] == "arrow":
+                self._label_in_middle(
+                    t,
+                    [
+                        (container_el["x"] + px, container_el["y"] + py)
+                        for px, py in container_el["points"]
+                    ],
                 )
             else:
-                self._centralizar(t, cont)
+                self._center(t, container_el)
 
-    def posicionar_rotulo(self, seta: dict, cx: float, cy: float) -> None:
+    def place_label(self, arrow: dict, cx: float, cy: float) -> None:
         """Centro do rótulo da seta num ponto escolhido."""
-        for b in seta.get("boundElements") or []:
+        for b in arrow.get("boundElements") or []:
             if b["type"] == "text":
-                t = self.por_id(b["id"])
+                t = self.by_id(b["id"])
                 t["x"], t["y"] = cx - t["width"] / 2, cy - t["height"] / 2
 
-    def mover(
+    def move(
         self,
         el: dict,
         x: float | None = None,
@@ -90,61 +94,61 @@ class Diagrama:
             el["height"] = h
         for b in el.get("boundElements") or []:
             if b["type"] == "text":
-                self._centralizar(self.por_id(b["id"]), el)
+                self._center(self.by_id(b["id"]), el)
 
-    def apagar(self, el: dict) -> None:
+    def delete(self, el: dict) -> None:
         """Apaga o elemento e o texto preso nele, e solta as setas ligadas a ele."""
         ids = {el["id"]} | {b["id"] for b in el.get("boundElements") or [] if b["type"] == "text"}
         for e in self.els:
-            for lado in ("startBinding", "endBinding"):
-                if (e.get(lado) or {}).get("elementId") in ids:
-                    e[lado] = None
+            for side in ("startBinding", "endBinding"):
+                if (e.get(side) or {}).get("elementId") in ids:
+                    e[side] = None
             if e.get("boundElements"):
                 e["boundElements"] = [b for b in e["boundElements"] if b["id"] not in ids]
         self.els[:] = [e for e in self.els if e["id"] not in ids]
 
-    def trajeto(self, seta: dict, pontos: list[tuple[float, float]]) -> None:
+    def path_steps(self, arrow: dict, points: list[tuple[float, float]]) -> None:
         """Novo trajeto da seta, em coordenadas absolutas; o rótulo vai para o meio."""
-        x0, y0 = pontos[0]
-        seta["x"], seta["y"] = x0, y0
-        seta["points"] = [[px - x0, py - y0] for px, py in pontos]
-        xs = [p[0] for p in seta["points"]]
-        ys = [p[1] for p in seta["points"]]
-        seta["width"], seta["height"] = max(xs) - min(xs), max(ys) - min(ys)
-        for b in seta.get("boundElements") or []:
+        x0, y0 = points[0]
+        arrow["x"], arrow["y"] = x0, y0
+        arrow["points"] = [[px - x0, py - y0] for px, py in points]
+        xs = [p[0] for p in arrow["points"]]
+        ys = [p[1] for p in arrow["points"]]
+        arrow["width"], arrow["height"] = max(xs) - min(xs), max(ys) - min(ys)
+        for b in arrow.get("boundElements") or []:
             if b["type"] == "text":
-                self._rotulo_no_meio(self.por_id(b["id"]), pontos)
+                self._label_in_middle(self.by_id(b["id"]), points)
 
     # --- criação -----------------------------------------------------------------------------
-    def nova_caixa(self, x, y, w, h, rotulo, papel="sistema", tam=16, tracejada=False) -> dict:
-        traco, fundo = PAPEIS[papel]
-        caixa = self._base(
+    def new_box(self, x, y, w, h, label, role="system_text", font_size=16, dashed=False) -> dict:
+        stroke, background = ROLES[role]
+        box = self._base(
             "rectangle",
             x,
             y,
             w,
             h,
-            strokeColor=traco,
-            backgroundColor=fundo,
+            strokeColor=stroke,
+            backgroundColor=background,
             roundness={"type": 3},
-            strokeStyle="dashed" if tracejada else "solid",
+            strokeStyle="dashed" if dashed else "solid",
         )
-        if rotulo:
-            t = self._texto_base(rotulo, tam, caixa["id"], "center", "middle")
-            self._centralizar(t, caixa)
-            caixa["boundElements"] = [{"type": "text", "id": t["id"]}]
-        return caixa
+        if label:
+            t = self._base_text(label, font_size, box["id"], "center", "middle")
+            self._center(t, box)
+            box["boundElements"] = [{"type": "text", "id": t["id"]}]
+        return box
 
-    def novo_texto(self, x, y, conteudo, tam=13, cor="#5f6368") -> dict:
-        t = self._texto_base(conteudo, tam, None, "left", "top", cor)
+    def new_text(self, x, y, content, font_size=13, color="#5f6368") -> dict:
+        t = self._base_text(content, font_size, None, "left", "top", color)
         t["x"], t["y"] = x, y
         return t
 
-    def nova_seta(
-        self, origem: dict | None, destino: dict | None, pontos, rotulo="", tracejada=False
+    def new_arrow(
+        self, origin: dict | None, destination: dict | None, points, label="", dashed=False
     ) -> dict:
-        x0, y0 = pontos[0]
-        seta = self._base(
+        x0, y0 = points[0]
+        arrow = self._base(
             "arrow",
             x0,
             y0,
@@ -152,9 +156,9 @@ class Diagrama:
             0,
             strokeColor=TXT,
             backgroundColor="transparent",
-            strokeStyle="dashed" if tracejada else "solid",
+            strokeStyle="dashed" if dashed else "solid",
         )
-        seta.update(
+        arrow.update(
             points=[[0, 0]],
             lastCommittedPoint=None,
             startArrowhead=None,
@@ -163,29 +167,29 @@ class Diagrama:
             startBinding=None,
             endBinding=None,
         )
-        for lado, alvo in (("startBinding", origem), ("endBinding", destino)):
-            if alvo is not None:
-                seta[lado] = {"elementId": alvo["id"], "focus": 0, "gap": 4}
-                alvo.setdefault("boundElements", []).append({"type": "arrow", "id": seta["id"]})
-        if rotulo:
-            t = self._texto_base(rotulo, 12, seta["id"], "center", "middle")
-            seta["boundElements"] = [{"type": "text", "id": t["id"]}]
-        self.trajeto(seta, pontos)
-        return seta
+        for side, target in (("startBinding", origin), ("endBinding", destination)):
+            if target is not None:
+                arrow[side] = {"elementId": target["id"], "focus": 0, "gap": 4}
+                target.setdefault("boundElements", []).append({"type": "arrow", "id": arrow["id"]})
+        if label:
+            t = self._base_text(label, 12, arrow["id"], "center", "middle")
+            arrow["boundElements"] = [{"type": "text", "id": t["id"]}]
+        self.path_steps(arrow, points)
+        return arrow
 
-    def salvar(self) -> None:
-        with open(self.caminho, "w", encoding="utf-8") as f:
+    def save(self) -> None:
+        with open(self.path, "w", encoding="utf-8") as f:
             json.dump(self.doc, f, ensure_ascii=False, indent=1)
 
     # --- internos ----------------------------------------------------------------------------
-    def _novo_id(self) -> str:
+    def _new_id(self) -> str:
         self._seq += 1
         return f"e{self._seq}"
 
-    def _base(self, tipo, x, y, w, h, **kw) -> dict:
+    def _base(self, kind, x, y, w, h, **kw) -> dict:
         el = {
-            "id": self._novo_id(),
-            "type": tipo,
+            "id": self._new_id(),
+            "type": kind,
             "x": x,
             "y": y,
             "width": w,
@@ -214,39 +218,39 @@ class Diagrama:
         self.els.append(el)
         return el
 
-    def _texto_base(self, conteudo, tam, container, alinhar, vertical, cor=TXT) -> dict:
-        t = self._base("text", 0, 0, 0, 0, strokeColor=cor)
+    def _base_text(self, content, font_size, container, align, vertical, color=TXT) -> dict:
+        t = self._base("text", 0, 0, 0, 0, strokeColor=color)
         t.update(
-            text=conteudo,
-            originalText=conteudo,
-            fontSize=tam,
-            fontFamily=FONTE,
-            textAlign=alinhar,
+            text=content,
+            originalText=content,
+            fontSize=font_size,
+            fontFamily=SOURCE,
+            textAlign=align,
             verticalAlign=vertical,
             containerId=container,
             lineHeight=1.25,
             autoResize=True,
         )
-        self._medir(t)
+        self._measure(t)
         return t
 
     @staticmethod
-    def _medir(t: dict) -> None:
-        linhas = t["text"].split("\n")
-        t["width"] = round(max(len(linha) for linha in linhas) * t["fontSize"] * 0.55, 1)
-        t["height"] = round(len(linhas) * t["fontSize"] * t.get("lineHeight", 1.25), 1)
+    def _measure(t: dict) -> None:
+        lines = t["text"].split("\n")
+        t["width"] = round(max(len(line) for line in lines) * t["fontSize"] * 0.55, 1)
+        t["height"] = round(len(lines) * t["fontSize"] * t.get("lineHeight", 1.25), 1)
 
     @staticmethod
-    def _centralizar(t: dict, caixa: dict) -> None:
-        t["x"] = caixa["x"] + (caixa["width"] - t["width"]) / 2
-        t["y"] = caixa["y"] + (caixa["height"] - t["height"]) / 2
+    def _center(t: dict, box: dict) -> None:
+        t["x"] = box["x"] + (box["width"] - t["width"]) / 2
+        t["y"] = box["y"] + (box["height"] - t["height"]) / 2
 
     @staticmethod
-    def _rotulo_no_meio(t: dict, pontos) -> None:
+    def _label_in_middle(t: dict, points) -> None:
         # meio do trecho mais longo
-        trechos = list(zip(pontos, pontos[1:], strict=False))
+        snippets = list(zip(points, points[1:], strict=False))
         (ax, ay), (bx, by) = max(
-            trechos, key=lambda s: abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1])
+            snippets, key=lambda s: abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1])
         )
         t["x"] = (ax + bx) / 2 - t["width"] / 2
         t["y"] = (ay + by) / 2 - t["height"] / 2

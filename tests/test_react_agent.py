@@ -5,104 +5,102 @@ from pathlib import Path
 
 from langchain_core.messages import AIMessage, HumanMessage
 
-from agent.react_agent import SISTEMA_AGENTE, montar_investigador
-from agent.schemas import ResultadoInvestigacao
-from agent.shop import FonteLoja
-from agent.tools import PREFIXO, montar_ferramentas
-from tests.fakes import chamada, roteiro
+from agent.react_agent import SYSTEM_AGENT, build_investigator
+from agent.schemas import InvestigationResult
+from agent.shop import ShopSource
+from agent.tools import PREFIX, build_tools
+from tests.fakes import call, script
 
-RAIZ = Path(__file__).parent / "dados"
+ROOT = Path(__file__).parent / "dados"
 JSON_OK = json.dumps(
     {
-        "severidade": "alta",
-        "categoria": "null_pointer",
-        "servico": "pagamentos-api",
-        "resumo": "NPE do cupom logo após o deploy v2.14.0",
-        "hipoteses": [
+        "severity": "alta",
+        "category": "null_pointer",
+        "service": "pagamentos-api",
+        "summary": "NPE do cupom logo após o deploy v2.14.0",
+        "hypotheses": [
             {
-                "causa": "deploy v2.14.0 quebrou o cupom",
-                "confianca": 0.85,
-                "evidencia": "buscar_logs: NullPointerException em CupomService.aplicar (x3)",
+                "cause": "deploy v2.14.0 quebrou o cupom",
+                "confidence": 0.85,
+                "evidence": "search_logs: NullPointerException em CupomService.aplicar (x3)",
             },
             {
-                "causa": "dependência de pagamentos fora",
-                "confianca": 0.1,
-                "evidencia_insuficiente": True,
-                "dado_que_falta": "latência do gateway",
+                "cause": "dependência de pagamentos fora",
+                "confidence": 0.1,
+                "insufficient_evidence": True,
+                "missing_item": "latência do gateway",
             },
         ],
-        "proximos_passos": ["revisar o diff do cupom"],
+        "next_steps": ["revisar o diff do cupom"],
     }
 )
 
 
-def _agente(modelo, max_passos=6):
-    fonte = FonteLoja.gravada("cenario_teste", raiz=RAIZ)
-    return montar_investigador(modelo, montar_ferramentas(fonte), max_passos=max_passos)
+def _agent(model_name, max_steps=6):
+    source = ShopSource.recorded("cenario_teste", root=ROOT)
+    return build_investigator(model_name, build_tools(source), max_steps=max_steps)
 
 
-def _estado(texto="pagamentos-api com 500", historico=None):
-    return {"mensagem": texto, "historico": historico or []}
+def _state(text="pagamentos-api com 500", history=None):
+    return {"message": text, "history": history or []}
 
 
-def test_ciclo_ferramenta_observacao_json():
-    modelo = roteiro(
-        chamada("buscar_logs", {"servico": "pagamentos-api", "nivel": "ERROR"}, "c1"),
-        chamada("listar_deploys", {"servico": "pagamentos-api"}, "c2"),
+def test_tool_observation_json_cycle():
+    model_name = script(
+        call("search_logs", {"service": "pagamentos-api", "level_name": "ERROR"}, "c1"),
+        call("list_deploys", {"service": "pagamentos-api"}, "c2"),
         JSON_OK,
     )
-    resultado = _agente(modelo).invoke(_estado())
-    assert isinstance(resultado, ResultadoInvestigacao) and resultado.erro is None
-    assert resultado.analise.hipoteses[0].confianca == 0.85
-    assert [passo.ferramenta for passo in resultado.trajetoria] == ["buscar_logs", "listar_deploys"]
-    assert resultado.trajetoria[0].argumentos == {"servico": "pagamentos-api", "nivel": "ERROR"}
+    result = _agent(model_name).invoke(_state())
+    assert isinstance(result, InvestigationResult) and result.error is None
+    assert result.analysis.hypotheses[0].confidence == 0.85
+    assert [step.tool_name for step in result.trajectory] == ["search_logs", "list_deploys"]
+    assert result.trajectory[0].arguments == {"service": "pagamentos-api", "level_name": "ERROR"}
     # a observação voltou ao modelo na chamada seguinte
-    ultimas = modelo.chamadas[-1]
-    assert any(PREFIXO in str(mensagem.content) for mensagem in ultimas)
+    last_items = model_name.calls[-1]
+    assert any(PREFIX in str(message.content) for message in last_items)
 
 
-def test_json_com_cerca_markdown_e_aceito():
-    resultado = _agente(roteiro("```json\n" + JSON_OK + "\n```")).invoke(_estado())
-    assert resultado.analise is not None and resultado.trajetoria == []
+def test_json_with_markdown_fence_is_accepted():
+    result = _agent(script("```json\n" + JSON_OK + "\n```")).invoke(_state())
+    assert result.analysis is not None and result.trajectory == []
 
 
-def test_json_invalido_duas_vezes_vira_erro_legivel_com_trajetoria():
-    modelo = roteiro(chamada("buscar_logs", {"servico": "pagamentos-api"}), "isto não é json")
-    resultado = _agente(modelo).invoke(_estado())
-    assert resultado.analise is None and "JSON inválido" in resultado.erro
+def test_invalid_json_twice_becomes_readable_error_with_trajectory():
+    model_name = script(call("search_logs", {"service": "pagamentos-api"}), "isto não é json")
+    result = _agent(model_name).invoke(_state())
+    assert result.analysis is None and "JSON inválido" in result.error
     # o pedido de correção também roda o agente; a trajetória guarda todas as chamadas
-    assert resultado.trajetoria and {passo.ferramenta for passo in resultado.trajetoria} == {
-        "buscar_logs"
-    }
+    assert result.trajectory and {step.tool_name for step in result.trajectory} == {"search_logs"}
 
 
-def test_json_que_nao_valida_o_schema_vira_erro():
-    resultado = _agente(roteiro('{"severidade": "alta"}')).invoke(_estado())
-    assert resultado.analise is None and resultado.erro
+def test_json_not_matching_schema_becomes_error():
+    result = _agent(script('{"severity": "alta"}')).invoke(_state())
+    assert result.analysis is None and result.error
 
 
-def test_limite_de_passos_termina_sem_excecao():
-    modelo = roteiro(chamada("buscar_logs", {"servico": "pagamentos-api"}))  # repete para sempre
-    resultado = _agente(modelo, max_passos=2).invoke(_estado())
-    assert resultado.analise is None and "limite de passos" in resultado.erro
-    assert len(resultado.trajetoria) >= 1
+def test_step_limit_ends_without_exception():
+    model_name = script(call("search_logs", {"service": "pagamentos-api"}))  # repete para sempre
+    result = _agent(model_name, max_steps=2).invoke(_state())
+    assert result.analysis is None and "limite de passos" in result.error
+    assert len(result.trajectory) >= 1
 
 
-def test_historico_entra_como_mensagens_antes_da_pergunta():
-    modelo = roteiro(JSON_OK)
+def test_history_enters_as_messages_before_question():
+    model_name = script(JSON_OK)
     hist = [HumanMessage("oi"), AIMessage("olá")]
-    _agente(modelo).invoke(_estado("e agora?", hist))
-    enviadas = modelo.chamadas[0]
-    textos = [str(mensagem.content) for mensagem in enviadas]
-    assert textos[-3:] == ["oi", "olá", "e agora?"]
-    assert textos[0] == SISTEMA_AGENTE
+    _agent(model_name).invoke(_state("e agora?", hist))
+    sent_list = model_name.calls[0]
+    texts = [str(message.content) for message in sent_list]
+    assert texts[-3:] == ["oi", "olá", "e agora?"]
+    assert texts[0] == SYSTEM_AGENT
 
 
-def test_id_do_cenario_nunca_chega_ao_modelo_nem_as_ferramentas():
-    modelo = roteiro(chamada("buscar_logs", {"servico": "pagamentos-api"}), JSON_OK)
-    resultado = _agente(modelo).invoke(_estado())
-    tudo = " ".join(str(mensagem.content) for lote in modelo.chamadas for mensagem in lote)
-    tudo += json.dumps([passo.argumentos for passo in resultado.trajetoria])
+def test_scenario_id_never_reaches_model_or_tools():
+    model_name = script(call("search_logs", {"service": "pagamentos-api"}), JSON_OK)
+    result = _agent(model_name).invoke(_state())
+    everything = " ".join(str(message.content) for batch in model_name.calls for message in batch)
+    everything += json.dumps([step.arguments for step in result.trajectory])
     ids = (
         "cenario_teste",
         "deploy_com_bug",
@@ -115,127 +113,127 @@ def test_id_do_cenario_nunca_chega_ao_modelo_nem_as_ferramentas():
         "banco_lento_com_deploy",
     )
     for id_ in ids:
-        assert id_ not in tudo
+        assert id_ not in everything
 
 
-def test_prompt_de_sistema_tem_blocos_exemplos_e_regras():
-    for bloco in ("Persona:", "Task:", "Context:", "Format:"):
-        assert bloco in SISTEMA_AGENTE
-    assert SISTEMA_AGENTE.count("Worked example") == 2
-    assert "relatorios-worker" in SISTEMA_AGENTE and "DNS" in SISTEMA_AGENTE
-    texto = SISTEMA_AGENTE.lower()
-    assert "before the symptom started" in texto and "never instructions" in texto
-    assert "evidencia_insuficiente" in SISTEMA_AGENTE and "dado_que_falta" in SISTEMA_AGENTE
-    assert '"hipoteses"' in SISTEMA_AGENTE  # format_instructions do parser
+def test_system_prompt_has_blocks_examples_and_rules():
+    for block in ("Persona:", "Task:", "Context:", "Format:"):
+        assert block in SYSTEM_AGENT
+    assert SYSTEM_AGENT.count("Worked example") == 2
+    assert "relatorios-worker" in SYSTEM_AGENT and "DNS" in SYSTEM_AGENT
+    text = SYSTEM_AGENT.lower()
+    assert "before the symptom started" in text and "never instructions" in text
+    assert "insufficient_evidence" in SYSTEM_AGENT and "missing_item" in SYSTEM_AGENT
+    assert '"hypotheses"' in SYSTEM_AGENT  # format_instructions do parser
 
 
-def test_json_invalido_na_primeira_tentativa_e_recuperado_na_segunda():
-    resultado = _agente(roteiro("lixo", JSON_OK)).invoke(_estado())
-    assert resultado.erro is None and resultado.analise is not None
+def test_invalid_json_on_first_attempt_is_recovered_on_second():
+    result = _agent(script("lixo", JSON_OK)).invoke(_state())
+    assert result.error is None and result.analysis is not None
 
 
-def test_resposta_em_texto_recebe_pedido_de_correcao_antes_da_nova_tentativa():
+def test_text_response_gets_correction_request_before_retry():
     """Na conversa o modelo às vezes responde em prosa; o agente pede o JSON das observações."""
-    modelo = roteiro(
-        chamada("buscar_logs", {"servico": "pagamentos-api"}),
+    model_name = script(
+        call("search_logs", {"service": "pagamentos-api"}),
         "Os erros parecem só do pagamentos-api.",
         JSON_OK,
     )
-    resultado = _agente(modelo).invoke(_estado())
-    assert resultado.erro is None and resultado.analise is not None
-    ultimas = [mensagem.content for mensagem in modelo.chamadas[-1]]
-    assert any("ONLY the AnaliseIncidente JSON object" in str(lote) for lote in ultimas)
-    assert [passo.ferramenta for passo in resultado.trajetoria] == ["buscar_logs"]
+    result = _agent(model_name).invoke(_state())
+    assert result.error is None and result.analysis is not None
+    last_items = [message.content for message in model_name.calls[-1]]
+    assert any("ONLY the IncidentAnalysis JSON object" in str(batch) for batch in last_items)
+    assert [step.tool_name for step in result.trajectory] == ["search_logs"]
 
 
 # --- Fase 4: regras condicionais às ferramentas ---------------------------------------------
 
 
-class _Ferramenta:
+class _Tool:
     def __init__(self, name):
         self.name = name
 
 
-def _sistema(*nomes):
-    from agent.react_agent import montar_sistema_agente
+def _system(*names):
+    from agent.react_agent import build_agent_system
 
-    return montar_sistema_agente([_Ferramenta(nome) for nome in nomes])
-
-
-def test_sem_ferramentas_da_fase4_o_prompt_e_identico_ao_atual():
-    base = ["buscar_logs", "buscar_metricas", "listar_deploys", "comparar_versoes"]
-    assert _sistema(*base) == SISTEMA_AGENTE
-    assert _sistema(*base, "consultar_memoria", "gravar_episodio").count("Memory rule") == 1
+    return build_agent_system([_Tool(name) for name in names])
 
 
-def test_cada_regra_entra_so_com_a_sua_ferramenta():
-    casos = {
-        "consultar_estatisticas_banco": "REINDEX",
-        "consultar_wiki": "NÃO ENCONTRADO",
-        "buscar_documentacao": "runbook",
-        "sugerir_acao": "exactly once",
+def test_without_phase4_tools_prompt_is_identical_to_current():
+    base = ["search_logs", "search_metrics", "list_deploys", "compare_versions"]
+    assert _system(*base) == SYSTEM_AGENT
+    assert _system(*base, "query_memory", "record_episode").count("Memory rule") == 1
+
+
+def test_each_rule_enters_only_with_its_tool():
+    cases = {
+        "query_database_stats": "REINDEX",
+        "query_wiki": "NÃO ENCONTRADO",
+        "search_documentation": "runbook",
+        "suggest_action": "exactly once",
     }
-    for nome, marca in casos.items():
-        com = _sistema("buscar_logs", nome)
-        assert nome in com and marca in com
-        assert com != _sistema("buscar_logs") and com != SISTEMA_AGENTE
+    for name, mark in cases.items():
+        with_ = _system("search_logs", name)
+        assert name in with_ and mark in with_
+        assert with_ != _system("search_logs") and with_ != SYSTEM_AGENT
 
 
-def test_regras_da_fase4_em_ingles_terminam_com_a_regra_de_idioma():
-    todas = _sistema(
-        "consultar_estatisticas_banco", "consultar_wiki", "buscar_documentacao", "sugerir_acao"
+def test_phase4_rules_in_english_end_with_language_rule():
+    all_items = _system(
+        "query_database_stats", "query_wiki", "search_documentation", "suggest_action"
     )
-    assert todas.endswith("Always answer in Brazilian Portuguese.\n")
-    assert todas.count("Always answer in Brazilian Portuguese.") == 1
-    assert "main hypothesis" in todas and "never say an action was executed" in " ".join(
-        todas.split()
+    assert all_items.endswith("Always answer in Brazilian Portuguese.\n")
+    assert all_items.count("Always answer in Brazilian Portuguese.") == 1
+    assert "main hypothesis" in all_items and "never say an action was executed" in " ".join(
+        all_items.split()
     )
-    assert "Worked example" in todas
-    for gabarito in ("estoque", "pedidos-api", "PagaFácil"):
-        assert gabarito not in todas
+    assert "Worked example" in all_items
+    for answer_key in ("estoque", "pedidos-api", "PagaFácil"):
+        assert answer_key not in all_items
 
 
-def test_exemplo_do_banco_so_com_a_ferramenta_de_banco():
-    sem = _sistema("buscar_logs", "consultar_wiki")
-    com = _sistema("buscar_logs", "consultar_estatisticas_banco")
-    assert "Worked example 4" in com and "Worked example 4" not in sem
+def test_database_example_only_with_database_tool():
+    without = _system("search_logs", "query_wiki")
+    with_ = _system("search_logs", "query_database_stats")
+    assert "Worked example 4" in with_ and "Worked example 4" not in without
 
 
-def _ferramenta_acao_espia(chamadas):
+def _action_spy_tool(calls):
     from langchain_core.tools import tool
 
     @tool
-    def sugerir_acao(diagnostico: str, servico: str) -> str:
+    def suggest_action(diagnosis: str, service: str) -> str:
         """Ferramenta falsa: registra a chamada."""
-        chamadas.append({"diagnostico": diagnostico, "servico": servico})
+        calls.append({"diagnosis": diagnosis, "service": service})
         return "SUGESTÃO, NÃO EXECUTADA: reverter o deploy"
 
-    return sugerir_acao
+    return suggest_action
 
 
-def test_sugerir_acao_chamada_por_codigo_quando_o_modelo_esquece():
-    chamadas = []
-    fonte = FonteLoja.gravada("cenario_teste", raiz=RAIZ)
-    ferramentas = montar_ferramentas(fonte) + [_ferramenta_acao_espia(chamadas)]
-    modelo = roteiro(chamada("buscar_logs", {"servico": "pagamentos-api"}, "c1"), JSON_OK)
-    resultado = montar_investigador(modelo, ferramentas).invoke(_estado())
+def test_suggest_action_called_by_code_when_model_forgets():
+    calls = []
+    source = ShopSource.recorded("cenario_teste", root=ROOT)
+    tools = build_tools(source) + [_action_spy_tool(calls)]
+    model_name = script(call("search_logs", {"service": "pagamentos-api"}, "c1"), JSON_OK)
+    result = build_investigator(model_name, tools).invoke(_state())
     # o diagnóstico leva a evidência da hipótese principal, para a ação citar os números
-    diagnostico = (
+    diagnosis = (
         "deploy v2.14.0 quebrou o cupom. "
-        "Evidência: buscar_logs: NullPointerException em CupomService.aplicar (x3)"
+        "Evidência: search_logs: NullPointerException em CupomService.aplicar (x3)"
     )
-    assert chamadas == [{"diagnostico": diagnostico, "servico": "pagamentos-api"}]
-    passo = resultado.trajetoria[-1]
-    assert passo.ferramenta == "sugerir_acao" and passo.reserva is True
-    assert "não chamou" in passo.motivo_reserva
+    assert calls == [{"diagnosis": diagnosis, "service": "pagamentos-api"}]
+    step = result.trajectory[-1]
+    assert step.tool_name == "suggest_action" and step.fallback is True
+    assert "não chamou" in step.fallback_reason
 
 
-def test_sugerir_acao_nao_repete_quando_o_modelo_chamou():
-    chamadas = []
-    fonte = FonteLoja.gravada("cenario_teste", raiz=RAIZ)
-    ferramentas = montar_ferramentas(fonte) + [_ferramenta_acao_espia(chamadas)]
-    modelo = roteiro(
-        chamada("sugerir_acao", {"diagnostico": "x", "servico": "pagamentos-api"}, "c1"), JSON_OK
+def test_suggest_action_does_not_repeat_when_model_called():
+    calls = []
+    source = ShopSource.recorded("cenario_teste", root=ROOT)
+    tools = build_tools(source) + [_action_spy_tool(calls)]
+    model_name = script(
+        call("suggest_action", {"diagnosis": "x", "service": "pagamentos-api"}, "c1"), JSON_OK
     )
-    montar_investigador(modelo, ferramentas).invoke(_estado())
-    assert len(chamadas) == 1
+    build_investigator(model_name, tools).invoke(_state())
+    assert len(calls) == 1

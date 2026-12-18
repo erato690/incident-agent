@@ -4,7 +4,7 @@ Limitação: sem GITHUB_TOKEN, a API do GitHub aceita 60 chamadas por hora. Quan
 estoura (403), usa a resposta gravada e o log mostra o 403 e a hora de reset. Para chamada ao
 vivo, defina GITHUB_TOKEN (token pessoal só com leitura pública basta).
 
-Rota usada: GET /repos/erato690/incident-shop/compare/{base}...{nova}. As tags têm barra
+Rota usada: GET /repos/erato690/incident-shop/compare/{base}...{new}. As tags têm barra
 (`servico/vX.Y.Z`) e a API aceita a barra literal nesse caminho, então não se codifica.
 Sem rede, com limite de requisições (403/429) ou erro do servidor, lê a gravação em
 `dados_dummy/github/` (nome do arquivo com "/" trocado por "__") e marca `reserva=True`.
@@ -19,167 +19,163 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel
 
-from agent.masking import mascarar
+from agent.masking import mask
 
 REPO = "erato690/incident-shop"
-URL = f"https://api.github.com/repos/{REPO}/compare/{{base}}...{{nova}}"
-RAIZ_RESERVA = Path(__file__).resolve().parent.parent / "dados_dummy" / "github"
+URL = f"https://api.github.com/repos/{REPO}/compare/{{base}}...{{new}}"
+FALLBACK_ROOT = Path(__file__).resolve().parent.parent / "dados_dummy" / "github"
 LOG = logging.getLogger(__name__)
-PREFIXO_MOTIVO = "Fallback reason: "
-MARCA_RESERVA = "[RECORDED FALLBACK: saved response, not queried now]"
-MAX_COMMITS, MAX_ARQUIVOS, MAX_TRECHO = 10, 10, 800
+REASON_PREFIX = "Fallback reason: "
+FALLBACK_MARK = "[RECORDED FALLBACK: saved response, not queried now]"
+MAX_COMMITS, MAX_FILES, MAX_SNIPPET = 10, 10, 800
 
 
-class ErroComparacao(Exception):  # noqa: N818 - nome de domínio em português
+class ComparisonError(Exception):  # noqa: N818 - nome de domínio em português
     """Falha legível ao comparar versões."""
 
 
 class Commit(BaseModel):
-    mensagem: str
-    autor: str
+    message: str
+    author: str
     data: str
 
 
-class Arquivo(BaseModel):
-    nome: str
+class File(BaseModel):
+    name: str
     status: str
-    adicoes: int
-    remocoes: int
-    trecho: str
+    additions: int
+    removals: int
+    snippet: str
 
 
-class ComparacaoVersoes(BaseModel):
+class VersionComparison(BaseModel):
     base: str
-    nova: str
+    new: str
     commits: list[Commit]
-    arquivos: list[Arquivo]
-    reserva: bool = False
-    motivo_reserva: str | None = None
+    files: list[File]
+    fallback: bool = False
+    fallback_reason: str | None = None
 
 
-def nome_reserva(base: str, nova: str) -> str:
+def fallback_name(base: str, new: str) -> str:
     """Nome de arquivo seguro: a barra das tags vira "__"."""
-    return f"{base}...{nova}.json".replace("/", "__")
+    return f"{base}...{new}.json".replace("/", "__")
 
 
-def _converter(
-    base: str, nova: str, bruto: dict, reserva: bool, motivo: str | None = None
-) -> ComparacaoVersoes:
+def _convert(
+    base: str, new: str, raw: dict, fallback: bool, reason: str | None = None
+) -> VersionComparison:
     commits = [
         Commit(
-            mensagem=item["commit"]["message"].splitlines()[0],
-            autor=item["commit"]["author"]["name"],
+            message=item["commit"]["message"].splitlines()[0],
+            author=item["commit"]["author"]["name"],
             data=item["commit"]["author"]["date"],
         )
-        for item in bruto.get("commits", [])[:MAX_COMMITS]
+        for item in raw.get("commits", [])[:MAX_COMMITS]
     ]
-    arquivos = [
-        Arquivo(
-            nome=item["filename"],
+    files = [
+        File(
+            name=item["filename"],
             status=item["status"],
-            adicoes=item["additions"],
-            remocoes=item["deletions"],
-            trecho=item.get("patch", "")[:MAX_TRECHO],
+            additions=item["additions"],
+            removals=item["deletions"],
+            snippet=item.get("patch", "")[:MAX_SNIPPET],
         )
-        for item in bruto.get("files", [])[:MAX_ARQUIVOS]
+        for item in raw.get("files", [])[:MAX_FILES]
     ]
-    return ComparacaoVersoes(
+    return VersionComparison(
         base=base,
-        nova=nova,
+        new=new,
         commits=commits,
-        arquivos=arquivos,
-        reserva=reserva,
-        motivo_reserva=motivo,
+        files=files,
+        fallback=fallback,
+        fallback_reason=reason,
     )
 
 
-def _cabecalhos() -> dict:
+def _headers() -> dict:
     token = os.getenv("GITHUB_TOKEN")
-    cabecalhos = {"Accept": "application/vnd.github+json"}
+    headers = {"Accept": "application/vnd.github+json"}
     if token:
-        cabecalhos["Authorization"] = f"Bearer {token}"
-    return cabecalhos
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
 
 
-def descrever_falha(erro: httpx.HTTPError) -> str:
+def describe_failure(error: httpx.HTTPError) -> str:
     """Motivo legível da falha: limite de requisições, status HTTP ou falta de rede."""
-    if not isinstance(erro, httpx.HTTPStatusError):
-        return f"no network: {type(erro).__name__}: {erro}"
-    resposta = erro.response
-    cabecalhos = resposta.headers
-    if resposta.status_code in (403, 429) and cabecalhos.get("x-ratelimit-remaining") == "0":
-        limite = cabecalhos.get("x-ratelimit-limit", "?")
-        sem_token = " without token" if "Authorization" not in erro.request.headers else ""
-        reset = cabecalhos.get("x-ratelimit-reset")
-        hora = f", resets at {datetime.fromtimestamp(int(reset)):%H:%M}" if reset else ""
-        return (
-            f"GitHub limit of {limite} req/h{sem_token} exhausted (x-ratelimit-remaining=0{hora})"
+    if not isinstance(error, httpx.HTTPStatusError):
+        return f"no network: {type(error).__name__}: {error}"
+    response = error.response
+    headers = response.headers
+    if response.status_code in (403, 429) and headers.get("x-ratelimit-remaining") == "0":
+        limit = headers.get("x-ratelimit-limit", "?")
+        no_token = " without token" if "Authorization" not in error.request.headers else ""
+        reset = headers.get("x-ratelimit-reset")
+        hour = f", resets at {datetime.fromtimestamp(int(reset)):%H:%M}" if reset else ""
+        return f"GitHub limit of {limit} req/h{no_token} exhausted (x-ratelimit-remaining=0{hour})"
+    return f"GitHub responded {response.status_code}"
+
+
+def _read_fallback(base: str, new: str, root: Path, reason: str) -> VersionComparison:
+    path = Path(root) / fallback_name(base, new)
+    if not path.exists():
+        raise ComparisonError(
+            f"GitHub unavailable ({reason}) and no recorded fallback for {base} and {new}."
         )
-    return f"GitHub responded {resposta.status_code}"
+    LOG.warning("comparar_versoes %s...%s: reserva gravada: %s", base, new, reason)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return _convert(base, new, raw, True, reason)
 
 
-def _ler_reserva(base: str, nova: str, raiz: Path, motivo: str) -> ComparacaoVersoes:
-    caminho = Path(raiz) / nome_reserva(base, nova)
-    if not caminho.exists():
-        raise ErroComparacao(
-            f"GitHub unavailable ({motivo}) and no recorded fallback for {base} and {nova}."
-        )
-    LOG.warning("comparar_versoes %s...%s: reserva gravada: %s", base, nova, motivo)
-    bruto = json.loads(caminho.read_text(encoding="utf-8"))
-    return _converter(base, nova, bruto, True, motivo)
-
-
-def buscar_bruto(base: str, nova: str, cliente: httpx.Client) -> dict:
+def fetch_raw(base: str, new: str, client: httpx.Client) -> dict:
     """Resposta crua da API (usada também para gravar a reserva)."""
-    resposta = cliente.get(URL.format(base=base, nova=nova), headers=_cabecalhos(), timeout=10.0)
-    if resposta.status_code == 404:
-        raise ErroComparacao(f"Version not found on GitHub: {base} or {nova}.")
-    resposta.raise_for_status()
-    return resposta.json()
+    response = client.get(URL.format(base=base, new=new), headers=_headers(), timeout=10.0)
+    if response.status_code == 404:
+        raise ComparisonError(f"Version not found on GitHub: {base} or {new}.")
+    response.raise_for_status()
+    return response.json()
 
 
-def comparar_versoes(
+def compare_versions(
     base: str,
-    nova: str,
-    cliente: httpx.Client | None = None,
-    raiz_reserva: Path | str = RAIZ_RESERVA,
-) -> ComparacaoVersoes:
+    new: str,
+    client: httpx.Client | None = None,
+    fallback_root: Path | str = FALLBACK_ROOT,
+) -> VersionComparison:
     """Compara duas tags; usa a reserva gravada em falha de rede, limite ou erro do servidor."""
-    cliente = cliente or httpx.Client()
+    client = client or httpx.Client()
     try:
-        return _converter(base, nova, buscar_bruto(base, nova, cliente), False)
-    except httpx.HTTPError as erro:
-        return _ler_reserva(base, nova, Path(raiz_reserva), descrever_falha(erro))
+        return _convert(base, new, fetch_raw(base, new, client), False)
+    except httpx.HTTPError as error:
+        return _read_fallback(base, new, Path(fallback_root), describe_failure(error))
 
 
-def gravar_comparacao(base: str, nova: str, cliente: httpx.Client, raiz: Path | str) -> Path:
+def record_comparison(base: str, new: str, client: httpx.Client, root: Path | str) -> Path:
     """Grava só commits e arquivos da resposta, para uso como reserva."""
-    bruto = buscar_bruto(base, nova, cliente)
-    recorte = {
-        "total_commits": bruto.get("total_commits"),
-        "commits": bruto.get("commits", []),
-        "files": bruto.get("files", []),
+    raw = fetch_raw(base, new, client)
+    excerpt = {
+        "total_commits": raw.get("total_commits"),
+        "commits": raw.get("commits", []),
+        "files": raw.get("files", []),
     }
-    caminho = Path(raiz) / nome_reserva(base, nova)
-    caminho.write_text(json.dumps(recorte, ensure_ascii=False, indent=2), encoding="utf-8")
-    return caminho
+    path = Path(root) / fallback_name(base, new)
+    path.write_text(json.dumps(excerpt, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
 
 
-def resumir_comparacao(comparacao: ComparacaoVersoes) -> str:
+def summarize_comparison(comparison: VersionComparison) -> str:
     """Texto curto para o modelo: commits, arquivos e trechos do diff."""
-    linhas = [f"Comparison {comparacao.base} -> {comparacao.nova}"] + (
-        [MARCA_RESERVA, f"{PREFIXO_MOTIVO}{comparacao.motivo_reserva}"]
-        if comparacao.reserva
+    lines = [f"Comparison {comparison.base} -> {comparison.new}"] + (
+        [FALLBACK_MARK, f"{REASON_PREFIX}{comparison.fallback_reason}"]
+        if comparison.fallback
         else []
     )
-    linhas += [
-        f"commit: {commit.mensagem} ({commit.autor}, {commit.data})"
-        for commit in comparacao.commits
+    lines += [
+        f"commit: {commit.message} ({commit.author}, {commit.data})"
+        for commit in comparison.commits
     ]
-    for arquivo in comparacao.arquivos:
-        linhas.append(
-            f"file: {arquivo.nome} [{arquivo.status}, +{arquivo.adicoes}/-{arquivo.remocoes}]"
-        )
-        if arquivo.trecho:
-            linhas.append(arquivo.trecho)
-    return mascarar("\n".join(linhas))
+    for file in comparison.files:
+        lines.append(f"file: {file.name} [{file.status}, +{file.additions}/-{file.removals}]")
+        if file.snippet:
+            lines.append(file.snippet)
+    return mask("\n".join(lines))

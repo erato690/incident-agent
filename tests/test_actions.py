@@ -1,4 +1,4 @@
-"""sugerir_acao: ferramenta semântica (LLM dentro da ferramenta), nunca executa."""
+"""suggest_action: ferramenta semântica (LLM dentro da ferramenta), nunca executa."""
 
 from pathlib import Path
 
@@ -6,244 +6,250 @@ import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.runnables import RunnableLambda
 
-from agent.actions import SISTEMA_ACAO, montar_ferramenta_acao
-from agent.retrieval import carregar_indice, construir_indice
-from agent.schemas import AcaoSugerida, ContextoTurno, ListaAcoes
-from agent.tools import CHAVE_CONTEXTO, PREFIXO
+from agent.actions import SYSTEM_ACTION, build_action_tool
+from agent.retrieval import build_index, load_index
+from agent.schemas import ActionList, SuggestedAction, TurnContext
+from agent.tools import CONTEXT_KEY, PREFIX
 
-PASTA = Path(__file__).resolve().parent.parent / "dados" / "documentos"
+DIR = Path(__file__).resolve().parent.parent / "dados" / "documentos"
 
 
-class LlmFalso:
+class FakeLlm:
     """Suporta `with_structured_output`; guarda as mensagens recebidas."""
 
-    def __init__(self, acoes: list[AcaoSugerida] | None = None):
-        self.acoes = acoes or [AcaoSugerida(acao="Reverter o deploy", motivo="bug", risco="baixo")]
-        self.recebidos = []
+    def __init__(self, actions: list[SuggestedAction] | None = None):
+        self.actions = actions or [
+            SuggestedAction(action="Reverter o deploy", reason="bug", risk="low")
+        ]
+        self.received_items = []
 
     def with_structured_output(self, schema):
-        assert schema is ListaAcoes
+        assert schema is ActionList
 
-        def responde(valor):
-            self.recebidos.append(valor.to_messages())
-            return ListaAcoes(acoes=self.acoes)
+        def answers(value):
+            self.received_items.append(value.to_messages())
+            return ActionList(actions=self.actions)
 
-        return RunnableLambda(responde)
+        return RunnableLambda(answers)
 
 
 @pytest.fixture
-def indice(tmp_path):
+def index(tmp_path):
     embeddings = DeterministicFakeEmbedding(size=64)
-    construir_indice(embeddings, tmp_path / "indice", PASTA)
-    return carregar_indice(tmp_path / "indice", embeddings)
+    build_index(embeddings, tmp_path / "index", DIR)
+    return load_index(tmp_path / "index", embeddings)
 
 
 def _config():
-    contexto = ContextoTurno()
-    return {"configurable": {CHAVE_CONTEXTO: contexto}}, contexto
+    context = TurnContext()
+    return {"configurable": {CONTEXT_KEY: context}}, context
 
 
-def test_sistema_em_ingles_termina_com_a_regra_de_idioma():
-    assert SISTEMA_ACAO.rstrip().endswith("Always answer in Brazilian Portuguese.")
-    assert "never execute" in " ".join(SISTEMA_ACAO.lower().split())
+def test_english_system_ends_with_language_rule():
+    assert SYSTEM_ACTION.rstrip().endswith("Always answer in Brazilian Portuguese.")
+    assert "never execute" in " ".join(SYSTEM_ACTION.lower().split())
 
 
-def test_sugestao_nao_executada_com_status_forcado_e_contexto(indice):
-    llm = LlmFalso(
+def test_suggestion_not_executed_with_forced_status_and_context(index):
+    llm = FakeLlm(
         [
-            AcaoSugerida(
-                acao="Reverter", motivo="m", risco="baixo", status="sugerida (não executada)"
+            SuggestedAction(
+                action="Reverter", reason="m", risk="low", status="sugerida (não executada)"
             )
         ]
     )
-    ferramenta = montar_ferramenta_acao(llm, indice)
-    config, contexto = _config()
-    saida = ferramenta.invoke(
-        {"diagnostico": "NullPointerException após deploy", "servico": "pedidos-api"}, config
+    tool_name = build_action_tool(llm, index)
+    config, context = _config()
+    output_value = tool_name.invoke(
+        {"diagnosis": "NullPointerException após deploy", "service": "pedidos-api"}, config
     )
-    assert saida.startswith(PREFIXO)
-    assert "SUGESTÃO, NÃO EXECUTADA:" in saida and "Reverter" in saida
-    assert [a.status for a in contexto.acoes_sugeridas] == ["sugerida (não executada)"]
-    assert contexto.acoes_sugeridas[0].runbook  # preenchido com o título do runbook
+    assert output_value.startswith(PREFIX)
+    assert "SUGESTÃO, NÃO EXECUTADA:" in output_value and "Reverter" in output_value
+    assert [a.status for a in context.suggested_actions] == ["sugerida (não executada)"]
+    assert context.suggested_actions[0].runbook  # preenchido com o título do runbook
 
 
-def test_runbook_inventado_vira_o_titulo_recuperado_e_contexto_e_substituido(indice):
+def test_invented_runbook_becomes_retrieved_title_and_context_is_replaced(index):
     """Título que não veio da busca (ex.: corrompido pelo modelo) é trocado pelo recuperado."""
-    llm = LlmFalso([AcaoSugerida(acao="A", motivo="m", risco="medio", runbook="db-principal},{")])
-    ferramenta = montar_ferramenta_acao(llm, indice)
-    config, contexto = _config()
-    contexto.acoes_sugeridas = [AcaoSugerida(acao="antiga", motivo="m", risco="alto")]
-    ferramenta.invoke({"diagnostico": "d", "servico": "s"}, config)
-    assert [a.acao for a in contexto.acoes_sugeridas] == ["A"]
-    assert contexto.acoes_sugeridas[0].runbook.startswith(("Runbook", "Limites", "Política"))
+    llm = FakeLlm(
+        [SuggestedAction(action="A", reason="m", risk="medium", runbook="db-principal},{")]
+    )
+    tool_name = build_action_tool(llm, index)
+    config, context = _config()
+    context.suggested_actions = [SuggestedAction(action="antiga", reason="m", risk="high")]
+    tool_name.invoke({"diagnosis": "d", "service": "s"}, config)
+    assert [a.action for a in context.suggested_actions] == ["A"]
+    assert context.suggested_actions[0].runbook.startswith(("Runbook", "Limites", "Política"))
 
 
-def test_runbook_recuperado_informado_pelo_modelo_e_preservado(indice):
-    from agent.retrieval import buscar_com_score
+def test_retrieved_runbook_given_by_model_is_preserved(index):
+    from agent.retrieval import search_with_score
 
-    titulos = [
+    titles = [
         d.metadata["titulo"]
-        for d, _ in buscar_com_score(indice, "d", k=2, filtro={"tipo": "runbook"})
+        for d, _ in search_with_score(index, "d", k=2, filter_spec={"kind": "runbook"})
     ]
-    llm = LlmFalso([AcaoSugerida(acao="A", motivo="m", risco="baixo", runbook=titulos[-1])])
-    config, contexto = _config()
-    montar_ferramenta_acao(llm, indice).invoke({"diagnostico": "d", "servico": "s"}, config)
-    assert contexto.acoes_sugeridas[0].runbook == titulos[-1]
+    llm = FakeLlm([SuggestedAction(action="A", reason="m", risk="low", runbook=titles[-1])])
+    config, context = _config()
+    build_action_tool(llm, index).invoke({"diagnosis": "d", "service": "s"}, config)
+    assert context.suggested_actions[0].runbook == titles[-1]
 
 
-def test_runbook_entra_no_prompt_como_dado_e_funciona_sem_contexto(indice):
-    llm = LlmFalso()
-    ferramenta = montar_ferramenta_acao(llm, indice)
-    saida = ferramenta.invoke({"diagnostico": "pool de conexões esgotado", "servico": "s"})
-    assert "SUGESTÃO, NÃO EXECUTADA:" in saida
-    sistema, humana = llm.recebidos[0]
-    assert sistema.content.rstrip().endswith("Always answer in Brazilian Portuguese.")
-    assert "pool de conexões esgotado" in humana.content
+def test_runbook_enters_prompt_as_data_and_works_without_context(index):
+    llm = FakeLlm()
+    tool_name = build_action_tool(llm, index)
+    output_value = tool_name.invoke({"diagnosis": "pool de conexões esgotado", "service": "s"})
+    assert "SUGESTÃO, NÃO EXECUTADA:" in output_value
+    system_text, human_content = llm.received_items[0]
+    assert system_text.content.rstrip().endswith("Always answer in Brazilian Portuguese.")
+    assert "pool de conexões esgotado" in human_content.content
 
 
-def test_erro_do_modelo_vira_texto_legivel(indice):
-    class Quebrado:
+def test_model_error_becomes_readable_text(index):
+    class Broken:
         def with_structured_output(self, schema):
             return RunnableLambda(lambda _: (_ for _ in ()).throw(RuntimeError("falhou")))
 
-    saida = montar_ferramenta_acao(Quebrado(), indice).invoke({"diagnostico": "d", "servico": "s"})
-    assert "Tool error" in saida and "falhou" in saida
+    output_value = build_action_tool(Broken(), index).invoke({"diagnosis": "d", "service": "s"})
+    assert "Tool error" in output_value and "falhou" in output_value
 
 
-class LlmEmSequencia(LlmFalso):
+class SequentialLlm(FakeLlm):
     """Devolve uma lista de ações por chamada, na ordem."""
 
-    def __init__(self, *listas):
+    def __init__(self, *lists):
         super().__init__()
-        self.listas = list(listas)
+        self.lists = list(lists)
 
     def with_structured_output(self, schema):
-        def responde(valor):
-            self.recebidos.append(valor.to_messages())
-            return ListaAcoes(acoes=self.listas.pop(0))
+        def answers(value):
+            self.received_items.append(value.to_messages())
+            return ActionList(actions=self.lists.pop(0))
 
-        return RunnableLambda(responde)
-
-
-def _acao(texto):
-    return AcaoSugerida(acao=texto, motivo="m", risco="baixo")
+        return RunnableLambda(answers)
 
 
-def test_acao_de_consulta_e_recusada_e_o_modelo_tenta_de_novo(indice):
-    llm = LlmEmSequencia(
-        [_acao("Verifique os logs para identificar o volume"), _acao("Consulte a wiki")],
+def _action(text):
+    return SuggestedAction(action=text, reason="m", risk="low")
+
+
+def test_query_action_is_rejected_and_model_retries(index):
+    llm = SequentialLlm(
+        [_action("Verifique os logs para identificar o volume"), _action("Consulte a wiki")],
         [
-            AcaoSugerida(
-                acao="Respeitar o Retry-After de 30 s com backoff exponencial",
-                motivo="mantém as chamadas abaixo de 100/min",
-                risco="baixo",
+            SuggestedAction(
+                action="Respeitar o Retry-After de 30 s com backoff exponencial",
+                reason="mantém as chamadas abaixo de 100/min",
+                risk="low",
             )
         ],
     )
-    ferramenta = montar_ferramenta_acao(llm, indice)
-    config, contexto = _config()
-    saida = ferramenta.invoke(
-        {"diagnostico": "limite de 100/min excedido", "servico": "pagamentos-api"}, config=config
+    tool_name = build_action_tool(llm, index)
+    config, context = _config()
+    output_value = tool_name.invoke(
+        {"diagnosis": "limite de 100/min excedido", "service": "pagamentos-api"}, config=config
     )
-    assert [a.acao for a in contexto.acoes_sugeridas] == [
+    assert [a.action for a in context.suggested_actions] == [
         "Respeitar o Retry-After de 30 s com backoff exponencial"
     ]
-    assert "Verifique os logs" not in saida and len(llm.recebidos) == 2
-    correcao = llm.recebidos[1][-1].content
-    assert "Verifique os logs para identificar o volume" in correcao
+    assert "Verifique os logs" not in output_value and len(llm.received_items) == 2
+    correction = llm.received_items[1][-1].content
+    assert "Verifique os logs para identificar o volume" in correction
 
 
-def test_sem_acao_concreta_apos_nova_tentativa_fica_so_o_que_presta(indice):
-    llm = LlmEmSequencia(
-        [_acao("Verifique os logs"), _acao("Limitar as chamadas a 90 por minuto")],
-        [_acao("Checar as métricas")],
+def test_without_concrete_action_after_retry_only_the_useful_stays(index):
+    llm = SequentialLlm(
+        [_action("Verifique os logs"), _action("Limitar as chamadas a 90 por minuto")],
+        [_action("Checar as métricas")],
     )
-    ferramenta = montar_ferramenta_acao(llm, indice)
-    config, contexto = _config()
-    ferramenta.invoke({"diagnostico": "d", "servico": "s"}, config=config)
-    assert [a.acao for a in contexto.acoes_sugeridas] == ["Limitar as chamadas a 90 por minuto"]
+    tool_name = build_action_tool(llm, index)
+    config, context = _config()
+    tool_name.invoke({"diagnosis": "d", "service": "s"}, config=config)
+    assert [a.action for a in context.suggested_actions] == ["Limitar as chamadas a 90 por minuto"]
 
 
-def test_sistema_de_acao_proibe_acao_de_consulta_e_pede_o_numero():
-    texto = " ".join(SISTEMA_ACAO.split())
-    assert "never an action that only checks" in texto and "number" in texto
+def test_action_system_forbids_query_action_and_asks_for_number():
+    text = " ".join(SYSTEM_ACTION.split())
+    assert "never an action that only checks" in text and "number" in text
 
 
-def test_acao_condicional_ou_sem_dado_do_diagnostico_tambem_e_recusada(indice):
-    llm = LlmEmSequencia(
+def test_conditional_action_or_without_diagnosis_data_is_also_rejected(index):
+    llm = SequentialLlm(
         [
-            AcaoSugerida(
-                acao="Escalar horizontalmente", motivo="se o pico for legítimo", risco="alto"
+            SuggestedAction(
+                action="Escalar horizontalmente", reason="se o pico for legítimo", risk="high"
             ),
-            AcaoSugerida(
-                acao="Aumentar o pool para 15", motivo="sem exceder o limite", risco="baixo"
+            SuggestedAction(
+                action="Aumentar o pool para 15", reason="sem exceder o limite", risk="low"
             ),
         ],
         [
-            AcaoSugerida(
-                acao="Fazer rollback da v3.2.0", motivo="a v3.2.0 cortou o pool", risco="medio"
+            SuggestedAction(
+                action="Fazer rollback da v3.2.0",
+                reason="a v3.2.0 cortou o pool",
+                risk="medium",
             )
         ],
     )
-    ferramenta = montar_ferramenta_acao(llm, indice)
-    config, contexto = _config()
-    diagnostico = "a v3.2.0 reduziu pool_max de 20 para 10. Evidência: timeout de conexão (x284)"
-    ferramenta.invoke({"diagnostico": diagnostico, "servico": "pedidos-api"}, config=config)
-    acoes = [a.acao for a in contexto.acoes_sugeridas]
-    assert acoes[0] in {
+    tool_name = build_action_tool(llm, index)
+    config, context = _config()
+    diagnosis = "a v3.2.0 reduziu pool_max de 20 para 10. Evidência: timeout de conexão (x284)"
+    tool_name.invoke({"diagnosis": diagnosis, "service": "pedidos-api"}, config=config)
+    actions = [a.action for a in context.suggested_actions]
+    assert actions[0] in {
         "Restaurar pool_max para 20 (valor anterior à v3.2.0)",
         "Fazer rollback da v3.2.0",
     }
-    assert "Fazer rollback da v3.2.0" in acoes and "Aumentar o pool para 15" not in acoes
-    assert all("se o pico" not in a.motivo for a in contexto.acoes_sugeridas)
+    assert "Fazer rollback da v3.2.0" in actions and "Aumentar o pool para 15" not in actions
+    assert all("se o pico" not in a.reason for a in context.suggested_actions)
 
 
-class LlmQueFalha(LlmEmSequencia):
+class FailingLlm(SequentialLlm):
     """Primeira chamada estoura (ex.: limite de tokens); a segunda devolve as ações."""
 
     def with_structured_output(self, schema):
-        def responde(valor):
-            self.recebidos.append(valor.to_messages())
-            atual = self.listas.pop(0)
-            if isinstance(atual, Exception):
-                raise atual
-            return ListaAcoes(acoes=atual)
+        def answers(value):
+            self.received_items.append(value.to_messages())
+            current = self.lists.pop(0)
+            if isinstance(current, Exception):
+                raise current
+            return ActionList(actions=current)
 
-        return RunnableLambda(responde)
+        return RunnableLambda(answers)
 
 
-def test_resposta_invalida_do_modelo_tenta_de_novo(indice):
-    llm = LlmQueFalha(
+def test_invalid_model_response_retries(index):
+    llm = FailingLlm(
         RuntimeError("length limit was reached"),
         [
-            AcaoSugerida(
-                acao="Fazer rollback da v3.2.0", motivo="v3.2.0 cortou o pool", risco="medio"
+            SuggestedAction(
+                action="Fazer rollback da v3.2.0", reason="v3.2.0 cortou o pool", risk="medium"
             )
         ],
     )
-    ferramenta = montar_ferramenta_acao(llm, indice)
-    config, contexto = _config()
-    ferramenta.invoke({"diagnostico": "a v3.2.0 cortou o pool", "servico": "s"}, config=config)
-    assert [a.acao for a in contexto.acoes_sugeridas] == ["Fazer rollback da v3.2.0"]
+    tool_name = build_action_tool(llm, index)
+    config, context = _config()
+    tool_name.invoke({"diagnosis": "a v3.2.0 cortou o pool", "service": "s"}, config=config)
+    assert [a.action for a in context.suggested_actions] == ["Fazer rollback da v3.2.0"]
 
 
-def test_duas_falhas_com_causa_interna_ficam_com_a_acao_de_desfazer(indice):
-    llm = LlmQueFalha(RuntimeError("length"), RuntimeError("length"))
-    ferramenta = montar_ferramenta_acao(llm, indice)
-    config, contexto = _config()
-    diagnostico = "a v3.2.0 reduziu pool_max de 20 para 10"
-    ferramenta.invoke({"diagnostico": diagnostico, "servico": "s"}, config=config)
-    assert [a.acao for a in contexto.acoes_sugeridas] == [
+def test_two_failures_with_internal_cause_keep_undo_action(index):
+    llm = FailingLlm(RuntimeError("length"), RuntimeError("length"))
+    tool_name = build_action_tool(llm, index)
+    config, context = _config()
+    diagnosis = "a v3.2.0 reduziu pool_max de 20 para 10"
+    tool_name.invoke({"diagnosis": diagnosis, "service": "s"}, config=config)
+    assert [a.action for a in context.suggested_actions] == [
         "Restaurar pool_max para 20 (valor anterior à v3.2.0)"
     ]
 
 
-def test_saida_das_acoes_tem_limite_de_tokens():
+def test_actions_output_has_token_limit():
     from langchain_openai import ChatOpenAI
 
-    from agent.actions import LIMITE_TOKENS_ACAO, _com_limite
+    from agent.actions import ACTION_TOKEN_LIMIT, _with_limit
 
     llm = ChatOpenAI(model="gpt-4o-mini", api_key="sk-teste")
-    assert _com_limite(llm).max_tokens == LIMITE_TOKENS_ACAO and llm.max_tokens is None
-    falso = LlmFalso()
-    assert _com_limite(falso) is falso
+    assert _with_limit(llm).max_tokens == ACTION_TOKEN_LIMIT and llm.max_tokens is None
+    fake = FakeLlm()
+    assert _with_limit(fake) is fake

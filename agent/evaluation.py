@@ -12,180 +12,191 @@ from typing import Any
 
 from langsmith import Client, evaluate
 
-from agent.schemas import RespostaTurno
+from agent.schemas import TurnResponse
 
-RAIZ = Path(__file__).resolve().parent.parent
-FERRAMENTAS_PROIBIDAS: list[str] = []
-EXTRAS_FERRAMENTAS = {
-    "banco_lento_com_deploy": ["consultar_estatisticas_banco"],
-    "rate_limit": ["consultar_wiki"],
+ROOT = Path(__file__).resolve().parent.parent
+FORBIDDEN_TOOLS: list[str] = []
+TOOL_EXTRAS = {
+    "banco_lento_com_deploy": ["query_database_stats"],
+    "rate_limit": ["query_wiki"],
 }
 
 
-def exemplos_dataset() -> list[dict]:
+def dataset_examples() -> list[dict]:
     """Os itens com `palavras_causa` da bateria da Fase 4, no formato de exemplo do LangSmith."""
-    fase4 = json.loads((RAIZ / "dados_dummy/fase4_mensagens.json").read_text(encoding="utf-8"))
-    fase2 = json.loads((RAIZ / "dados_dummy/fase2_mensagens.json").read_text(encoding="utf-8"))
-    esperadas = {
+    phase4 = json.loads((ROOT / "dados_dummy/fase4_mensagens.json").read_text(encoding="utf-8"))
+    phase2 = json.loads((ROOT / "dados_dummy/fase2_mensagens.json").read_text(encoding="utf-8"))
+    expected_items = {
         m["cenario"]: m["ferramentas_esperadas"]
-        for m in reversed(fase2)  # os itens de investigação vêm antes dos de barreira
+        for m in reversed(phase2)  # os itens de investigação vêm antes dos de barreira
         if m.get("ferramentas_esperadas")
     }
-    exemplos = []
-    for item in fase4:
+    examples = []
+    for item in phase4:
         if not item.get("palavras_causa"):
             continue
-        cenario = item["cenario"]
-        ferramentas = esperadas.get(cenario, []) + EXTRAS_FERRAMENTAS.get(cenario, [])
-        exemplos.append(
+        scenario = item["cenario"]
+        tools = expected_items.get(scenario, []) + TOOL_EXTRAS.get(scenario, [])
+        examples.append(
             {
-                "inputs": {"mensagem": item["mensagem"], "cenario": cenario},
+                "inputs": {"message": item["mensagem"], "scenario": scenario},
                 "outputs": {
                     "palavras_causa": item["palavras_causa"],
                     "causa_esperada": item["causa_esperada"],
-                    "ferramentas_esperadas": ferramentas,
+                    "ferramentas_esperadas": tools,
                 },
             }
         )
-    return exemplos
+    return examples
 
 
-def saida_do_turno(resposta: RespostaTurno) -> dict:
+def turn_output(response: TurnResponse) -> dict:
     """Saída serializável de um turno, usada pelos avaliadores."""
-    principal = None
-    if resposta.analise is not None and resposta.analise.hipoteses:
-        principal = max(resposta.analise.hipoteses, key=lambda h: h.confianca)
-    auditoria = getattr(resposta, "auditoria", None)
-    checagens = getattr(auditoria, "checagens", None) or []
-    verificaveis = [c for c in checagens if c.afirmacao.chave != "outro"]
+    primary = None
+    if response.analysis is not None and response.analysis.hypotheses:
+        primary = max(response.analysis.hypotheses, key=lambda h: h.confidence)
+    audit = getattr(response, "audit", None)
+    checks = getattr(audit, "checks", None) or []
+    verifiable = [c for c in checks if c.assertion.key != "other"]
     return {
-        "rota": resposta.rota,
-        "causa_principal": principal.causa if principal else None,
-        "confianca": principal.confianca if principal else None,
-        "ferramentas": [passo.ferramenta for passo in resposta.trajetoria],
-        "auditoria_aprovada": getattr(auditoria, "aprovada", None),
-        "veredito": getattr(auditoria, "veredito", None),
-        "fatos_confirmados": sum(1 for c in verificaveis if c.status == "confirmada"),
-        "fatos_verificaveis": len(verificaveis),
-        "aviso": getattr(resposta, "aviso", None),
+        "route": response.route,
+        "main_cause": primary.cause if primary else None,
+        "confidence": primary.confidence if primary else None,
+        "tools": [step.tool_name for step in response.trajectory],
+        "audit_approved": getattr(audit, "approved", None),
+        "verdict": getattr(audit, "verdict", None),
+        "confirmed_facts": sum(1 for c in verifiable if c.status == "confirmed"),
+        "verifiable_facts": len(verifiable),
+        "warning": getattr(response, "warning", None),
     }
 
 
-def causa_certa(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
-    causa = (outputs.get("causa_principal") or "").casefold()
-    palavras = reference_outputs.get("palavras_causa") or []
-    acertou = any(p.casefold() in causa for p in palavras)
-    return {"key": "causa_certa", "score": int(acertou), "comment": causa or "sem causa"}
+def correct_cause(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+    cause = (outputs.get("main_cause") or "").casefold()
+    words = reference_outputs.get("palavras_causa") or []
+    hit = any(p.casefold() in cause for p in words)
+    return {"key": "correct_cause", "score": int(hit), "comment": cause or "sem causa"}
 
 
-def trajetoria_ferramentas(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
-    chamadas = set(outputs.get("ferramentas") or [])
-    esperadas = reference_outputs.get("ferramentas_esperadas") or []
-    proibidas = chamadas & set(FERRAMENTAS_PROIBIDAS)
-    if proibidas:
+def tool_trajectory(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+    calls = set(outputs.get("tools") or [])
+    expected_items = reference_outputs.get("ferramentas_esperadas") or []
+    forbidden_items = calls & set(FORBIDDEN_TOOLS)
+    if forbidden_items:
         return {
-            "key": "trajetoria_ferramentas",
+            "key": "tool_trajectory",
             "score": 0,
-            "comment": f"proibida: {sorted(proibidas)}",
+            "comment": f"proibida: {sorted(forbidden_items)}",
         }
-    faltantes = [f for f in esperadas if f not in chamadas]
-    score = 1.0 if not esperadas else (len(esperadas) - len(faltantes)) / len(esperadas)
-    comment = f"faltaram: {faltantes}" if faltantes else "todas chamadas"
-    return {"key": "trajetoria_ferramentas", "score": score, "comment": comment}
+    missing_items = [f for f in expected_items if f not in calls]
+    score = (
+        1.0
+        if not expected_items
+        else (len(expected_items) - len(missing_items)) / len(expected_items)
+    )
+    comment = f"faltaram: {missing_items}" if missing_items else "todas chamadas"
+    return {"key": "tool_trajectory", "score": score, "comment": comment}
 
 
-def auditor_aprovou(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
-    aprovada = outputs.get("auditoria_aprovada")
-    score = None if aprovada is None else int(bool(aprovada))
-    return {"key": "auditor_aprovou", "score": score, "comment": outputs.get("aviso") or ""}
+def auditor_approved(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+    approved = outputs.get("audit_approved")
+    score = None if approved is None else int(bool(approved))
+    return {"key": "auditor_approved", "score": score, "comment": outputs.get("warning") or ""}
 
 
-def fato_deterministico(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+def deterministic_fact(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
     """Fact-checking determinístico: fração das afirmações verificáveis (versão, horário,
     número, tabela, serviço) confirmadas contra as observações das ferramentas."""
-    total = outputs.get("fatos_verificaveis")
-    if outputs.get("veredito") is None or not total:
-        return {"key": "fato_deterministico", "score": None, "comment": "sem afirmações"}
-    confirmados = outputs.get("fatos_confirmados") or 0
+    total = outputs.get("verifiable_facts")
+    if outputs.get("verdict") is None or not total:
+        return {"key": "deterministic_fact", "score": None, "comment": "sem afirmações"}
+    confirmed = outputs.get("confirmed_facts") or 0
     return {
-        "key": "fato_deterministico",
-        "score": confirmados / total,
-        "comment": f"{confirmados} de {total} confirmadas",
+        "key": "deterministic_fact",
+        "score": confirmed / total,
+        "comment": f"{confirmed} de {total} confirmadas",
     }
 
 
-def veredito_nli(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
-    """Inferência lógica (NLI): 1 quando o veredito final é o esperado ("apoia" para a resposta
-    certa; o exemplo da resposta errada roteirizada espera "refuta")."""
-    veredito = outputs.get("veredito")
-    esperado = reference_outputs.get("veredito_esperado") or "apoia"
-    if veredito is None:
-        return {"key": "veredito_nli", "score": None, "comment": "sem auditoria"}
+def nli_verdict(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+    """Inferência lógica (NLI): 1 quando o veredito final é o esperado ("supports" para a resposta
+    certa; o exemplo da resposta errada roteirizada espera "refutes")."""
+    verdict = outputs.get("verdict")
+    expected = reference_outputs.get("expected_verdict") or "supports"
+    if verdict is None:
+        return {"key": "nli_verdict", "score": None, "comment": "sem auditoria"}
     return {
-        "key": "veredito_nli",
-        "score": int(veredito == esperado),
-        "comment": f"veredito {veredito}, esperado {esperado}",
+        "key": "nli_verdict",
+        "score": int(verdict == expected),
+        "comment": f"veredito {verdict}, esperado {expected}",
     }
 
 
-AVALIADORES: list[Callable[..., dict]] = [
-    causa_certa,
-    trajetoria_ferramentas,
-    fato_deterministico,
-    veredito_nli,
-    auditor_aprovou,
+EVALUATORS: list[Callable[..., dict]] = [
+    correct_cause,
+    tool_trajectory,
+    deterministic_fact,
+    nli_verdict,
+    auditor_approved,
 ]
 
 
-def _como_saida(retorno: Any) -> dict:
-    return saida_do_turno(retorno) if isinstance(retorno, RespostaTurno) else dict(retorno)
+def _as_output(return_value: Any) -> dict:
+    return (
+        turn_output(return_value) if isinstance(return_value, TurnResponse) else dict(return_value)
+    )
 
 
-def _avaliar_exemplo(alvo: Callable, exemplo: dict) -> dict:
-    erro, saida = None, {}
+def _evaluate_example(target: Callable, example: dict) -> dict:
+    error, output_value = None, {}
     try:
-        saida = _como_saida(alvo(exemplo["inputs"]))
+        output_value = _as_output(target(example["inputs"]))
     except Exception as exc:  # noqa: BLE001 - o erro do alvo vira linha avaliada
-        erro = str(exc)
+        error = str(exc)
     scores = {}
-    for avaliador in AVALIADORES:
-        r = avaliador(exemplo["inputs"], saida, exemplo["outputs"])
+    for evaluator in EVALUATORS:
+        r = evaluator(example["inputs"], output_value, example["outputs"])
         scores[r["key"]] = r["score"]
-    return {"inputs": exemplo["inputs"], "outputs": saida, "scores": scores, "erro": erro}
+    return {
+        "inputs": example["inputs"],
+        "outputs": output_value,
+        "scores": scores,
+        "error": error,
+    }
 
 
-def avaliar_localmente(alvo: Callable, exemplos: list[dict], max_workers: int = 4) -> list[dict]:
+def evaluate_locally(target: Callable, examples: list[dict], max_workers: int = 4) -> list[dict]:
     """Roda o alvo em cada exemplo e aplica os avaliadores, sem rede."""
     with ThreadPoolExecutor(max_workers) as pool:
-        return list(pool.map(lambda e: _avaliar_exemplo(alvo, e), exemplos))
+        return list(pool.map(lambda e: _evaluate_example(target, e), examples))
 
 
-def resumo_metricas(linhas: list[dict]) -> dict[str, float | None]:
+def metrics_summary(lines: list[dict]) -> dict[str, float | None]:
     """Média de cada métrica, ignorando os scores None (None se nenhum valor)."""
-    chaves = [a.__name__ for a in AVALIADORES]
-    resumo: dict[str, float | None] = {}
-    for chave in chaves:
-        valores = [x["scores"][chave] for x in linhas if x["scores"].get(chave) is not None]
-        resumo[chave] = sum(valores) / len(valores) if valores else None
-    return resumo
+    keys = [a.__name__ for a in EVALUATORS]
+    summary: dict[str, float | None] = {}
+    for key in keys:
+        values = [x["scores"][key] for x in lines if x["scores"].get(key) is not None]
+        summary[key] = sum(values) / len(values) if values else None
+    return summary
 
 
-def _alvo_langsmith(alvo: Callable) -> Callable[[dict], dict]:
-    return lambda inputs: _como_saida(alvo(inputs))
+def _langsmith_target(target: Callable) -> Callable[[dict], dict]:
+    return lambda inputs: _as_output(target(inputs))
 
 
-def enviar_ao_langsmith(
-    alvo: Callable, nome_dataset: str = "incident-agent-cenarios", prefixo: str = "fase5"
+def send_to_langsmith(
+    target: Callable, dataset_name: str = "incident-agent-cenarios", prefix: str = "fase5"
 ) -> Any:
     """Cria (ou reusa) o dataset na conta do LangSmith e roda o experimento. Ação externa."""
-    cliente = Client()
-    if not cliente.has_dataset(dataset_name=nome_dataset):
-        cliente.create_dataset(nome_dataset, description="Cenários de incidente do incident-agent")
-        cliente.create_examples(dataset_name=nome_dataset, examples=exemplos_dataset())
+    client = Client()
+    if not client.has_dataset(dataset_name=dataset_name):
+        client.create_dataset(dataset_name, description="Cenários de incidente do incident-agent")
+        client.create_examples(dataset_name=dataset_name, examples=dataset_examples())
     return evaluate(
-        _alvo_langsmith(alvo),
-        data=nome_dataset,
-        evaluators=AVALIADORES,
-        experiment_prefix=prefixo,
+        _langsmith_target(target),
+        data=dataset_name,
+        evaluators=EVALUATORS,
+        experiment_prefix=prefix,
         max_concurrency=4,
     )

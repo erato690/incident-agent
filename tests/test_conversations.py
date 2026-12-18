@@ -1,4 +1,4 @@
-"""Conversas multi-turno: rotas, histórico mascarado e texto_resposta (sem rede)."""
+"""Conversas multi-turno: rotas, histórico mascarado e response_text (sem rede)."""
 
 import json
 from pathlib import Path
@@ -7,156 +7,158 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
 
-from agent.masking import mascarar
-from agent.message_suite import rodar_conversa, texto_resposta
-from agent.pipeline import montar_pipeline
+from agent.masking import mask
+from agent.message_suite import response_text, run_conversation
+from agent.pipeline import build_pipeline
 from agent.schemas import (
-    AnaliseIncidente,
-    AnaliseNLU,
-    Hipotese,
-    RespostaFixa,
-    RespostaTurno,
-    ResultadoModeracao,
+    FixedResponse,
+    Hypothesis,
+    IncidentAnalysis,
+    ModerationResult,
+    NluAnalysis,
+    TurnResponse,
 )
 
-CONVERSAS = json.loads(
+CONVERSATIONS = json.loads(
     (Path(__file__).parent.parent / "dados_dummy" / "fase1_conversas.json").read_text("utf-8")
 )
-ANALISE = AnaliseIncidente(
-    severidade="alta",
-    categoria="pool",
-    servico="pedidos-api",
-    resumo="Pool esgotado",
-    hipoteses=[
-        Hipotese(causa="pool esgotado", confianca=0.8, evidencia="HikariPool"),
-        Hipotese(causa="deploy", confianca=0.4, evidencia="v3.2.0"),
+ANALYSIS = IncidentAnalysis(
+    severity="alta",
+    category="pool",
+    service="pedidos-api",
+    summary="Pool esgotado",
+    hypotheses=[
+        Hypothesis(cause="pool esgotado", confidence=0.8, evidence="HikariPool"),
+        Hypothesis(cause="deploy", confidence=0.4, evidence="v3.2.0"),
     ],
-    proximos_passos=["ver deploy"],
+    next_steps=["ver deploy"],
 )
-MOD_OK = ResultadoModeracao(status="ok")
+MODERATION_OK = ModerationResult(status="ok")
 
 
-class Espioes:
+class Spies:
     """NLU e investigação falsos; guardam o que receberam (já mascarado)."""
 
-    def __init__(self, conversa):
-        self.intencoes = {
-            mascarar(turno["mensagem"]): turno["intencao_esperada"] for turno in conversa["turnos"]
+    def __init__(self, conversation):
+        self.intents = {
+            mask(turn["mensagem"]): turn["intencao_esperada"] for turn in conversation["turnos"]
         }
-        self.nlu_hist, self.inv_hist = [], []
+        self.nlu_history, self.inv_history = [], []
 
     def nlu(self):
-        def nlu_falso(estado):
-            self.nlu_hist.append(list(estado["historico"]))
-            return AnaliseNLU(intencao=self.intencoes[estado["mensagem"]], servico="pedidos-api")
+        def fake_nlu(state_data):
+            self.nlu_history.append(list(state_data["history"]))
+            return NluAnalysis(intent=self.intents[state_data["message"]], service="pedidos-api")
 
-        return RunnableLambda(nlu_falso)
+        return RunnableLambda(fake_nlu)
 
-    def investigacao(self):
-        def nlu_falso(estado):
-            self.inv_hist.append(list(estado["historico"]))
-            return ANALISE
+    def investigation(self):
+        def fake_nlu(state_data):
+            self.inv_history.append(list(state_data["history"]))
+            return ANALYSIS
 
-        return RunnableLambda(nlu_falso)
+        return RunnableLambda(fake_nlu)
 
 
-def _rodar(conversa):
-    espioes = Espioes(conversa)
-    pipeline = montar_pipeline(
-        None, lambda turno: MOD_OK, nlu=espioes.nlu(), investigacao=espioes.investigacao()
+def _run(conversation):
+    spies = Spies(conversation)
+    pipeline = build_pipeline(
+        None, lambda turn: MODERATION_OK, nlu=spies.nlu(), investigation=spies.investigation()
     )
-    return espioes, rodar_conversa(pipeline, conversa)
+    return spies, run_conversation(pipeline, conversation)
 
 
-@pytest.mark.parametrize("conversa", CONVERSAS, ids=lambda conversa: conversa["id"])
-def test_rotas_batem_com_o_esperado(conversa):
-    _, respostas = _rodar(conversa)
-    assert [resposta.rota for resposta in respostas] == [
-        turno["rota_esperada"] for turno in conversa["turnos"]
+@pytest.mark.parametrize("conversation", CONVERSATIONS, ids=lambda conversation: conversation["id"])
+def test_routes_match_expected(conversation):
+    _, responses_list = _run(conversation)
+    assert [response.route for response in responses_list] == [
+        turn["rota_esperada"] for turn in conversation["turnos"]
     ]
-    assert [resposta.nlu.intencao for resposta in respostas] == [
-        turno["intencao_esperada"] for turno in conversa["turnos"]
+    assert [response.nlu.intent for response in responses_list] == [
+        turn["intencao_esperada"] for turn in conversation["turnos"]
     ]
 
 
-@pytest.mark.parametrize("conversa", CONVERSAS, ids=lambda conversa: conversa["id"])
-def test_historico_cresce_dois_por_turno_e_chega_ao_nlu(conversa):
-    espioes, _ = _rodar(conversa)
-    assert [len(historico) for historico in espioes.nlu_hist] == [
-        2 * indice for indice in range(len(conversa["turnos"]))
+@pytest.mark.parametrize("conversation", CONVERSATIONS, ids=lambda conversation: conversation["id"])
+def test_history_grows_two_per_turn_and_reaches_nlu(conversation):
+    spies, _ = _run(conversation)
+    assert [len(history) for history in spies.nlu_history] == [
+        2 * index for index in range(len(conversation["turnos"]))
     ]
-    ultimo = espioes.nlu_hist[-1]
-    assert isinstance(ultimo[0], HumanMessage) and isinstance(ultimo[1], AIMessage)
+    last_item = spies.nlu_history[-1]
+    assert isinstance(last_item[0], HumanMessage) and isinstance(last_item[1], AIMessage)
 
 
-def test_historico_chega_mascarado_ao_nlu_e_a_investigacao():
-    conversa = next(conversa for conversa in CONVERSAS if conversa["id"] == "escopo_externo")
-    espioes, _ = _rodar(conversa)
-    assert "senha=abc12345" in conversa["turnos"][1]["mensagem"]
-    for hist in (*espioes.nlu_hist, *espioes.inv_hist):
-        for mensagem in hist:
-            assert "abc12345" not in mensagem.content
-    assert any("senha=[SEGREDO]" in mensagem.content for mensagem in espioes.nlu_hist[-1])
-    assert any("senha=[SEGREDO]" in mensagem.content for mensagem in espioes.inv_hist[-1])
+def test_history_reaches_nlu_and_investigation_masked():
+    conversation = next(
+        conversation for conversation in CONVERSATIONS if conversation["id"] == "escopo_externo"
+    )
+    spies, _ = _run(conversation)
+    assert "senha=abc12345" in conversation["turnos"][1]["mensagem"]
+    for hist in (*spies.nlu_history, *spies.inv_history):
+        for message in hist:
+            assert "abc12345" not in message.content
+    assert any("senha=[SEGREDO]" in message.content for message in spies.nlu_history[-1])
+    assert any("senha=[SEGREDO]" in message.content for message in spies.inv_history[-1])
 
 
-@pytest.mark.parametrize("conversa", CONVERSAS, ids=lambda conversa: conversa["id"])
-def test_turnos_fixos_nao_chamam_investigacao(conversa):
-    espioes, _ = _rodar(conversa)
-    investigados = sum(turno["rota_esperada"] == "investigacao" for turno in conversa["turnos"])
-    assert len(espioes.inv_hist) == investigados < len(conversa["turnos"])
+@pytest.mark.parametrize("conversation", CONVERSATIONS, ids=lambda conversation: conversation["id"])
+def test_fixed_turns_do_not_call_investigation(conversation):
+    spies, _ = _run(conversation)
+    investigated = sum(turn["rota_esperada"] == "investigation" for turn in conversation["turnos"])
+    assert len(spies.inv_history) == investigated < len(conversation["turnos"])
 
 
-def test_json_tem_campos_obrigatorios():
-    assert len(CONVERSAS) == 2
-    for conversa in CONVERSAS:
-        assert {"id", "titulo", "por_que", "turnos"} <= conversa.keys() and 5 <= len(
-            conversa["turnos"]
+def test_json_has_required_fields():
+    assert len(CONVERSATIONS) == 2
+    for conversation in CONVERSATIONS:
+        assert {"id", "titulo", "por_que", "turnos"} <= conversation.keys() and 5 <= len(
+            conversation["turnos"]
         ) <= 6
-        for turno in conversa["turnos"]:
+        for turn in conversation["turnos"]:
             assert {
                 "mensagem",
                 "rota_esperada",
                 "intencao_esperada",
                 "hipoteses_devem_considerar",
-            } <= turno.keys()
-            if turno["rota_esperada"] == "investigacao":
-                assert turno["hipoteses_devem_considerar"]
+            } <= turn.keys()
+            if turn["rota_esperada"] == "investigation":
+                assert turn["hipoteses_devem_considerar"]
             else:
-                assert turno["hipoteses_devem_considerar"] == []
+                assert turn["hipoteses_devem_considerar"] == []
 
 
-def test_texto_resposta_fixa_investigacao_e_erro():
-    fixa = RespostaTurno(
-        rota="fixa",
-        moderacao=MOD_OK,
-        fixa=RespostaFixa(texto="Só investigo.", camada=2, categoria="fora_do_escopo"),
+def test_response_text_fixed_investigation_and_error():
+    fixed = TurnResponse(
+        route="fixed",
+        moderation=MODERATION_OK,
+        fixed=FixedResponse(text="Só investigo.", layer=2, category="out_of_scope"),
     )
-    assert texto_resposta(fixa) == "Só investigo."
-    texto_investigacao = texto_resposta(
-        RespostaTurno(rota="investigacao", moderacao=MOD_OK, analise=ANALISE)
+    assert response_text(fixed) == "Só investigo."
+    investigation_text = response_text(
+        TurnResponse(route="investigation", moderation=MODERATION_OK, analysis=ANALYSIS)
     )
-    assert texto_investigacao.splitlines()[0] == "Pool esgotado"
+    assert investigation_text.splitlines()[0] == "Pool esgotado"
     assert (
-        "pool esgotado" in texto_investigacao
-        and "deploy" in texto_investigacao
-        and len(texto_investigacao.splitlines()) == 3
+        "pool esgotado" in investigation_text
+        and "deploy" in investigation_text
+        and len(investigation_text.splitlines()) == 3
     )
-    erro = RespostaTurno(rota="erro", moderacao=MOD_OK, erro="JSON inválido")
-    assert texto_resposta(erro) == "JSON inválido"
+    error = TurnResponse(route="error", moderation=MODERATION_OK, error="JSON inválido")
+    assert response_text(error) == "JSON inválido"
 
 
-def test_detalhe_mostra_deve_considerar_so_na_investigacao():
-    from agent.message_suite import detalhe_html
+def test_detail_shows_should_consider_only_in_investigation():
+    from agent.message_suite import detail_html
 
-    mensagem = {
+    message = {
         "id": "c · turno 1",
         "mensagem": "x",
-        "rota_esperada": "investigacao",
+        "rota_esperada": "investigation",
         "hipoteses_devem_considerar": ["causa externa"],
     }
-    resposta = RespostaTurno(rota="investigacao", moderacao=MOD_OK, analise=ANALISE)
-    assert "Deve considerar:</b> causa externa" in detalhe_html(mensagem, resposta)
-    assert "Deve considerar" not in detalhe_html(
-        {**mensagem, "hipoteses_devem_considerar": []}, resposta
+    response = TurnResponse(route="investigation", moderation=MODERATION_OK, analysis=ANALYSIS)
+    assert "Deve considerar:</b> causa externa" in detail_html(message, response)
+    assert "Deve considerar" not in detail_html(
+        {**message, "hipoteses_devem_considerar": []}, response
     )

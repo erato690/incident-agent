@@ -5,7 +5,7 @@ Montado em código a cada início de processo a partir das fontes somente leitur
   as linhas com `cenario IS NOT NULL` são o gabarito dos 8 cenários e nunca entram);
 - `dados_dummy/cenarios/*.json` (`estatisticas_banco` para tabelas/serviços e regex nos logs
   para relações `consumesApi` e `dependsOn`);
-- `dados/documentos/*.md` (`ModoDeFalha` -> `documentadoEm`).
+- `dados/documentos/*.md` (`FailureMode` -> `documentedIn`).
 
 Nunca escreve em `dados/incidentes.db`.
 """
@@ -20,13 +20,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-RAIZ_PROJETO = Path(__file__).resolve().parent.parent.parent
-CAMINHO_DB_PADRAO = RAIZ_PROJETO / "dados" / "incidentes.db"
-CAMINHO_CENARIOS_PADRAO = RAIZ_PROJETO / "dados_dummy" / "cenarios"
-CAMINHO_DOCS_PADRAO = RAIZ_PROJETO / "dados" / "documentos"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+DEFAULT_DB_PATH = PROJECT_ROOT / "dados" / "incidentes.db"
+DEFAULT_SCENARIOS_PATH = PROJECT_ROOT / "dados_dummy" / "cenarios"
+DEFAULT_DOCS_PATH = PROJECT_ROOT / "dados" / "documentos"
 
-# Mapeamento determinístico ModoDeFalha -> runbook (dados/documentos/)
-DOCUMENTOS_MODO_FALHA: dict[str, str] = {
+# Mapeamento determinístico FailureMode -> runbook (dados/documentos/)
+FAILURE_MODE_DOCUMENTS: dict[str, str] = {
     "pool_conexoes": "pool_conexoes_esgotado.md",
     "banco_lento": "reindexacao_bloqueio_tabela.md",
     "deploy_com_bug": "deploy_com_bug_rollback.md",
@@ -38,7 +38,7 @@ DOCUMENTOS_MODO_FALHA: dict[str, str] = {
 }
 
 # Regras regex sobre os logs dos cenários para descobrir relações entre serviços/recursos
-_REGRAS_LOGS: tuple[tuple[str, re.Pattern[str], str, str, str], ...] = (
+_LOG_RULES: tuple[tuple[str, re.Pattern[str], str, str, str], ...] = (
     (
         "pedidos-api",
         re.compile(r"POST\s+/pagamentos", re.IGNORECASE),
@@ -85,221 +85,219 @@ _REGRAS_LOGS: tuple[tuple[str, re.Pattern[str], str, str, str], ...] = (
 
 
 @dataclass(frozen=True)
-class EntidadeTopologia:
+class TopologyEntity:
     """Nó do grafo de topologia seguindo o vocabulário do catálogo do Backstage."""
 
     id: str
-    kind: str  # Group | Component | Resource | Tabela | ModoDeFalha | Documento
-    nome: str
-    atributos: dict[str, Any] = field(default_factory=dict)
+    kind: str  # Group | Component | Resource | Table | FailureMode | Document
+    name: str
+    attributes: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
-class RelacaoTopologia:
+class TopologyRelation:
     """Aresta dirigida entre duas entidades da topologia."""
 
-    origem: str
-    tipo: str  # ownerOf | dependsOn | consumesApi | hasPart | documentadoEm | usaTabela
-    destino: str
-    fonte: str
+    origin: str
+    kind: str  # ownerOf | dependsOn | consumesApi | hasPart | documentedIn | usesTable
+    destination: str
+    source: str
 
 
-class GrafoTopologia:
+class TopologyGraph:
     """Grafo leve em memória para o Enriquecimento (travessia BFS em até N passos)."""
 
     def __init__(self) -> None:
-        self.entidades: dict[str, EntidadeTopologia] = {}
-        self.relacoes: list[RelacaoTopologia] = []
-        self._chaves_relacoes: set[tuple[str, str, str]] = set()
-        self._adj_saida: dict[str, list[RelacaoTopologia]] = defaultdict(list)
-        self._adj_entrada: dict[str, list[RelacaoTopologia]] = defaultdict(list)
+        self.entities: dict[str, TopologyEntity] = {}
+        self.relations: list[TopologyRelation] = []
+        self._relation_keys: set[tuple[str, str, str]] = set()
+        self._adj_out: dict[str, list[TopologyRelation]] = defaultdict(list)
+        self._adj_in: dict[str, list[TopologyRelation]] = defaultdict(list)
 
-    def adicionar_entidade(
-        self, id_: str, kind: str, nome: str, **atributos: Any
-    ) -> EntidadeTopologia:
-        atual = self.entidades.get(id_)
-        if atual is not None:
-            combinados = {**atual.atributos, **atributos}
-            entidade = EntidadeTopologia(
-                id=id_, kind=atual.kind, nome=atual.nome, atributos=combinados
+    def add_entity(self, id_: str, kind: str, name: str, **attributes: Any) -> TopologyEntity:
+        current = self.entities.get(id_)
+        if current is not None:
+            combined = {**current.attributes, **attributes}
+            entity = TopologyEntity(
+                id=id_, kind=current.kind, name=current.name, attributes=combined
             )
         else:
-            entidade = EntidadeTopologia(id=id_, kind=kind, nome=nome, atributos=dict(atributos))
-        self.entidades[id_] = entidade
-        return entidade
+            entity = TopologyEntity(id=id_, kind=kind, name=name, attributes=dict(attributes))
+        self.entities[id_] = entity
+        return entity
 
-    def adicionar_relacao(self, origem: str, tipo: str, destino: str, fonte: str) -> None:
-        chave = (origem, tipo, destino)
-        if chave in self._chaves_relacoes:
+    def add_relation(self, origin: str, kind: str, destination: str, source: str) -> None:
+        key = (origin, kind, destination)
+        if key in self._relation_keys:
             return
-        self._chaves_relacoes.add(chave)
-        rel = RelacaoTopologia(origem=origem, tipo=tipo, destino=destino, fonte=fonte)
-        self.relacoes.append(rel)
-        self._adj_saida[origem].append(rel)
-        self._adj_entrada[destino].append(rel)
+        self._relation_keys.add(key)
+        rel = TopologyRelation(origin=origin, kind=kind, destination=destination, source=source)
+        self.relations.append(rel)
+        self._adj_out[origin].append(rel)
+        self._adj_in[destination].append(rel)
 
-    def vizinhanca(self, entidade_id: str, max_passos: int = 2) -> dict[str, Any]:
-        """Retorna entidades e relações alcançáveis em até `max_passos` (BFS não dirigida)."""
-        if entidade_id not in self.entidades:
-            return {"raiz": entidade_id, "encontrada": False, "entidades": [], "relacoes": []}
+    def neighborhood(self, entity_id: str, max_steps: int = 2) -> dict[str, Any]:
+        """Retorna entidades e relações alcançáveis em até `max_steps` (BFS não dirigida)."""
+        if entity_id not in self.entities:
+            return {"root": entity_id, "found": False, "entities": [], "relations": []}
 
-        visitados: dict[str, int] = {entidade_id: 0}
-        fila: deque[tuple[str, int]] = deque([(entidade_id, 0)])
-        rels_vistas: list[RelacaoTopologia] = []
-        chaves_vistas: set[tuple[str, str, str]] = set()
+        visited: dict[str, int] = {entity_id: 0}
+        queue: deque[tuple[str, int]] = deque([(entity_id, 0)])
+        seen_rels: list[TopologyRelation] = []
+        seen_keys: set[tuple[str, str, str]] = set()
 
-        while fila:
-            atual, dist = fila.popleft()
-            if dist >= max_passos:
+        while queue:
+            current, dist = queue.popleft()
+            if dist >= max_steps:
                 continue
-            for rel in (*self._adj_saida.get(atual, ()), *self._adj_entrada.get(atual, ())):
-                chave = (rel.origem, rel.tipo, rel.destino)
-                if chave not in chaves_vistas:
-                    chaves_vistas.add(chave)
-                    rels_vistas.append(rel)
-                vizinho = rel.destino if rel.origem == atual else rel.origem
-                if vizinho not in visitados:
-                    visitados[vizinho] = dist + 1
-                    fila.append((vizinho, dist + 1))
+            for rel in (*self._adj_out.get(current, ()), *self._adj_in.get(current, ())):
+                key = (rel.origin, rel.kind, rel.destination)
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    seen_rels.append(rel)
+                neighbor = rel.destination if rel.origin == current else rel.origin
+                if neighbor not in visited:
+                    visited[neighbor] = dist + 1
+                    queue.append((neighbor, dist + 1))
 
-        entidades = [self.entidades[eid] for eid in visitados if eid in self.entidades]
+        entities = [self.entities[eid] for eid in visited if eid in self.entities]
         return {
-            "raiz": entidade_id,
-            "encontrada": True,
-            "entidades": entidades,
-            "relacoes": rels_vistas,
+            "root": entity_id,
+            "found": True,
+            "entities": entities,
+            "relations": seen_rels,
         }
 
-    def resumir_vizinhanca(self, servico: str | None, max_passos: int = 2) -> str:
+    def summarize_neighborhood(self, service: str | None, max_steps: int = 2) -> str:
         """Resumo textual compacto da vizinhança para injeção no estado/Tarefa."""
-        if not servico:
-            servicos = sorted(e.nome for e in self.entidades.values() if e.kind == "Component")
-            return f"Serviços catalogados na topologia: {', '.join(servicos)}."
+        if not service:
+            services = sorted(e.name for e in self.entities.values() if e.kind == "Component")
+            return f"Serviços catalogados na topologia: {', '.join(services)}."
 
-        viz = self.vizinhanca(servico, max_passos=max_passos)
-        if not viz["encontrada"]:
-            return f"Serviço '{servico}' não encontrado no catálogo de topologia."
+        neighborhood_info = self.neighborhood(service, max_steps=max_steps)
+        if not neighborhood_info["found"]:
+            return f"Serviço '{service}' não encontrado no catálogo de topologia."
 
-        raiz = self.entidades[servico]
-        linhas = [f"Topologia de {raiz.nome} ({raiz.kind}):"]
-        if raiz.atributos:
+        root = self.entities[service]
+        lines = [f"Topologia de {root.name} ({root.kind}):"]
+        if root.attributes:
             info = ", ".join(
-                f"{k}={v}" for k, v in raiz.atributos.items() if v not in (None, "", {})
+                f"{k}={v}" for k, v in root.attributes.items() if v not in (None, "", {})
             )
             if info:
-                linhas.append(f"- Atributos: {info}")
-        for rel in viz["relacoes"]:
-            linhas.append(f"- {rel.origem} --{rel.tipo}--> {rel.destino} (fonte: {rel.fonte})")
-        return "\n".join(linhas)
+                lines.append(f"- Atributos: {info}")
+        for rel in neighborhood_info["relations"]:
+            lines.append(f"- {rel.origin} --{rel.kind}--> {rel.destination} (fonte: {rel.source})")
+        return "\n".join(lines)
 
 
-def construir_grafo_topologia(
-    caminho_db: Path | str = CAMINHO_DB_PADRAO,
-    caminho_cenarios: Path | str = CAMINHO_CENARIOS_PADRAO,
-    caminho_docs: Path | str = CAMINHO_DOCS_PADRAO,
-) -> GrafoTopologia:
+def build_topology_graph(
+    db_file: Path | str = DEFAULT_DB_PATH,
+    scenarios_file_path: Path | str = DEFAULT_SCENARIOS_PATH,
+    docs_dir: Path | str = DEFAULT_DOCS_PATH,
+) -> TopologyGraph:
     """Constrói o grafo de topologia completo a partir dos dados locais somente leitura."""
-    grafo = GrafoTopologia()
-    db_path = Path(caminho_db)
-    cenarios_path = Path(caminho_cenarios)
-    docs_path = Path(caminho_docs)
+    graph = TopologyGraph()
+    db_path = Path(db_file)
+    scenarios_path = Path(scenarios_file_path)
+    docs_path = Path(docs_dir)
 
     if db_path.exists():
-        _carregar_sqlite(grafo, db_path)
+        _load_sqlite(graph, db_path)
 
-    if cenarios_path.exists():
-        _carregar_cenarios(grafo, cenarios_path)
+    if scenarios_path.exists():
+        _load_scenarios(graph, scenarios_path)
 
-    _carregar_modos_de_falha(grafo, docs_path)
-    return grafo
+    _load_failure_modes(graph, docs_path)
+    return graph
 
 
-def _carregar_sqlite(grafo: GrafoTopologia, db_path: Path) -> None:
+def _load_sqlite(graph: TopologyGraph, db_path: Path) -> None:
     """Carrega `servicos` e contagens históricas de `incidentes WHERE cenario IS NULL`."""
     with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as con:
         con.row_factory = sqlite3.Row
-        historico_por_servico: dict[str, Counter[str]] = defaultdict(Counter)
+        history_by_service: dict[str, Counter[str]] = defaultdict(Counter)
         for row in con.execute("SELECT servico, categoria FROM incidentes WHERE cenario IS NULL"):
-            historico_por_servico[row["servico"]][row["categoria"]] += 1
+            history_by_service[row["servico"]][row["categoria"]] += 1
 
         for row in con.execute(
             "SELECT nome, time, linguagem, banco, dependencia_externa FROM servicos"
         ):
-            nome = row["nome"]
+            name = row["nome"]
             time = row["time"]
-            banco = row["banco"]
-            dep_ext = row["dependencia_externa"]
-            hist = dict(sorted(historico_por_servico.get(nome, Counter()).items()))
+            database = row["banco"]
+            ext_dependency = row["dependencia_externa"]
+            hist = dict(sorted(history_by_service.get(name, Counter()).items()))
 
-            grafo.adicionar_entidade(time, "Group", time)
-            grafo.adicionar_entidade(
-                nome,
+            graph.add_entity(time, "Group", time)
+            graph.add_entity(
+                name,
                 "Component",
-                nome,
+                name,
                 time=time,
-                linguagem=row["linguagem"],
-                historico_incidentes=hist,
+                language=row["linguagem"],
+                incident_history=hist,
             )
-            grafo.adicionar_relacao(time, "ownerOf", nome, fonte="servicos")
+            graph.add_relation(time, "ownerOf", name, source="servicos")
 
-            if banco:
-                grafo.adicionar_entidade(banco, "Resource", banco, tipo="banco")
-                grafo.adicionar_relacao(nome, "dependsOn", banco, fonte="servicos")
+            if database:
+                graph.add_entity(database, "Resource", database, resource_kind="database")
+                graph.add_relation(name, "dependsOn", database, source="servicos")
 
-            if dep_ext:
-                grafo.adicionar_entidade(dep_ext, "Resource", dep_ext, tipo="dependencia_externa")
-                grafo.adicionar_relacao(nome, "dependsOn", dep_ext, fonte="servicos")
+            if ext_dependency:
+                graph.add_entity(
+                    ext_dependency, "Resource", ext_dependency, resource_kind="external_dependency"
+                )
+                graph.add_relation(name, "dependsOn", ext_dependency, source="servicos")
 
 
-def _carregar_cenarios(grafo: GrafoTopologia, cenarios_path: Path) -> None:
+def _load_scenarios(graph: TopologyGraph, scenarios_path: Path) -> None:
     """Extrai tabelas (`estatisticas_banco`) e chamadas de rede (`logs`) via regex."""
-    for arquivo in sorted(cenarios_path.glob("*.json")):
-        dados = json.loads(arquivo.read_text(encoding="utf-8"))
+    for file in sorted(scenarios_path.glob("*.json")):
+        data = json.loads(file.read_text(encoding="utf-8"))
 
         # 1. Tabelas do banco e serviços que usam cada tabela
-        est = dados.get("estatisticas_banco") or {}
-        banco = est.get("banco")
-        if banco:
-            grafo.adicionar_entidade(banco, "Resource", banco, tipo="banco")
-            for tab in est.get("tabelas") or []:
-                nome_tab = tab.get("tabela")
-                if not nome_tab:
+        stats = data.get("estatisticas_banco") or {}
+        database = stats.get("banco")
+        if database:
+            graph.add_entity(database, "Resource", database, resource_kind="database")
+            for tab in stats.get("tabelas") or []:
+                tab_name = tab.get("tabela")
+                if not tab_name:
                     continue
-                grafo.adicionar_entidade(nome_tab, "Tabela", nome_tab, banco=banco)
-                grafo.adicionar_relacao(banco, "hasPart", nome_tab, fonte="estatisticas_banco")
+                graph.add_entity(tab_name, "Table", tab_name, database=database)
+                graph.add_relation(database, "hasPart", tab_name, source="estatisticas_banco")
                 for svc in tab.get("servicos") or []:
-                    if svc in grafo.entidades:
-                        grafo.adicionar_relacao(
-                            svc, "usaTabela", nome_tab, fonte="estatisticas_banco"
-                        )
+                    if svc in graph.entities:
+                        graph.add_relation(svc, "usesTable", tab_name, source="estatisticas_banco")
 
         # 2. Relações descobertas nos logs dos cenários (regex, sem LLM)
-        bloco_logs = dados.get("logs") or {}
-        lista_logs = bloco_logs.get("logs", []) if isinstance(bloco_logs, dict) else bloco_logs
-        logs_por_servico: dict[str, list[str]] = defaultdict(list)
-        for item in lista_logs:
+        logs_block = data.get("logs") or {}
+        log_list = logs_block.get("logs", []) if isinstance(logs_block, dict) else logs_block
+        logs_by_service: dict[str, list[str]] = defaultdict(list)
+        for item in log_list:
             svc = item.get("servico")
             msg = item.get("mensagem") or ""
             if svc and msg:
-                logs_por_servico[svc].append(msg)
+                logs_by_service[svc].append(msg)
 
-        for origem, padrao, tipo_rel, destino, kind_dest in _REGRAS_LOGS:
-            if any(padrao.search(msg) for msg in logs_por_servico.get(origem, ())):
-                if destino not in grafo.entidades:
-                    grafo.adicionar_entidade(destino, kind_dest, destino)
-                grafo.adicionar_relacao(origem, tipo_rel, destino, fonte="logs")
+        for origin, pattern, relation_kind, destination, dest_kind in _LOG_RULES:
+            if any(pattern.search(msg) for msg in logs_by_service.get(origin, ())):
+                if destination not in graph.entities:
+                    graph.add_entity(destination, dest_kind, destination)
+                graph.add_relation(origin, relation_kind, destination, source="logs")
 
     # estoque-worker também depende da fila estoque-reservas (config.py / diff env_var_faltando)
-    if "fila estoque-reservas" in grafo.entidades and "estoque-worker" in grafo.entidades:
-        grafo.adicionar_relacao(
-            "estoque-worker", "dependsOn", "fila estoque-reservas", fonte="config_diff"
+    if "fila estoque-reservas" in graph.entities and "estoque-worker" in graph.entities:
+        graph.add_relation(
+            "estoque-worker", "dependsOn", "fila estoque-reservas", source="config_diff"
         )
 
 
-def _carregar_modos_de_falha(grafo: GrafoTopologia, docs_path: Path) -> None:
-    """Mapeia cada ModoDeFalha para o respectivo runbook existente em `dados/documentos/`."""
-    for modo, arquivo in DOCUMENTOS_MODO_FALHA.items():
-        if not docs_path.exists() or (docs_path / arquivo).exists():
-            grafo.adicionar_entidade(modo, "ModoDeFalha", modo)
-            grafo.adicionar_entidade(arquivo, "Documento", arquivo)
-            grafo.adicionar_relacao(modo, "documentadoEm", arquivo, fonte="documentos")
+def _load_failure_modes(graph: TopologyGraph, docs_path: Path) -> None:
+    """Mapeia cada FailureMode para o respectivo runbook existente em `dados/documentos/`."""
+    for failure_mode, file in FAILURE_MODE_DOCUMENTS.items():
+        if not docs_path.exists() or (docs_path / file).exists():
+            graph.add_entity(failure_mode, "FailureMode", failure_mode)
+            graph.add_entity(file, "Document", file)
+            graph.add_relation(failure_mode, "documentedIn", file, source="documentos")

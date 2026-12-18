@@ -8,9 +8,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from agent.schemas import PassoTrajetoria
+from agent.schemas import TrajectoryStep
 
-ModoDeFalha = Literal[
+FailureMode = Literal[
     "pool_conexoes",
     "banco_lento",
     "deploy_com_bug",
@@ -21,7 +21,7 @@ ModoDeFalha = Literal[
     "rate_limit",
 ]
 
-MODOS_DE_FALHA: tuple[ModoDeFalha, ...] = (
+FAILURE_MODES: tuple[FailureMode, ...] = (
     "pool_conexoes",
     "banco_lento",
     "deploy_com_bug",
@@ -32,97 +32,99 @@ MODOS_DE_FALHA: tuple[ModoDeFalha, ...] = (
     "rate_limit",
 )
 
-NomeEspecialista = Literal["observabilidade", "dados", "codigo"]
-ESPECIALISTAS: tuple[NomeEspecialista, ...] = ("observabilidade", "dados", "codigo")
+SpecialistName = Literal["observability", "data", "code"]
+SPECIALISTS: tuple[SpecialistName, ...] = ("observability", "data", "code")
 
 StatusEnvelope = Literal["pending", "running", "done", "error"]
-VereditoTestador = Literal["aprovado", "reprovado", "nao_verificavel"]
+TesterVerdict = Literal["approved", "rejected", "unverifiable"]
 
 # Matriz de autoridade no domínio (Parte 5.3 / Aula 7 §6):
 # peso 1.0 no próprio domínio e 0.5 fora dele.
-AUTORIDADE_DOMINIO: dict[NomeEspecialista, frozenset[str]] = {
-    "dados": frozenset({"banco_lento", "pool_conexoes"}),
-    "codigo": frozenset({"deploy_com_bug", "configuracao"}),
-    "observabilidade": frozenset(
+DOMAIN_AUTHORITY: dict[SpecialistName, frozenset[str]] = {
+    "data": frozenset({"banco_lento", "pool_conexoes"}),
+    "code": frozenset({"deploy_com_bug", "configuracao"}),
+    "observability": frozenset(
         {"dependencia_externa", "rate_limit", "certificado", "vazamento_memoria"}
     ),
 }
 
 
-def peso_autoridade(worker: NomeEspecialista, hipotese: str | None) -> float:
+def authority_weight(worker: SpecialistName, hypothesis: str | None) -> float:
     """Peso de autoridade do especialista sobre um modo de falha (1.0 no domínio, 0.5 fora)."""
-    if hipotese is None:
+    if hypothesis is None:
         return 0.0
-    return 1.0 if hipotese in AUTORIDADE_DOMINIO[worker] else 0.5
+    return 1.0 if hypothesis in DOMAIN_AUTHORITY[worker] else 0.5
 
 
-def _agora_iso() -> str:
+def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
-class EvidenciaFato(BaseModel):
+class FactEvidence(BaseModel):
     """Fato individual coletado por um especialista, sempre ligado a uma fonte verificável."""
 
-    fato: str = Field(description="Descrição objetiva do fato observado nos dados.")
-    fonte: str = Field(description="Ferramenta ou fonte de origem (ex.: buscar_logs, diff v3.2.0).")
-    horario: str | None = Field(default=None, description="Horário do evento, quando disponível.")
+    fact: str = Field(description="Descrição objetiva do fato observado nos dados.")
+    source: str = Field(
+        description="Ferramenta ou fonte de origem (ex.: search_logs, diff v3.2.0)."
+    )
+    time_of_day: str | None = Field(
+        default=None, description="Horário do evento, quando disponível."
+    )
 
 
-class Tarefa(BaseModel):
+class Task(BaseModel):
     """Contrato estruturado enviado pelo Supervisor (ou nó em código) a um especialista."""
 
-    worker: NomeEspecialista
-    objetivo: str = Field(
-        description="Pergunta ou hipótese específica que o especialista investiga."
-    )
-    servico: str | None = Field(default=None, description="Serviço foco, quando conhecido.")
-    janela: str | None = Field(default=None, description="Janela temporal do incidente.")
-    hipoteses_atuais: list[str] = Field(
+    worker: SpecialistName
+    goal: str = Field(description="Pergunta ou hipótese específica que o especialista investiga.")
+    service: str | None = Field(default=None, description="Serviço foco, quando conhecido.")
+    window: str | None = Field(default=None, description="Janela temporal do incidente.")
+    current_hypotheses: list[str] = Field(
         default_factory=list,
         description="Hipóteses acumuladas de rodadas anteriores para orientar a investigação.",
     )
-    contexto_topologia: str | None = Field(
+    topology_context: str | None = Field(
         default=None,
         description="Vizinhança do serviço no grafo de topologia (entregue pelo Enriquecimento).",
     )
-    contexto_memoria: str | None = Field(
+    memory_context: str | None = Field(
         default=None,
         description="Contexto histórico (episódios/wiki), marcado como histórico.",
     )
 
 
-class Achado(BaseModel):
+class Finding(BaseModel):
     """Retorno estruturado de um especialista para o estado compartilhado do Supervisor."""
 
-    worker: NomeEspecialista
-    status: Literal["ok", "falha"] = "ok"
-    fatos: list[EvidenciaFato] = Field(default_factory=list)
-    hipotese: ModoDeFalha | None = Field(
+    worker: SpecialistName
+    status: Literal["ok", "failure"] = "ok"
+    facts: list[FactEvidence] = Field(default_factory=list)
+    hypothesis: FailureMode | None = Field(
         default=None,
         description="Modo de falha mais provável segundo a evidência deste domínio, ou None.",
     )
-    confianca: float = Field(default=0.0, ge=0.0, le=1.0)
-    fato_novo: bool = Field(
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    new_fact: bool = Field(
         default=False,
         description="True quando o especialista trouxe evidência ainda não presente nas hipóteses.",
     )
-    sugere_proximo: NomeEspecialista | None = Field(
+    suggests_next: SpecialistName | None = Field(
         default=None,
         description="Sugestão opcional do próximo especialista para o Supervisor considerar.",
     )
-    linha_log_principal: str | None = Field(
+    main_log_line: str | None = Field(
         default=None,
         description="Linha principal de erro observada nos logs (alimenta consulta à memória D8).",
     )
-    resumo: str = Field(default="", description="Resumo curto das evidências deste domínio.")
-    erro: str | None = Field(default=None, description="Mensagem de erro quando status='falha'.")
-    trajetoria: list[PassoTrajetoria] = Field(
+    summary: str = Field(default="", description="Resumo curto das evidências deste domínio.")
+    error: str | None = Field(default=None, description="Mensagem de erro quando status='failure'.")
+    trajectory: list[TrajectoryStep] = Field(
         default_factory=list,
         description="Passos de ferramentas internas preservados para auditoria e post-mortem.",
     )
 
 
-class EnvelopeMensagem(BaseModel):
+class MessageEnvelope(BaseModel):
     """Envelope explícito de cooperação entre agentes (Aula 3 §4.1 / Rubrica 2.4)."""
 
     sender: str
@@ -130,7 +132,7 @@ class EnvelopeMensagem(BaseModel):
     task_id: str = Field(default_factory=lambda: uuid4().hex[:12])
     status: StatusEnvelope = "done"
     payload: dict[str, Any] = Field(default_factory=dict)
-    timestamp: str = Field(default_factory=_agora_iso)
+    timestamp: str = Field(default_factory=_now_iso)
 
 
 class ReflectionCritique(BaseModel):
@@ -142,80 +144,82 @@ class ReflectionCritique(BaseModel):
     is_approved: bool
 
 
-class PlanoDados(BaseModel):
+class DataPlan(BaseModel):
     """Plano de consultas gerado pelo planejador do especialista de Dados (Aula 2 §5)."""
 
     steps: list[str] = Field(min_length=1, max_length=4)
 
 
-class DecisaoReplanejamento(BaseModel):
+class ReplanDecision(BaseModel):
     """Decisão do replanner do especialista de Dados (Aula 2 §5)."""
 
     is_complete: bool = Field(
         description="True para encerrar (inclusive em 1 passo quando o banco estiver normal)."
     )
     updated_remaining_steps: list[str] = Field(default_factory=list)
-    achado_final: Achado | None = None
+    final_finding: Finding | None = None
 
 
-class VotoRevisado(BaseModel):
+class ReviewedVote(BaseModel):
     """Revisão de voto de um especialista durante o debate do Consenso Ponderado (Aula 7 §6)."""
 
-    worker: NomeEspecialista
-    hipotese: ModoDeFalha
-    confianca: float = Field(ge=0.0, le=1.0)
-    justificativa: str
+    worker: SpecialistName
+    hypothesis: FailureMode
+    confidence: float = Field(ge=0.0, le=1.0)
+    justification: str
 
 
-class ChecagemFalsificavel(BaseModel):
+class FalsifiableCheck(BaseModel):
     """Uma asserção executável contra os dados gerada pelo Testador TDG (Aula 3 §5)."""
 
-    descricao: str
-    tipo: Literal[
-        "log_contem",
-        "metrica_acima",
-        "deploy_antes_sintoma",
-        "diff_contem",
-        "banco_anomalo",
-        "nao_testavel",
+    description_text: str
+    kind: Literal[
+        "log_contains",
+        "metric_above",
+        "deploy_before_symptom",
+        "diff_contains",
+        "anomalous_database",
+        "untestable",
     ]
-    servico: str | None = None
-    alvo: str | None = Field(
+    service: str | None = None
+    target: str | None = Field(
         default=None,
         description="Trecho de log/diff, nome de métrica ou tabela esperada.",
     )
-    limiar: float | None = Field(default=None, description="Limiar numérico quando tipo=metrica.")
+    threshold: float | None = Field(
+        default=None, description="Limiar numérico quando tipo=metrica."
+    )
 
 
-class PlanoChecagens(BaseModel):
+class ChecksPlan(BaseModel):
     """Lista de checagens falsificáveis produzida pelo LLM do Testador TDG."""
 
-    hipotese: ModoDeFalha
-    checagens: list[ChecagemFalsificavel] = Field(min_length=1, max_length=5)
+    hypothesis: FailureMode
+    checks: list[FalsifiableCheck] = Field(min_length=1, max_length=5)
 
 
-class ResultadoChecagem(BaseModel):
+class CheckResult(BaseModel):
     """Resultado determinístico da execução de uma checagem pelo runner Python."""
 
-    descricao: str
-    tipo: str
-    status: Literal["passou", "falhou", "nao_testavel"]
-    evidencia: str
+    description_text: str
+    kind: str
+    status: Literal["passed", "failed", "untestable"]
+    evidence: str
 
 
-class ResultadoTestador(BaseModel):
+class TesterResult(BaseModel):
     """Veredito consolidado do Testador TDG (retornado via A2A)."""
 
-    hipotese: ModoDeFalha
-    veredito: VereditoTestador
-    checagens: list[ResultadoChecagem] = Field(default_factory=list)
-    lacuna: str | None = Field(
+    hypothesis: FailureMode
+    verdict: TesterVerdict
+    checks: list[CheckResult] = Field(default_factory=list)
+    gap: str | None = Field(
         default=None,
         description="O que falhou ou faltou verificar (orienta o Supervisor se reprovado).",
     )
 
 
-class VereditoAuditorFidelidade(BaseModel):
+class FidelityAuditorVerdict(BaseModel):
     """Veredito PASS/FAIL do Instruction Fidelity Auditing (Aula 8 §1 / Parte 5.4)."""
 
     audit_status: Literal["PASS", "FAIL"]
@@ -224,118 +228,118 @@ class VereditoAuditorFidelidade(BaseModel):
 
 
 # Registro explícito de papéis, capacidades e fronteiras de memória (Aula 3 §4.1 / Rubrica 2.4).
-REGISTRO_PAPEIS: dict[str, dict[str, Any]] = {
+ROLE_REGISTRY: dict[str, dict[str, Any]] = {
     "router": {
-        "padrao": "Agent Router (Aula 7 §1)",
-        "capabilities": ["classificar_intencao", "aplicar_whitelist_rotas", "fallback_seguro"],
+        "pattern": "Agent Router (Aula 7 §1)",
+        "capabilities": ["classify_intent", "apply_route_whitelist", "safe_fallback"],
         "tools": [],
-        "output_keys": ["nlu", "rota", "servico", "resposta_fixa"],
-        "memoria_privada": [],
-        "memoria_compartilhada": ["messages", "nlu", "rota", "servico"],
+        "output_keys": ["nlu", "route", "service", "fixed_response"],
+        "private_memory": [],
+        "shared_memory": ["messages", "nlu", "route", "service"],
     },
-    "enriquecimento": {
-        "padrao": "Nó determinístico de contexto",
-        "capabilities": ["vizinhanca_topologia", "consultar_wiki"],
-        "tools": ["consultar_wiki"],
-        "output_keys": ["contexto_topologia", "contexto_wiki", "observacoes"],
-        "memoria_privada": [],
-        "memoria_compartilhada": ["contexto_topologia", "contexto_wiki", "observacoes"],
+    "enrichment": {
+        "pattern": "Nó determinístico de contexto",
+        "capabilities": ["topology_neighborhood", "query_wiki"],
+        "tools": ["query_wiki"],
+        "output_keys": ["topology_context", "wiki_context", "observations"],
+        "private_memory": [],
+        "shared_memory": ["topology_context", "wiki_context", "observations"],
     },
     "supervisor": {
-        "padrao": "Supervisor hierárquico (Aula 7 §2 / Aula 8 §4)",
-        "capabilities": ["despachar_especialistas", "tratar_falha_especialista"],
-        "tools": ["chamar_observabilidade", "chamar_dados", "chamar_codigo"],
-        "output_keys": ["envelopes", "achados", "rodada", "fato_novo", "hipoteses_atuais"],
-        "memoria_privada": ["mensagens_supervisor"],
-        "memoria_compartilhada": [
-            "observacoes",
-            "achados",
+        "pattern": "Supervisor hierárquico (Aula 7 §2 / Aula 8 §4)",
+        "capabilities": ["dispatch_specialists", "handle_specialist_failure"],
+        "tools": ["call_observability", "call_data", "call_code"],
+        "output_keys": ["envelopes", "findings", "round_number", "new_fact", "current_hypotheses"],
+        "private_memory": ["supervisor_messages"],
+        "shared_memory": [
+            "observations",
+            "findings",
             "envelopes",
-            "trajetoria",
-            "hipoteses_atuais",
+            "trajectory",
+            "current_hypotheses",
         ],
     },
-    "observabilidade": {
-        "padrao": "Subgrafo ReAct + Reflexion (Aula 2 §1 e §4) em AgentTool",
-        "capabilities": ["analisar_logs", "analisar_metricas", "autocritica_reflexion"],
-        "tools": ["buscar_logs", "buscar_metricas"],
-        "output_keys": ["achado"],
-        "memoria_privada": ["messages_react", "reflection_critique", "iteration"],
-        "memoria_compartilhada": ["achados", "trajetoria"],
+    "observability": {
+        "pattern": "Subgrafo ReAct + Reflexion (Aula 2 §1 e §4) em AgentTool",
+        "capabilities": ["analyze_logs", "analyze_metrics", "reflexion_self_critique"],
+        "tools": ["search_logs", "search_metrics"],
+        "output_keys": ["finding"],
+        "private_memory": ["messages_react", "reflection_critique", "iteration"],
+        "shared_memory": ["findings", "trajectory"],
     },
-    "dados": {
-        "padrao": "Subgrafo Plan-and-Execute (Aula 2 §5) em AgentTool",
-        "capabilities": ["diagnosticar_banco", "consultar_historico_sql", "replanejar"],
-        "tools": ["consultar_estatisticas_banco", "consultar_sql"],
-        "output_keys": ["achado"],
-        "memoria_privada": ["plan", "past_steps", "messages_executor"],
-        "memoria_compartilhada": ["achados", "trajetoria"],
+    "data": {
+        "pattern": "Subgrafo Plan-and-Execute (Aula 2 §5) em AgentTool",
+        "capabilities": ["diagnose_database", "query_sql_history", "replan"],
+        "tools": ["query_database_stats", "query_sql"],
+        "output_keys": ["finding"],
+        "private_memory": ["plan", "past_steps", "messages_executor"],
+        "shared_memory": ["findings", "trajectory"],
     },
-    "codigo": {
-        "padrao": "Subgrafo Chain determinístico + resumo LLM (Aula 1 §4.1) em AgentTool",
-        "capabilities": ["listar_deploys", "comparar_diff_versoes"],
-        "tools": ["listar_deploys", "comparar_versoes"],
-        "output_keys": ["achado"],
-        "memoria_privada": ["deploys_janela", "diff_comparado"],
-        "memoria_compartilhada": ["achados", "trajetoria"],
+    "code": {
+        "pattern": "Subgrafo Chain determinístico + resumo LLM (Aula 1 §4.1) em AgentTool",
+        "capabilities": ["list_deploys", "compare_version_diffs"],
+        "tools": ["list_deploys", "compare_versions"],
+        "output_keys": ["finding"],
+        "private_memory": ["window_deploys", "compared_diff"],
+        "shared_memory": ["findings", "trajectory"],
     },
-    "consenso": {
-        "padrao": "Consenso Ponderado (Aula 7 §6)",
-        "capabilities": ["calcular_placar_ponderado", "conduzir_debate_revisao"],
+    "consensus": {
+        "pattern": "Consenso Ponderado (Aula 7 §6)",
+        "capabilities": ["compute_weighted_score", "run_review_debate"],
         "tools": [],
-        "output_keys": ["consenso"],
-        "memoria_privada": [],
-        "memoria_compartilhada": ["achados", "consenso"],
+        "output_keys": ["consensus"],
+        "private_memory": [],
+        "shared_memory": ["findings", "consensus"],
     },
-    "testador_a2a": {
-        "padrao": "Loop TDG (Aula 3 §5) atrás de servidor A2A (Aula 4 §1.4)",
-        "capabilities": ["verificar_hipotese", "executar_checagens_falsificaveis"],
-        "tools": ["runner_checagens_leitura"],
-        "output_keys": ["veredito_testador", "reprovacoes_testador"],
-        "memoria_privada": ["plano_checagens", "a2a_task_store"],
-        "memoria_compartilhada": ["veredito_testador", "envelopes"],
+    "tester_a2a": {
+        "pattern": "Loop TDG (Aula 3 §5) atrás de servidor A2A (Aula 4 §1.4)",
+        "capabilities": ["verify_hypothesis", "run_falsifiable_checks"],
+        "tools": ["read_checks_runner"],
+        "output_keys": ["tester_verdict", "tester_rejections"],
+        "private_memory": ["checks_plan", "a2a_task_store"],
+        "shared_memory": ["tester_verdict", "envelopes"],
     },
-    "sintetizador": {
-        "padrao": "Nó de síntese estruturada",
-        "capabilities": ["compor_analise_incidente", "anexar_acoes_sugeridas"],
+    "synthesizer": {
+        "pattern": "Nó de síntese estruturada",
+        "capabilities": ["compose_incident_analysis", "attach_suggested_actions"],
         "tools": [],
-        "output_keys": ["analise", "tentativas_sintese"],
-        "memoria_privada": [],
-        "memoria_compartilhada": ["achados", "consenso", "veredito_testador", "analise"],
+        "output_keys": ["analysis", "synthesis_attempts"],
+        "private_memory": [],
+        "shared_memory": ["findings", "consensus", "tester_verdict", "analysis"],
     },
-    "revisor": {
-        "padrao": "Auditor de verificação cognitiva (agent/auditor.py)",
-        "capabilities": ["checar_coerencia", "checar_fatos", "checar_trajetoria"],
+    "reviewer": {
+        "pattern": "Auditor de verificação cognitiva (agent/auditor.py)",
+        "capabilities": ["check_coherence", "check_facts", "check_trajectory"],
         "tools": [],
-        "output_keys": ["auditoria_revisao"],
-        "memoria_privada": [],
-        "memoria_compartilhada": ["analise", "trajetoria", "auditoria_revisao"],
+        "output_keys": ["audit_review"],
+        "private_memory": [],
+        "shared_memory": ["analysis", "trajectory", "audit_review"],
     },
-    "auditor_fidelidade": {
-        "padrao": "Instruction Fidelity Auditing (Aula 8 §1)",
+    "fidelity_auditor": {
+        "pattern": "Instruction Fidelity Auditing (Aula 8 §1)",
         "capabilities": [
-            "auditar_fidelidade_gravacao_episodio",
-            "auditar_fidelidade_gravacao_fato",
+            "audit_episode_write_fidelity",
+            "audit_fact_write_fidelity",
         ],
         "tools": [],
-        "output_keys": ["veredito_auditor_escrita"],
-        "memoria_privada": [],
-        "memoria_compartilhada": ["aprovacao_humana", "veredito_auditor_escrita"],
+        "output_keys": ["writing_auditor_verdict"],
+        "private_memory": [],
+        "shared_memory": ["human_approval", "writing_auditor_verdict"],
     },
-    "registrador": {
-        "padrao": "Nó de escrita protegida por HITL + Auditor",
-        "capabilities": ["gravar_episodio", "gravar_fato"],
-        "tools": ["gravar_episodio", "gravar_fato"],
-        "output_keys": ["resposta_final"],
-        "memoria_privada": [],
-        "memoria_compartilhada": ["aprovacao_humana", "human_owner", "resposta_final"],
+    "recorder": {
+        "pattern": "Nó de escrita protegida por HITL + Auditor",
+        "capabilities": ["record_episode", "record_fact"],
+        "tools": ["record_episode", "record_fact"],
+        "output_keys": ["final_answer"],
+        "private_memory": [],
+        "shared_memory": ["human_approval", "human_owner", "final_answer"],
     },
-    "redator": {
-        "padrao": "Template determinístico em código (agent/postmortem.py)",
-        "capabilities": ["gerar_postmortem_markdown"],
+    "writer": {
+        "pattern": "Template determinístico em código (agent/postmortem.py)",
+        "capabilities": ["generate_postmortem_markdown"],
         "tools": [],
-        "output_keys": ["resposta_final"],
-        "memoria_privada": [],
-        "memoria_compartilhada": ["analise", "trajetoria", "resposta_final"],
+        "output_keys": ["final_answer"],
+        "private_memory": [],
+        "shared_memory": ["analysis", "trajectory", "final_answer"],
     },
 }

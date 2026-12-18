@@ -1,6 +1,6 @@
 """Avalia o agente integrado nos cenários: local por padrão; `--enviar` publica no LangSmith.
 
-Uso: .venv/bin/python scripts/evaluate_langsmith.py [--enviar] [--prefixo fase5]
+Uso: .venv/bin/python scripts/evaluate_langsmith.py [--enviar] [--prefix fase5]
 
 O rastreamento fica desligado (LANGSMITH_TRACING=false) na avaliação local. Com `--enviar`, só o
 envio (dataset + experimento) roda com o rastreamento ligado; falha do LangSmith (429, cota,
@@ -18,54 +18,54 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from dotenv import load_dotenv  # noqa: E402
 
 from agent.evaluation import (  # noqa: E402
-    avaliar_localmente,
-    enviar_ao_langsmith,
-    exemplos_dataset,
-    resumo_metricas,
-    saida_do_turno,
+    dataset_examples,
+    evaluate_locally,
+    metrics_summary,
+    send_to_langsmith,
+    turn_output,
 )
-from agent.tracing import com_rastreamento, desligar_rastreamento_por_padrao  # noqa: E402
+from agent.tracing import disable_tracing_by_default, with_tracing  # noqa: E402
 
 
-def montar_alvo() -> Callable[[dict], dict]:
+def build_target() -> Callable[[dict], dict]:
     """Um agente integrado novo por exemplo (memória própria), uma sessão no cenário."""
-    from agent.config import escolher_llm
-    from agent.integrated_agent import montar_agente_integrado
+    from agent.config import choose_llm
+    from agent.integrated_agent import build_integrated_agent
 
-    llm = escolher_llm("openai")
-    base = montar_agente_integrado(llm)
-    pasta = Path(tempfile.mkdtemp(prefix="postmortem_"))
+    llm = choose_llm("openai")
+    base = build_integrated_agent(llm)
+    folder = Path(tempfile.mkdtemp(prefix="postmortem_"))
 
-    def alvo(inputs: dict) -> dict:
-        agente = montar_agente_integrado(
-            llm, embeddings=base.embeddings, indice=base.indice, pasta_postmortem=pasta
+    def target(inputs: dict) -> dict:
+        agent = build_integrated_agent(
+            llm, embeddings=base.embeddings, index=base.index, postmortem_folder=folder
         )
-        sessao = agente.abrir_sessao(inputs["cenario"])
-        return saida_do_turno(agente.turno(sessao, inputs["mensagem"]))
+        session = agent.open_session(inputs["scenario"])
+        return turn_output(agent.turn(session, inputs["message"]))
 
-    return alvo
+    return target
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--enviar", action="store_true", help="envia ao LangSmith (ação externa)")
-    parser.add_argument("--prefixo", default="fase5")
+    parser.add_argument(
+        "--enviar", dest="send", action="store_true", help="envia ao LangSmith (ação externa)"
+    )
+    parser.add_argument("--prefix", dest="prefix", default="fase5")
     args = parser.parse_args(argv)
     load_dotenv()
-    desligar_rastreamento_por_padrao()
-    alvo = montar_alvo()
-    if args.enviar:
-        experimento, aviso = com_rastreamento(
-            lambda: enviar_ao_langsmith(alvo, prefixo=args.prefixo)
-        )
+    disable_tracing_by_default()
+    target = build_target()
+    if args.send:
+        experiment, warning = with_tracing(lambda: send_to_langsmith(target, prefix=args.prefix))
         print(
-            aviso or f"Experimento enviado: {getattr(experimento, 'experiment_name', experimento)}"
+            warning or f"Experimento enviado: {getattr(experiment, 'experiment_name', experiment)}"
         )
         return
-    linhas = avaliar_localmente(alvo, exemplos_dataset())
-    for linha in linhas:
-        print(linha["inputs"]["cenario"], linha["scores"], linha["erro"] or "")
-    print("Médias:", resumo_metricas(linhas))
+    lines = evaluate_locally(target, dataset_examples())
+    for line in lines:
+        print(line["inputs"]["scenario"], line["scores"], line["error"] or "")
+    print("Médias:", metrics_summary(lines))
 
 
 if __name__ == "__main__":

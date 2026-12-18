@@ -4,218 +4,218 @@ import pytest
 from pydantic import ValidationError
 
 from agent.schemas import (
-    AcaoSugerida,
-    AnaliseIncidente,
-    AnaliseNLU,
-    ContextoTurno,
-    FatoSemantico,
-    Hipotese,
-    ListaAcoes,
-    PassoTrajetoria,
-    RespostaTurno,
-    ResultadoInvestigacao,
-    ResultadoModeracao,
+    ActionList,
+    Hypothesis,
+    IncidentAnalysis,
+    InvestigationResult,
+    ModerationResult,
+    NluAnalysis,
+    SemanticFact,
+    SuggestedAction,
+    TrajectoryStep,
+    TurnContext,
+    TurnResponse,
 )
 
 
-def _hip(causa="a", confianca=0.5, **opcoes):
-    return Hipotese(causa=causa, confianca=confianca, evidencia="trecho", **opcoes)
+def _hyp(cause="a", confidence=0.5, **options):
+    return Hypothesis(cause=cause, confidence=confidence, evidence="snippet", **options)
 
 
-def _tres(**opcoes):
-    if opcoes.get("evidencia_insuficiente"):
-        opcoes.setdefault("dado_que_falta", "log do pool")
-    return [_hip("a", 0.2, **opcoes), _hip("b", 0.9, **opcoes), _hip("c", 0.5, **opcoes)]
+def _three(**options):
+    if options.get("insufficient_evidence"):
+        options.setdefault("missing_item", "log do pool")
+    return [_hyp("a", 0.2, **options), _hyp("b", 0.9, **options), _hyp("c", 0.5, **options)]
 
 
-def _analise(**opcoes):
+def _analysis(**options):
     base = dict(
-        severidade="alta",
-        categoria="null_pointer",
-        servico="pagamentos-api",
-        resumo="r",
-        hipoteses=_tres(),
-        proximos_passos=["ver logs"],
+        severity="alta",
+        category="null_pointer",
+        service="pagamentos-api",
+        summary="r",
+        hypotheses=_three(),
+        next_steps=["ver logs"],
     )
-    base.update(opcoes)
-    return AnaliseIncidente(**base)
+    base.update(options)
+    return IncidentAnalysis(**base)
 
 
-def test_nlu_rejeita_intencao_invalida():
+def test_nlu_rejects_invalid_intent():
     with pytest.raises(ValidationError):
-        AnaliseNLU(intencao="dancar")
+        NluAnalysis(intent="dancar")
 
 
-def test_nlu_aceita_intencao_valida():
-    assert AnaliseNLU(intencao="investigar_erro").servico is None
+def test_nlu_accepts_valid_intent():
+    assert NluAnalysis(intent="investigate_error").service is None
 
 
-def test_hipotese_rejeita_evidencia_vazia():
+def test_hypothesis_rejects_empty_evidence():
     with pytest.raises(ValidationError):
-        Hipotese(causa="x", confianca=0.5, evidencia="  ")
+        Hypothesis(cause="x", confidence=0.5, evidence="  ")
 
 
-@pytest.mark.parametrize("confianca", [-0.1, 1.1])
-def test_hipotese_rejeita_confianca_fora_da_faixa(confianca):
+@pytest.mark.parametrize("confidence", [-0.1, 1.1])
+def test_hypothesis_rejects_confidence_out_of_range(confidence):
     with pytest.raises(ValidationError):
-        Hipotese(causa="x", confianca=confianca, evidencia="trecho")
+        Hypothesis(cause="x", confidence=confidence, evidence="snippet")
 
 
-def test_analise_exige_proximos_passos():
+def test_analysis_requires_next_steps():
     with pytest.raises(ValidationError):
-        _analise(proximos_passos=[])
+        _analysis(next_steps=[])
 
 
-@pytest.mark.parametrize("quantidade", [0, 4])
-def test_analise_rejeita_nenhuma_ou_mais_de_tres_hipoteses(quantidade):
-    hipoteses = [_hip(str(indice), 0.1 * (indice + 1)) for indice in range(quantidade)]
+@pytest.mark.parametrize("quantity", [0, 4])
+def test_analysis_rejects_none_or_more_than_three_hypotheses(quantity):
+    hypotheses = [_hyp(str(index), 0.1 * (index + 1)) for index in range(quantity)]
     with pytest.raises(ValidationError):
-        _analise(hipoteses=hipoteses)
+        _analysis(hypotheses=hypotheses)
 
 
-@pytest.mark.parametrize("quantidade", [1, 2, 3])
-def test_analise_aceita_de_uma_a_tres_hipoteses(quantidade):
+@pytest.mark.parametrize("quantity", [1, 2, 3])
+def test_analysis_accepts_one_to_three_hypotheses(quantity):
     # 1 é aceita na validação (pergunta aberta sem causa), mas o modelo é instruído a dar 2 ou 3
-    hipoteses = [_hip(str(indice), 0.1 * (indice + 1)) for indice in range(quantidade)]
-    assert len(_analise(hipoteses=hipoteses).hipoteses) == quantidade
+    hypotheses = [_hyp(str(index), 0.1 * (index + 1)) for index in range(quantity)]
+    assert len(_analysis(hypotheses=hypotheses).hypotheses) == quantity
 
 
-def test_hipoteses_ordenadas_por_confianca():
-    assert [hipotese.causa for hipotese in _analise().hipoteses] == ["b", "c", "a"]
+def test_hypotheses_sorted_by_confidence():
+    assert [hypothesis.cause for hypothesis in _analysis().hypotheses] == ["b", "c", "a"]
 
 
-def test_evidencia_insuficiente_por_hipotese_default_falso():
-    assert _hip().evidencia_insuficiente is False
+def test_insufficient_evidence_per_hypothesis_defaults_false():
+    assert _hyp().insufficient_evidence is False
 
 
-def test_evidencia_insuficiente_da_analise_so_se_todas_marcadas():
-    assert _analise().evidencia_insuficiente is False
-    hipoteses = _tres()
-    hipoteses[0] = _hip("a", 0.2, evidencia_insuficiente=True, dado_que_falta="métrica do pool")
-    assert _analise(hipoteses=hipoteses).evidencia_insuficiente is False
-    assert _analise(hipoteses=_tres(evidencia_insuficiente=True)).evidencia_insuficiente is True
+def test_insufficient_evidence_of_analysis_only_if_all_marked():
+    assert _analysis().insufficient_evidence is False
+    hypotheses = _three()
+    hypotheses[0] = _hyp("a", 0.2, insufficient_evidence=True, missing_item="métrica do pool")
+    assert _analysis(hypotheses=hypotheses).insufficient_evidence is False
+    assert _analysis(hypotheses=_three(insufficient_evidence=True)).insufficient_evidence is True
 
 
-def test_evidencia_insuficiente_fora_do_schema_de_validacao():
-    assert "evidencia_insuficiente" not in AnaliseIncidente.model_json_schema()["properties"]
+def test_insufficient_evidence_outside_validation_schema():
+    assert "insufficient_evidence" not in IncidentAnalysis.model_json_schema()["properties"]
 
 
 # Saída real do modelo (execução com a OpenAI): a 3ª hipótese veio com
 # evidencia_insuficiente=true e SEM o campo "evidencia", o que quebrava a validação.
-JSON_REAL_SEM_EVIDENCIA = {
-    "severidade": "alta",
-    "categoria": "dependencia_externa",
-    "servico": "pagamentos-api",
-    "resumo": "Timeouts ao chamar o gateway PagaFácil, que está com falha geral.",
-    "hipoteses": [
+REAL_JSON_WITHOUT_EVIDENCE = {
+    "severity": "alta",
+    "category": "dependencia_externa",
+    "service": "pagamentos-api",
+    "summary": "Timeouts ao chamar o gateway PagaFácil, que está com falha geral.",
+    "hypotheses": [
         {
-            "causa": "Gateway de pagamento PagaFácil fora do ar",
-            "confianca": 0.9,
-            "evidencia": "A status page da PagaFácil mostra 'Major outage' desde 09:05",
-            "evidencia_insuficiente": False,
+            "cause": "Gateway de pagamento PagaFácil fora do ar",
+            "confidence": 0.9,
+            "evidence": "A status page da PagaFácil mostra 'Major outage' desde 09:05",
+            "insufficient_evidence": False,
         },
         {
-            "causa": "Timeout de leitura curto demais no cliente HTTP",
-            "confianca": 0.3,
-            "evidencia": "java.net.SocketTimeoutException: Read timed out",
-            "evidencia_insuficiente": False,
+            "cause": "Timeout de leitura curto demais no cliente HTTP",
+            "confidence": 0.3,
+            "evidence": "java.net.SocketTimeoutException: Read timed out",
+            "insufficient_evidence": False,
         },
         {
-            "causa": "Possível aumento de carga no pagamentos-api",
-            "confianca": 0.1,
-            "evidencia_insuficiente": True,
-            "dado_que_falta": "taxa de requisições por minuto",
+            "cause": "Possível aumento de carga no pagamentos-api",
+            "confidence": 0.1,
+            "insufficient_evidence": True,
+            "missing_item": "taxa de requisições por minuto",
         },
     ],
-    "proximos_passos": ["Acompanhar a status page da PagaFácil"],
+    "next_steps": ["Acompanhar a status page da PagaFácil"],
 }
 
 
-def test_hipotese_insuficiente_sem_evidencia_e_aceita_com_dado_que_falta():
-    analise = AnaliseIncidente.model_validate(JSON_REAL_SEM_EVIDENCIA)
-    hipotese = analise.hipoteses[-1]
+def test_insufficient_hypothesis_without_evidence_accepted_with_missing_data():
+    analysis = IncidentAnalysis.model_validate(REAL_JSON_WITHOUT_EVIDENCE)
+    hypothesis = analysis.hypotheses[-1]
     assert (
-        hipotese.evidencia is None and hipotese.dado_que_falta == "taxa de requisições por minuto"
+        hypothesis.evidence is None and hypothesis.missing_item == "taxa de requisições por minuto"
     )
 
 
-def test_hipotese_insuficiente_exige_dado_que_falta():
+def test_insufficient_hypothesis_requires_missing_data():
     with pytest.raises(ValidationError):
-        Hipotese(causa="x", confianca=0.1, evidencia_insuficiente=True)
+        Hypothesis(cause="x", confidence=0.1, insufficient_evidence=True)
 
 
-def test_hipotese_suficiente_exige_evidencia():
+def test_sufficient_hypothesis_requires_evidence():
     with pytest.raises(ValidationError):
-        Hipotese(causa="x", confianca=0.5)
+        Hypothesis(cause="x", confidence=0.5)
 
 
 # ---- Trajetória e resultado da investigação com agente ----
 
 
-def _passo(**opcoes):
-    base = dict(ferramenta="buscar_logs", argumentos={"servico": "x"}, duracao_ms=3, tamanho=10)
-    base.update(opcoes)
-    return PassoTrajetoria(**base)
+def _step(**options):
+    base = dict(tool_name="search_logs", arguments={"service": "x"}, duration_ms=3, size=10)
+    base.update(options)
+    return TrajectoryStep(**base)
 
 
-def test_passo_trajetoria_padroes():
-    passo = _passo()
-    assert passo.erro is None and passo.reserva is False
+def test_trajectory_step_defaults():
+    step = _step()
+    assert step.error is None and step.fallback is False
 
 
-def test_passo_rejeita_duracao_negativa():
+def test_step_rejects_negative_duration():
     with pytest.raises(ValidationError):
-        _passo(duracao_ms=-1)
+        _step(duration_ms=-1)
 
 
-def test_resultado_exige_exatamente_um_entre_analise_e_erro():
+def test_result_requires_exactly_one_of_analysis_and_error():
     with pytest.raises(ValidationError):
-        ResultadoInvestigacao()
+        InvestigationResult()
     with pytest.raises(ValidationError):
-        ResultadoInvestigacao(analise=_analise(), erro="falhou")
-    assert ResultadoInvestigacao(erro="falhou").trajetoria == []
-    assert ResultadoInvestigacao(analise=_analise(), trajetoria=[_passo()]).erro is None
+        InvestigationResult(analysis=_analysis(), error="falhou")
+    assert InvestigationResult(error="falhou").trajectory == []
+    assert InvestigationResult(analysis=_analysis(), trajectory=[_step()]).error is None
 
 
-def test_resposta_turno_trajetoria_default_vazio():
-    resposta = RespostaTurno(rota="erro", moderacao=ResultadoModeracao(status="ok"), erro="x")
-    assert resposta.trajetoria == []
+def test_turn_response_trajectory_defaults_empty():
+    response = TurnResponse(route="error", moderation=ModerationResult(status="ok"), error="x")
+    assert response.trajectory == []
 
 
-def test_acao_sugerida_status_fixo():
-    acao = AcaoSugerida(acao="reagendar", motivo="m", risco="baixo")
-    assert acao.status == "sugerida (não executada)" and acao.runbook is None
+def test_suggested_action_fixed_status():
+    action = SuggestedAction(action="reagendar", reason="m", risk="low")
+    assert action.status == "sugerida (não executada)" and action.runbook is None
     with pytest.raises(ValidationError):
-        AcaoSugerida(acao="a", motivo="m", risco="baixo", status="executada")
+        SuggestedAction(action="a", reason="m", risk="low", status="executada")
     with pytest.raises(ValidationError):
-        AcaoSugerida(acao="a", motivo="m", risco="extremo")
+        SuggestedAction(action="a", reason="m", risk="extremo")
 
 
-def test_lista_acoes_de_um_a_tres():
-    item = {"acao": "a", "motivo": "m", "risco": "alto"}
-    assert len(ListaAcoes(acoes=[item] * 3).acoes) == 3
-    for quantidade in (0, 4):
+def test_lists_one_to_three_actions():
+    item = {"action": "a", "reason": "m", "risk": "high"}
+    assert len(ActionList(actions=[item] * 3).actions) == 3
+    for quantity in (0, 4):
         with pytest.raises(ValidationError):
-            ListaAcoes(acoes=[item] * quantidade)
+            ActionList(actions=[item] * quantity)
 
 
-def test_acoes_sugeridas_fora_do_schema_do_modelo_mas_no_dump():
+def test_suggested_actions_outside_model_schema_but_in_dump():
     from langchain_core.output_parsers import JsonOutputParser
 
-    instrucoes = JsonOutputParser(pydantic_object=AnaliseIncidente).get_format_instructions()
-    assert "acoes_sugeridas" not in instrucoes
-    analise = _analise()
-    assert analise.acoes_sugeridas == []
-    assert analise.model_dump()["acoes_sugeridas"] == []
+    instructions = JsonOutputParser(pydantic_object=IncidentAnalysis).get_format_instructions()
+    assert "suggested_actions" not in instructions
+    analysis = _analysis()
+    assert analysis.suggested_actions == []
+    assert analysis.model_dump()["suggested_actions"] == []
 
 
-def test_intencao_confirmar_fato_e_campos_novos():
-    assert AnaliseNLU(intencao="confirmar_fato").intencao == "confirmar_fato"
-    fato = FatoSemantico(
-        assunto="PagaFácil", fato="100 req/min", fonte="usuario", verificado_em=datetime.now()
+def test_intent_confirm_fact_and_new_fields():
+    assert NluAnalysis(intent="confirm_fact").intent == "confirm_fact"
+    fact = SemanticFact(
+        subject="PagaFácil", fact="100 req/min", source="user", verified_at=datetime.now()
     )
-    contexto = ContextoTurno()
-    assert contexto.acoes_sugeridas == [] and contexto.fato_gravado is None
-    resposta = RespostaTurno(rota="memoria", moderacao={"status": "ok"}, fato=fato)
-    assert resposta.fato == fato
-    assert RespostaTurno(rota="fixa", moderacao={"status": "ok"}).fato is None
+    context = TurnContext()
+    assert context.suggested_actions == [] and context.recorded_fact is None
+    response = TurnResponse(route="memory", moderation={"status": "ok"}, fact=fact)
+    assert response.fact == fact
+    assert TurnResponse(route="fixed", moderation={"status": "ok"}).fact is None

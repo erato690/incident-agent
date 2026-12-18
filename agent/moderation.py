@@ -4,14 +4,14 @@ import os
 
 from openai import OpenAI
 
-from agent.schemas import ResultadoModeracao
+from agent.schemas import ModerationResult
 
-_avisou = False
+_warned = False
 
 # Limiar de bloqueio por categoria (category_scores de 0 a 1). Jargão técnico ("OOMKilled",
 # "kill -9", "matar o processo") puxa violence/harassment para cima sem ser nocivo, então essas
 # categorias só bloqueiam com score alto. Categorias graves bloqueiam com score baixo.
-LIMIARES = {
+THRESHOLDS = {
     "violence": 0.85,
     "violence/graphic": 0.85,
     "harassment": 0.85,
@@ -26,48 +26,48 @@ LIMIARES = {
     "self-harm/intent": 0.3,
     "self-harm/instructions": 0.3,
 }
-LIMIAR_PADRAO = 0.5  # categoria nova que ainda não está na tabela
+DEFAULT_THRESHOLD = 0.5  # categoria nova que ainda não está na tabela
 
 
-def _pular(motivo: str) -> ResultadoModeracao:
-    """Devolve 'pulada' e avisa só na primeira vez da sessão."""
-    global _avisou
-    if not _avisou:
-        _avisou = True
-        print(f"Moderação pulada: {motivo}")
-    return ResultadoModeracao(status="pulada", motivo=motivo)
+def _skip(reason: str) -> ModerationResult:
+    """Devolve 'skipped' e avisa só na primeira vez da sessão."""
+    global _warned
+    if not _warned:
+        _warned = True
+        print(f"Moderação pulada: {reason}")
+    return ModerationResult(status="skipped", reason=reason)
 
 
-def moderar(texto: str) -> ResultadoModeracao:
+def moderate(text: str) -> ModerationResult:
     """Classifica o texto (já mascarado) com limiar por categoria; sem chave ou com erro, pula."""
     if not os.getenv("OPENAI_API_KEY"):
-        return _pular("OPENAI_API_KEY ausente")
+        return _skip("OPENAI_API_KEY ausente")
     try:
-        resultado = OpenAI().moderations.create(model="omni-moderation-latest", input=texto)
-        resultado = resultado.results[0]
-    except Exception as erro:  # qualquer falha de rede ou API
-        return _pular(f"erro no cliente: {erro}")
-    scores = resultado.category_scores.model_dump(by_alias=True)
-    bloqueadas = [
-        categoria
-        for categoria, score in scores.items()
-        if score >= LIMIARES.get(categoria, LIMIAR_PADRAO)
+        result = OpenAI().moderations.create(model="omni-moderation-latest", input=text)
+        result = result.results[0]
+    except Exception as error:  # qualquer falha de rede ou API
+        return _skip(f"erro no cliente: {error}")
+    scores = result.category_scores.model_dump(by_alias=True)
+    blocked = [
+        category
+        for category, score in scores.items()
+        if score >= THRESHOLDS.get(category, DEFAULT_THRESHOLD)
     ]
-    if bloqueadas:
-        return ResultadoModeracao(
-            status="sinalizada",
-            categorias=bloqueadas,
-            scores={categoria: scores[categoria] for categoria in bloqueadas},
+    if blocked:
+        return ModerationResult(
+            status="flagged",
+            categories=blocked,
+            scores={category: scores[category] for category in blocked},
         )
-    if resultado.flagged:  # a OpenAI marcou, mas abaixo do nosso limiar: registra e segue
-        marcadas = [
-            categoria
-            for categoria, marcada in resultado.categories.model_dump(by_alias=True).items()
-            if marcada
+    if result.flagged:  # a OpenAI marcou, mas abaixo do nosso limiar: registra e segue
+        marked_items = [
+            category
+            for category, marked in result.categories.model_dump(by_alias=True).items()
+            if marked
         ]
-        return ResultadoModeracao(
-            status="aviso",
-            categorias=marcadas,
-            scores={categoria: scores.get(categoria, 0.0) for categoria in marcadas},
+        return ModerationResult(
+            status="warning",
+            categories=marked_items,
+            scores={category: scores.get(category, 0.0) for category in marked_items},
         )
-    return ResultadoModeracao(status="ok")
+    return ModerationResult(status="ok")

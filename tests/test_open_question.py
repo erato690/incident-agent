@@ -6,270 +6,268 @@ from pathlib import Path
 
 from langchain_core.runnables import RunnableLambda
 
-from agent.conversation import abrir_sessao, montar_conversa
-from agent.pipeline import montar_pipeline
-from agent.react_agent import SISTEMA_AGENTE, montar_investigador
-from agent.schemas import AnaliseIncidente, AnaliseNLU, ResultadoInvestigacao, ResultadoModeracao
-from agent.shop import FonteLoja, servico_do_cenario
-from agent.tools import montar_ferramentas
-from tests.fakes import chamada, roteiro
+from agent.conversation import build_conversation, open_session
+from agent.pipeline import build_pipeline
+from agent.react_agent import SYSTEM_AGENT, build_investigator
+from agent.schemas import IncidentAnalysis, InvestigationResult, ModerationResult, NluAnalysis
+from agent.shop import ShopSource, scenario_service
+from agent.tools import build_tools
+from tests.fakes import call, script
 
-RAIZ = Path(__file__).parent / "dados"
-UMA_HIPOTESE = {
-    "severidade": "media",
-    "categoria": "desconhecida",
-    "resumo": "Sintoma sem serviço definido",
-    "hipoteses": [
+ROOT = Path(__file__).parent / "dados"
+ONE_HYPOTHESIS = {
+    "severity": "media",
+    "category": "desconhecida",
+    "summary": "Sintoma sem serviço definido",
+    "hypotheses": [
         {
-            "causa": "sintoma desconhecido",
-            "confianca": 0.2,
-            "evidencia_insuficiente": True,
-            "dado_que_falta": "erros nos serviços",
+            "cause": "sintoma desconhecido",
+            "confidence": 0.2,
+            "insufficient_evidence": True,
+            "missing_item": "erros nos serviços",
         }
     ],
-    "proximos_passos": ["corrigir a causa quando identificada"],
+    "next_steps": ["corrigir a causa quando identificada"],
 }
-SISTEMA_NORMAL = {
-    "severidade": "baixa",
-    "categoria": "nenhuma",
-    "resumo": "Sistema funcionando normalmente",
-    "hipoteses": [
+SYSTEM_NORMAL = {
+    "severity": "baixa",
+    "category": "nenhuma",
+    "summary": "Sistema funcionando normalmente",
+    "hypotheses": [
         {
-            "causa": "Sistema funcionando normalmente",
-            "confianca": 0.9,
-            "evidencia": "Nenhuma evidência de erro nos logs",
+            "cause": "Sistema funcionando normalmente",
+            "confidence": 0.9,
+            "evidence": "Nenhuma evidência de erro nos logs",
         },
         {
-            "causa": "falha intermitente",
-            "confianca": 0.1,
-            "evidencia_insuficiente": True,
-            "dado_que_falta": "horário do sintoma",
+            "cause": "falha intermitente",
+            "confidence": 0.1,
+            "insufficient_evidence": True,
+            "missing_item": "horário do sintoma",
         },
     ],
-    "proximos_passos": ["manter o monitoramento"],
+    "next_steps": ["manter o monitoramento"],
 }
 
 
-def _ferramentas():
-    return montar_ferramentas(FonteLoja.gravada("cenario_teste", raiz=RAIZ))
+def _tools():
+    return build_tools(ShopSource.recorded("cenario_teste", root=ROOT))
 
 
-def _nlu(servico=None, dado=None):
-    return AnaliseNLU(intencao="investigar_erro", servico=servico, dado_faltante=dado)
+def _nlu(service=None, datum=None):
+    return NluAnalysis(intent="investigate_error", service=service, missing_data=datum)
 
 
 # --- Visão geral: logs e métricas sem serviço ------------------------------------------------
 
 
-def test_logs_sem_servico_trazem_todos_os_servicos():
-    fonte = FonteLoja.gravada("cenario_teste", raiz=RAIZ)
-    servicos = {registro["servico"] for registro in fonte.logs(None)["logs"]}
-    assert len(servicos) >= 2
-    assert fonte.logs(None)["total"] >= fonte.logs("pagamentos-api")["total"]
-    assert fonte.metricas(None)
+def test_logs_without_service_bring_all_services():
+    source = ShopSource.recorded("cenario_teste", root=ROOT)
+    services = {entry["servico"] for entry in source.logs(None)["logs"]}
+    assert len(services) >= 2
+    assert source.logs(None)["total"] >= source.logs("pagamentos-api")["total"]
+    assert source.metrics(None)
 
 
-def test_ferramentas_de_logs_e_metricas_aceitam_visao_geral():
-    ferramentas = {f.name: f for f in _ferramentas()}
-    for nome in ("buscar_logs", "buscar_metricas"):
-        assert "servico" not in ferramentas[nome].tool_call_schema.model_json_schema().get(
-            "required", []
-        )
-    assert "pagamentos-api" in ferramentas["buscar_logs"].invoke({})
+def test_logs_and_metrics_tools_accept_overview():
+    tools = {f.name: f for f in _tools()}
+    for name in ("search_logs", "search_metrics"):
+        assert "service" not in tools[name].tool_call_schema.model_json_schema().get("required", [])
+    assert "pagamentos-api" in tools["search_logs"].invoke({})
 
 
-def test_servico_do_cenario_vem_do_arquivo_gravado():
-    assert servico_do_cenario("pool_esgotado") == "pedidos-api"
-    assert servico_do_cenario("rate_limit") == "pagamentos-api"
-    assert servico_do_cenario("nao_existe") is None
+def test_scenario_service_comes_from_recorded_file():
+    assert scenario_service("pool_esgotado") == "pedidos-api"
+    assert scenario_service("rate_limit") == "pagamentos-api"
+    assert scenario_service("nao_existe") is None
 
 
 # --- Schema: 1 hipótese não vira erro --------------------------------------------------------
 
 
-def test_uma_hipotese_valida_mas_o_modelo_continua_vendo_2_ou_3():
-    analise = AnaliseIncidente.model_validate(UMA_HIPOTESE)
-    assert len(analise.hipoteses) == 1
-    esquema = AnaliseIncidente.model_json_schema()
-    assert esquema["properties"]["hipoteses"]["minItems"] == 2
+def test_one_valid_hypothesis_but_model_still_sees_2_or_3():
+    analysis = IncidentAnalysis.model_validate(ONE_HYPOTHESIS)
+    assert len(analysis.hypotheses) == 1
+    schema = IncidentAnalysis.model_json_schema()
+    assert schema["properties"]["hypotheses"]["minItems"] == 2
 
 
-def test_investigador_com_uma_hipotese_nao_vira_erro():
-    modelo = roteiro(chamada("buscar_logs", {}), json.dumps(UMA_HIPOTESE))
-    resultado = montar_investigador(modelo, _ferramentas()).invoke(
-        {"mensagem": "o que está errado no sistema?", "historico": []}
+def test_investigator_with_one_hypothesis_does_not_become_error():
+    model_name = script(call("search_logs", {}), json.dumps(ONE_HYPOTHESIS))
+    result = build_investigator(model_name, _tools()).invoke(
+        {"message": "o que está errado no sistema?", "history": []}
     )
-    assert resultado.erro is None and len(resultado.analise.hipoteses) == 1
+    assert result.error is None and len(result.analysis.hypotheses) == 1
 
 
-def test_correcao_do_json_traz_o_erro_de_validacao():
-    modelo = roteiro(chamada("buscar_logs", {}), '{"severidade": "alta"}', json.dumps(UMA_HIPOTESE))
-    montar_investigador(modelo, _ferramentas()).invoke({"mensagem": "x", "historico": []})
-    pedido = str(modelo.chamadas[-1][-1].content)
-    assert "ONLY the AnaliseIncidente JSON object" in pedido and "hipoteses" in pedido
+def test_json_correction_brings_validation_error():
+    model_name = script(call("search_logs", {}), '{"severity": "alta"}', json.dumps(ONE_HYPOTHESIS))
+    build_investigator(model_name, _tools()).invoke({"message": "x", "history": []})
+    request = str(model_name.calls[-1][-1].content)
+    assert "ONLY the IncidentAnalysis JSON object" in request and "hypotheses" in request
 
 
 # --- Investigador: sem ferramenta não conclui ------------------------------------------------
 
 
-def test_resposta_sem_ferramenta_recebe_pedido_de_investigar():
-    modelo = roteiro(
-        json.dumps(SISTEMA_NORMAL),  # 1ª: conclui sem chamar nada
-        chamada("buscar_logs", {}),  # depois do pedido: visão geral
-        json.dumps(UMA_HIPOTESE),
+def test_response_without_tool_gets_request_to_investigate():
+    model_name = script(
+        json.dumps(SYSTEM_NORMAL),  # 1ª: conclui sem chamar nada
+        call("search_logs", {}),  # depois do pedido: visão geral
+        json.dumps(ONE_HYPOTHESIS),
     )
-    resultado = montar_investigador(modelo, _ferramentas()).invoke(
-        {"mensagem": "tem alguma coisa com problema?", "historico": []}
+    result = build_investigator(model_name, _tools()).invoke(
+        {"message": "tem alguma coisa com problema?", "history": []}
     )
-    assert [passo.ferramenta for passo in resultado.trajetoria] == ["buscar_logs"]
-    pedidos = [str(m.content) for lote in modelo.chamadas for m in lote]
-    assert any("without calling any tool" in texto for texto in pedidos)
+    assert [step.tool_name for step in result.trajectory] == ["search_logs"]
+    requests = [str(m.content) for batch in model_name.calls for m in batch]
+    assert any("without calling any tool" in text for text in requests)
 
 
-def test_sem_nenhuma_ferramenta_nao_afirma_ausencia_de_erro():
-    modelo = roteiro(json.dumps(SISTEMA_NORMAL))  # nunca chama ferramenta
-    resultado = montar_investigador(modelo, _ferramentas()).invoke(
-        {"mensagem": "tem alguma coisa com problema?", "historico": []}
+def test_without_any_tool_does_not_claim_absence_of_error():
+    model_name = script(json.dumps(SYSTEM_NORMAL))  # nunca chama ferramenta
+    result = build_investigator(model_name, _tools()).invoke(
+        {"message": "tem alguma coisa com problema?", "history": []}
     )
-    analise = resultado.analise
-    assert resultado.trajetoria == []
-    assert all(h.evidencia_insuficiente for h in analise.hipoteses)
-    assert all(h.confianca <= 0.3 for h in analise.hipoteses)
-    assert all(not h.evidencia for h in analise.hipoteses)
-    assert analise.evidencia_insuficiente
+    analysis = result.analysis
+    assert result.trajectory == []
+    assert all(h.insufficient_evidence for h in analysis.hypotheses)
+    assert all(h.confidence <= 0.3 for h in analysis.hypotheses)
+    assert all(not h.evidence for h in analysis.hypotheses)
+    assert analysis.insufficient_evidence
 
 
-def test_mensagem_sem_servico_recebe_o_servico_da_sessao():
-    modelo = roteiro(chamada("buscar_logs", {}), json.dumps(UMA_HIPOTESE))
-    montar_investigador(modelo, _ferramentas()).invoke(
+def test_message_without_service_gets_session_service():
+    model_name = script(call("search_logs", {}), json.dumps(ONE_HYPOTHESIS))
+    build_investigator(model_name, _tools()).invoke(
         {
-            "mensagem": "tem alguma coisa com problema?",
-            "historico": [],
+            "message": "tem alguma coisa com problema?",
+            "history": [],
             "nlu": _nlu("pagamentos-api"),
         }
     )
-    pergunta = str(modelo.chamadas[0][-1].content)
-    assert pergunta.startswith("tem alguma coisa com problema?")
-    assert "pagamentos-api" in pergunta
+    question = str(model_name.calls[0][-1].content)
+    assert question.startswith("tem alguma coisa com problema?")
+    assert "pagamentos-api" in question
 
 
-def test_prompt_tem_a_regra_da_visao_geral():
-    texto = " ".join(SISTEMA_AGENTE.split())
-    assert "names no service" in texto
-    assert "without servico" in texto
-    assert "never conclude that nothing is wrong" in texto.lower()
+def test_prompt_has_overview_rule():
+    text = " ".join(SYSTEM_AGENT.split())
+    assert "names no service" in text
+    assert "without service" in text
+    assert "never conclude that nothing is wrong" in text.lower()
 
 
 # --- Pipeline e conversa: o serviço da sessão --------------------------------------------------
 
 
-def _moderar(texto):
-    return ResultadoModeracao(status="ok")
+def _moderate(text):
+    return ModerationResult(status="ok")
 
 
-def test_pipeline_herda_o_servico_da_sessao_e_nao_pede_servico():
-    vistos = []
+def test_pipeline_inherits_session_service_and_does_not_ask_service():
+    seen = []
 
-    def investigar(estado):
-        vistos.append(estado["nlu"])
-        return ResultadoInvestigacao(
-            analise=AnaliseIncidente.model_validate(UMA_HIPOTESE), trajetoria=[]
+    def investigate(state_data):
+        seen.append(state_data["nlu"])
+        return InvestigationResult(
+            analysis=IncidentAnalysis.model_validate(ONE_HYPOTHESIS), trajectory=[]
         )
 
-    pipe = montar_pipeline(
+    pipe = build_pipeline(
         None,
-        _moderar,
+        _moderate,
         nlu=RunnableLambda(lambda e: _nlu(None, "qual serviço está com erro e desde quando")),
-        investigacao=RunnableLambda(investigar),
+        investigation=RunnableLambda(investigate),
     )
-    resposta = pipe.invoke(
-        {"mensagem": "tem alguma coisa com problema?", "historico": [], "servico_sessao": "x-api"}
+    response = pipe.invoke(
+        {"message": "tem alguma coisa com problema?", "history": [], "session_service": "x-api"}
     )
-    assert resposta.rota == "investigacao"
-    assert vistos[0].servico == "x-api" and vistos[0].dado_faltante is None
+    assert response.route == "investigation"
+    assert seen[0].service == "x-api" and seen[0].missing_data is None
 
 
-def test_sem_servico_conhecido_vai_investigar_em_vez_de_pedir_servico():
+def test_without_known_service_investigates_instead_of_asking_service():
     """Achar o serviço com problema é trabalho do agente: a visão geral vem antes da pergunta."""
-    vistos = []
+    seen = []
 
-    def investigar(estado):
-        vistos.append(estado["nlu"])
-        return ResultadoInvestigacao(
-            analise=AnaliseIncidente.model_validate(UMA_HIPOTESE), trajetoria=[]
+    def investigate(state_data):
+        seen.append(state_data["nlu"])
+        return InvestigationResult(
+            analysis=IncidentAnalysis.model_validate(ONE_HYPOTHESIS), trajectory=[]
         )
 
-    pipe = montar_pipeline(
+    pipe = build_pipeline(
         None,
-        _moderar,
+        _moderate,
         nlu=RunnableLambda(lambda e: _nlu(None, "qual serviço está com erro")),
-        investigacao=RunnableLambda(investigar),
+        investigation=RunnableLambda(investigate),
     )
-    resposta = pipe.invoke({"mensagem": "tem alguma coisa com problema?", "historico": []})
-    assert resposta.rota == "investigacao"
-    assert vistos[0].servico is None and vistos[0].dado_faltante is None
+    response = pipe.invoke({"message": "tem alguma coisa com problema?", "history": []})
+    assert response.route == "investigation"
+    assert seen[0].service is None and seen[0].missing_data is None
 
 
-def test_conversa_repassa_o_servico_da_sessao():
-    entradas = []
+def test_conversation_passes_session_service():
+    inputs = []
 
-    def pipeline(entrada):
-        entradas.append(entrada)
-        from agent.schemas import RespostaFixa, RespostaTurno
+    def pipeline(input_data):
+        inputs.append(input_data)
+        from agent.schemas import FixedResponse, TurnResponse
 
-        return RespostaTurno(
-            rota="fixa",
-            moderacao=ResultadoModeracao(status="ok"),
-            fixa=RespostaFixa(texto="ok", camada=2, categoria="saudacao"),
+        return TurnResponse(
+            route="fixed",
+            moderation=ModerationResult(status="ok"),
+            fixed=FixedResponse(text="ok", layer=2, category="greeting"),
         )
 
-    conversa = montar_conversa(RunnableLambda(pipeline), roteiro("resumo"))
-    sessao = abrir_sessao("pool_esgotado", servico="pedidos-api")
-    conversa.turno(sessao, "tem alguma coisa com problema?")
-    assert entradas[0]["servico_sessao"] == "pedidos-api"
+    conversation = build_conversation(RunnableLambda(pipeline), script("summary"))
+    session = open_session("pool_esgotado", service="pedidos-api")
+    conversation.turn(session, "tem alguma coisa com problema?")
+    assert inputs[0]["session_service"] == "pedidos-api"
 
 
-def _agente_integrado(tmp_path, modelo):
+def _integrated_agent(tmp_path, model_name):
     from langchain_core.embeddings import DeterministicFakeEmbedding
 
-    from agent.integrated_agent import AgenteIntegrado
-    from agent.memory import MemoriaLongoPrazo
+    from agent.integrated_agent import IntegratedAgent
+    from agent.memory import LongTermMemory
 
     embeddings = DeterministicFakeEmbedding(size=8)
-    return AgenteIntegrado(
-        modelo,
+    return IntegratedAgent(
+        model_name,
         embeddings=embeddings,
-        indice=object(),
-        memoria=MemoriaLongoPrazo(embeddings, tmp_path / "m.json"),
+        index=object(),
+        memory=LongTermMemory(embeddings, tmp_path / "m.json"),
         auditor=False,
-        avaliar_relevancia=False,
+        evaluate_relevance=False,
     )
 
 
-def test_sessao_do_agente_integrado_nao_recebe_o_servico_do_cenario(tmp_path):
+def test_integrated_agent_session_does_not_receive_scenario_service(tmp_path):
     """Em incidente real ninguém entrega o serviço ao agente: a sessão nasce sem ele."""
-    agente = _agente_integrado(tmp_path, roteiro("ok"))
-    assert agente.abrir_sessao("rate_limit").servico is None
-    assert agente.abrir_sessao("pool_esgotado").servico is None
+    agent = _integrated_agent(tmp_path, script("ok"))
+    assert agent.open_session("rate_limit").service is None
+    assert agent.open_session("pool_esgotado").service is None
 
 
-def test_servico_descoberto_pela_investigacao_fica_na_sessao():
-    from agent.conversation import _sessao_atualizada
-    from agent.schemas import RespostaTurno
+def test_service_discovered_by_investigation_stays_in_session():
+    from agent.conversation import _updated_session
+    from agent.schemas import TurnResponse
 
-    analise = AnaliseIncidente.model_validate({**UMA_HIPOTESE, "servico": "pedidos-api"})
-    resposta = RespostaTurno(
-        rota="investigacao",
-        moderacao=ResultadoModeracao(status="ok"),
+    analysis = IncidentAnalysis.model_validate({**ONE_HYPOTHESIS, "service": "pedidos-api"})
+    response = TurnResponse(
+        route="investigation",
+        moderation=ModerationResult(status="ok"),
         nlu=_nlu(None),
-        analise=analise,
+        analysis=analysis,
     )
-    sessao = _sessao_atualizada(abrir_sessao("pool_esgotado"), resposta)
-    assert sessao.servico == "pedidos-api"
+    session = _updated_session(open_session("pool_esgotado"), response)
+    assert session.service == "pedidos-api"
 
 
-def test_prompt_manda_descobrir_o_servico_e_so_perguntar_sem_achados():
-    texto = " ".join(SISTEMA_AGENTE.split())
-    assert "session service" not in texto
-    assert "identify the affected service" in texto
-    assert "only when the overview shows no errors" in texto.lower()
+def test_prompt_says_discover_service_and_only_ask_without_findings():
+    text = " ".join(SYSTEM_AGENT.split())
+    assert "session service" not in text
+    assert "identify the affected service" in text
+    assert "only when the overview shows no errors" in text.lower()

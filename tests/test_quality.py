@@ -2,290 +2,292 @@
 uma consulta que as ferramentas já fizeram."""
 
 from agent.quality import (
-    acao_de_consulta,
-    dado_faltante_valido,
-    repete_consulta,
-    sanear_analise,
-    sanear_nlu,
+    query_action,
+    repeats_query,
+    sanitize_analysis,
+    sanitize_nlu,
+    valid_missing_data,
 )
-from agent.schemas import AcaoSugerida, AnaliseIncidente, AnaliseNLU, Hipotese
+from agent.schemas import Hypothesis, IncidentAnalysis, NluAnalysis, SuggestedAction
 
-PERGUNTA = "O pagamentos-api está com erros desde as 14h. Qual a causa provável?"
-FERRAMENTAS = {"buscar_logs", "buscar_metricas", "listar_deploys", "consultar_wiki", "sugerir_acao"}
-
-
-def test_dado_faltante_que_e_a_propria_causa_e_descartado():
-    assert not dado_faltante_valido("causa provável dos erros", PERGUNTA)
-    assert not dado_faltante_valido("o motivo dos erros 500", PERGUNTA)
-    assert not dado_faltante_valido("raiz do problema", PERGUNTA)
+QUESTION = "O pagamentos-api está com erros desde as 14h. Qual a causa provável?"
+TOOLS = {"search_logs", "search_metrics", "list_deploys", "query_wiki", "suggest_action"}
 
 
-def test_dado_faltante_que_as_ferramentas_alcancam_e_descartado():
-    assert not dado_faltante_valido("logs do pagamentos-api no período", PERGUNTA)
-    assert not dado_faltante_valido("métricas de requisições", PERGUNTA)
-    assert not dado_faltante_valido("deploys recentes", PERGUNTA)
-    assert not dado_faltante_valido("análise do volume de requisições", PERGUNTA)
-    assert not dado_faltante_valido("qual o estado atual do banco de dados", "e o banco?")
+def test_missing_data_that_is_the_cause_itself_is_discarded():
+    assert not valid_missing_data("causa provável dos erros", QUESTION)
+    assert not valid_missing_data("o motivo dos erros 500", QUESTION)
+    assert not valid_missing_data("raiz do problema", QUESTION)
 
 
-def test_dado_faltante_que_repete_a_pergunta_e_descartado():
-    pergunta = "Qual a categoria mais comum dos incidentes do pedidos-api?"
-    assert not dado_faltante_valido("categoria mais comum dos incidentes", pergunta)
+def test_missing_data_reachable_by_tools_is_discarded():
+    assert not valid_missing_data("logs do pagamentos-api no período", QUESTION)
+    assert not valid_missing_data("métricas de requisições", QUESTION)
+    assert not valid_missing_data("deploys recentes", QUESTION)
+    assert not valid_missing_data("análise do volume de requisições", QUESTION)
+    assert not valid_missing_data("qual o estado atual do banco de dados", "e o banco?")
 
 
-def test_dado_faltante_que_so_o_engenheiro_sabe_fica():
-    assert dado_faltante_valido("nome do serviço afetado", "está tudo dando erro")
-    assert dado_faltante_valido("horário em que o erro começou", "o checkout quebrou")
-    assert dado_faltante_valido("limite contratado com o provedor de SMS", PERGUNTA)
+def test_missing_data_repeating_the_question_is_discarded():
+    question = "Qual a categoria mais comum dos incidentes do pedidos-api?"
+    assert not valid_missing_data("categoria mais comum dos incidentes", question)
 
 
-def test_sanear_nlu_remove_so_o_dado_indevido():
-    nlu = AnaliseNLU(
-        intencao="investigar_erro",
-        servico="pagamentos-api",
-        dado_faltante="causa provável dos erros",
+def test_missing_data_only_engineer_knows_stays():
+    assert valid_missing_data("nome do serviço afetado", "está tudo dando erro")
+    assert valid_missing_data("horário em que o erro começou", "o checkout quebrou")
+    assert valid_missing_data("limite contratado com o provedor de SMS", QUESTION)
+
+
+def test_sanitize_nlu_removes_only_improper_data():
+    nlu = NluAnalysis(
+        intent="investigate_error",
+        service="pagamentos-api",
+        missing_data="causa provável dos erros",
     )
-    limpo = sanear_nlu(nlu, PERGUNTA)
-    assert limpo.dado_faltante is None and limpo.servico == "pagamentos-api"
+    cleaned = sanitize_nlu(nlu, QUESTION)
+    assert cleaned.missing_data is None and cleaned.service == "pagamentos-api"
     # "qual serviço" sai: o Investigador descobre o serviço pela visão geral
-    sem_servico = AnaliseNLU(intencao="investigar_erro", dado_faltante="nome do serviço afetado")
-    assert sanear_nlu(sem_servico, "deu erro").dado_faltante is None
-    bom = AnaliseNLU(intencao="investigar_erro", dado_faltante="horário em que o erro começou")
-    assert sanear_nlu(bom, "deu erro").dado_faltante == "horário em que o erro começou"
-    assert sanear_nlu(None, PERGUNTA) is None
+    no_service = NluAnalysis(intent="investigate_error", missing_data="nome do serviço afetado")
+    assert sanitize_nlu(no_service, "deu erro").missing_data is None
+    good = NluAnalysis(intent="investigate_error", missing_data="horário em que o erro começou")
+    assert sanitize_nlu(good, "deu erro").missing_data == "horário em que o erro começou"
+    assert sanitize_nlu(None, QUESTION) is None
 
 
-def test_acao_de_consulta_reconhece_verificar_e_consultar():
-    assert acao_de_consulta("Verifique os logs para identificar o volume de requisições")
-    assert acao_de_consulta("Consulte o limite documentado do plano contratado com o PagaFácil")
-    assert acao_de_consulta("Checar as métricas de CPU")
-    assert acao_de_consulta("Analisar os deploys recentes")
-    assert not acao_de_consulta("Respeitar o Retry-After de 30 s com backoff exponencial")
-    assert not acao_de_consulta("Limitar as chamadas ao PagaFácil a menos de 100 por minuto")
-    assert not acao_de_consulta("Reverter o deploy v3.2.1")
+def test_query_action_recognizes_verify_and_query():
+    assert query_action("Verifique os logs para identificar o volume de requisições")
+    assert query_action("Consulte o limite documentado do plano contratado com o PagaFácil")
+    assert query_action("Checar as métricas de CPU")
+    assert query_action("Analisar os deploys recentes")
+    assert not query_action("Respeitar o Retry-After de 30 s com backoff exponencial")
+    assert not query_action("Limitar as chamadas ao PagaFácil a menos de 100 por minuto")
+    assert not query_action("Reverter o deploy v3.2.1")
 
 
-def test_repete_consulta_so_quando_a_ferramenta_ja_rodou():
-    assert repete_consulta("Verifique os logs do pagamentos-api", FERRAMENTAS)
-    assert repete_consulta("Consulte o limite documentado do PagaFácil", FERRAMENTAS)
-    assert not repete_consulta(
-        "Conferir o diff da v3.2.1", FERRAMENTAS
-    )  # comparar_versoes não rodou
-    assert repete_consulta("Conferir o diff da v3.2.1", FERRAMENTAS | {"comparar_versoes"})
-    assert not repete_consulta("Enfileirar os pagamentos no modo degradado", FERRAMENTAS)
+def test_repeats_query_only_when_tool_already_ran():
+    assert repeats_query("Verifique os logs do pagamentos-api", TOOLS)
+    assert repeats_query("Consulte o limite documentado do PagaFácil", TOOLS)
+    assert not repeats_query("Conferir o diff da v3.2.1", TOOLS)  # compare_versions não rodou
+    assert repeats_query("Conferir o diff da v3.2.1", TOOLS | {"compare_versions"})
+    assert not repeats_query("Enfileirar os pagamentos no modo degradado", TOOLS)
 
 
-def _analise(passos, acoes):
-    return AnaliseIncidente(
-        severidade="alta",
-        categoria="dependencia_externa",
-        resumo="429 do PagaFácil.",
-        hipoteses=[
-            Hipotese(
-                causa="limite de 100/min excedido",
-                confianca=0.9,
-                evidencia="429 (x150), Retry-After: 30",
+def _analysis(steps, actions):
+    return IncidentAnalysis(
+        severity="alta",
+        category="dependencia_externa",
+        summary="429 do PagaFácil.",
+        hypotheses=[
+            Hypothesis(
+                cause="limite de 100/min excedido",
+                confidence=0.9,
+                evidence="429 (x150), Retry-After: 30",
             ),
-            Hipotese(causa="falha no provedor", confianca=0.1, evidencia="sem 503"),
+            Hypothesis(cause="falha no provedor", confidence=0.1, evidence="sem 503"),
         ],
-        proximos_passos=passos,
-        acoes_sugeridas=acoes,
+        next_steps=steps,
+        suggested_actions=actions,
     )
 
 
-def test_sanear_analise_tira_passos_e_acoes_que_repetem_consulta():
-    acoes = [
-        AcaoSugerida(acao="Verifique os logs para identificar o volume", motivo="m", risco="baixo"),
-        AcaoSugerida(acao="Respeitar o Retry-After de 30 s", motivo="m", risco="baixo"),
+def test_sanitize_analysis_drops_steps_and_actions_repeating_query():
+    actions = [
+        SuggestedAction(
+            action="Verifique os logs para identificar o volume", reason="m", risk="low"
+        ),
+        SuggestedAction(action="Respeitar o Retry-After de 30 s", reason="m", risk="low"),
     ]
-    analise = _analise(
+    analysis = _analysis(
         [
             "Verifique os logs para identificar o volume de requisições.",
             "Ativar o modo degradado para enfileirar pagamentos.",
         ],
-        acoes,
+        actions,
     )
-    limpa = sanear_analise(analise, FERRAMENTAS)
-    assert limpa.proximos_passos == ["Ativar o modo degradado para enfileirar pagamentos."]
-    assert [a.acao for a in limpa.acoes_sugeridas] == ["Respeitar o Retry-After de 30 s"]
+    sanitized = sanitize_analysis(analysis, TOOLS)
+    assert sanitized.next_steps == ["Ativar o modo degradado para enfileirar pagamentos."]
+    assert [a.action for a in sanitized.suggested_actions] == ["Respeitar o Retry-After de 30 s"]
 
 
-def test_sanear_analise_sem_passo_util_usa_as_acoes_sugeridas():
-    acoes = [AcaoSugerida(acao="Respeitar o Retry-After de 30 s", motivo="m", risco="baixo")]
-    analise = _analise(["Verifique os logs.", "Consulte a wiki do PagaFácil."], acoes)
-    limpa = sanear_analise(analise, FERRAMENTAS)
-    assert limpa.proximos_passos == [
+def test_sanitize_analysis_without_useful_step_uses_suggested_actions():
+    actions = [SuggestedAction(action="Respeitar o Retry-After de 30 s", reason="m", risk="low")]
+    analysis = _analysis(["Verifique os logs.", "Consulte a wiki do PagaFácil."], actions)
+    sanitized = sanitize_analysis(analysis, TOOLS)
+    assert sanitized.next_steps == [
         "Avaliar e aprovar a ação sugerida: Respeitar o Retry-After de 30 s"
     ]
 
 
-def test_sanear_analise_sem_nada_util_parte_da_causa_principal():
-    analise = _analise(["Verifique os logs."], [])
-    passos = sanear_analise(analise, FERRAMENTAS).proximos_passos
-    assert passos == ["Corrigir a causa principal: limite de 100/min excedido"]
+def test_sanitize_analysis_without_anything_useful_starts_from_main_cause():
+    analysis = _analysis(["Verifique os logs."], [])
+    steps = sanitize_analysis(analysis, TOOLS).next_steps
+    assert steps == ["Corrigir a causa principal: limite de 100/min excedido"]
 
 
-def test_passos_genericos_de_monitorar_ou_investigar_o_que_ja_foi_lido():
-    passos = [
+def test_generic_monitor_or_investigate_steps_of_what_was_already_read():
+    steps = [
         "monitorar a carga de requisições e a taxa de erros para identificar padrões",
         "investigar a infraestrutura e dependências externas para possíveis falhas",
     ]
-    assert all(repete_consulta(p, FERRAMENTAS) for p in passos)
-    assert not repete_consulta("monitorar a conclusão do REINDEX da tabela estoque", FERRAMENTAS)
+    assert all(repeats_query(p, TOOLS) for p in steps)
+    assert not repeats_query("monitorar a conclusão do REINDEX da tabela estoque", TOOLS)
 
 
 # --- qualidade das ações: desfazer a causa primeiro, sem condicional, com dado da evidência ---
 
-from agent.quality import acao_condicional, dados_da_evidencia, ordenar_e_filtrar_acoes  # noqa: E402
+from agent.quality import conditional_action, evidence_data, sort_and_filter_actions  # noqa: E402
 
-EVIDENCIA_POOL = (
-    "comparar_versoes: config/db.yaml troca pool_max de 20 para 10 na v3.2.0; "
-    "buscar_logs: 'timeout aguardando conexão livre do pool' (x284)"
+POOL_EVIDENCE = (
+    "compare_versions: config/db.yaml troca pool_max de 20 para 10 na v3.2.0; "
+    "search_logs: 'timeout aguardando conexão livre do pool' (x284)"
 )
-CAUSA_POOL = "a v3.2.0 reduziu o pool_max de 20 para 10 e esgotou as conexões"
+POOL_CAUSE = "a v3.2.0 reduziu o pool_max de 20 para 10 e esgotou as conexões"
 
 
-def _a(acao, motivo, risco="medio"):
-    return AcaoSugerida(acao=acao, motivo=motivo, risco=risco)
+def _a(action, reason, risk="medium"):
+    return SuggestedAction(action=action, reason=reason, risk=risk)
 
 
-def test_dados_da_evidencia_pega_valores_versoes_e_chaves():
-    dados = dados_da_evidencia(EVIDENCIA_POOL)
-    assert {"20", "10", "284", "v3.2.0", "pool_max"} <= dados
+def test_evidence_data_picks_values_versions_and_keys():
+    data = evidence_data(POOL_EVIDENCE)
+    assert {"20", "10", "284", "v3.2.0", "pool_max"} <= data
 
 
-def test_acao_condicional():
-    assert acao_condicional(_a("Escalar horizontalmente", "se o pico de tráfego for legítimo"))
-    assert acao_condicional(_a("Aumentar réplicas, se necessário", "m"))
-    assert acao_condicional(_a("Caso persista, abrir chamado", "m"))
-    assert not acao_condicional(_a("Restaurar pool_max para 20", "o diff mudou de 20 para 10"))
+def test_conditional_action():
+    assert conditional_action(_a("Escalar horizontalmente", "se o pico de tráfego for legítimo"))
+    assert conditional_action(_a("Aumentar réplicas, se necessário", "m"))
+    assert conditional_action(_a("Caso persista, abrir chamado", "m"))
+    assert not conditional_action(_a("Restaurar pool_max para 20", "o diff mudou de 20 para 10"))
 
 
-def test_acoes_do_pool_restauram_o_valor_anterior_primeiro_e_tiram_as_fracas():
-    acoes = [
-        _a("Aumentar o pool para 15", "sem exceder o limite anterior", "baixo"),
-        _a("Reduzir o tempo máximo das consultas para 2000ms", "consultas lentas", "baixo"),
-        _a("Escalar horizontalmente", "se o pico de tráfego for legítimo", "alto"),
-        _a("Fazer rollback da v3.2.0", "o diff da v3.2.0 cortou pool_max de 20 para 10", "medio"),
+def test_pool_actions_restore_previous_value_first_and_drop_weak_ones():
+    actions = [
+        _a("Aumentar o pool para 15", "sem exceder o limite anterior", "low"),
+        _a("Reduzir o tempo máximo das consultas para 2000ms", "consultas lentas", "low"),
+        _a("Escalar horizontalmente", "se o pico de tráfego for legítimo", "high"),
+        _a("Fazer rollback da v3.2.0", "o diff da v3.2.0 cortou pool_max de 20 para 10", "medium"),
     ]
-    finais = ordenar_e_filtrar_acoes(acoes, CAUSA_POOL, EVIDENCIA_POOL)
-    assert [a.acao for a in finais] == ["Fazer rollback da v3.2.0"]
+    finals = sort_and_filter_actions(actions, POOL_CAUSE, POOL_EVIDENCE)
+    assert [a.action for a in finals] == ["Fazer rollback da v3.2.0"]
 
 
-def test_sem_acao_de_desfazer_o_codigo_inclui_restaurar_o_valor_anterior():
-    acoes = [_a("Aumentar o pool para 15", "o pool_max caiu para 10", "baixo")]
-    finais = ordenar_e_filtrar_acoes(acoes, CAUSA_POOL, EVIDENCIA_POOL)
-    assert finais[0].acao == "Restaurar pool_max para 20 (valor anterior à v3.2.0)"
-    assert "20 para 10" in finais[0].motivo and finais[0].risco == "baixo"
-    assert finais[0].status == "sugerida (não executada)"
+def test_without_undo_action_code_includes_restoring_previous_value():
+    actions = [_a("Aumentar o pool para 15", "o pool_max caiu para 10", "low")]
+    finals = sort_and_filter_actions(actions, POOL_CAUSE, POOL_EVIDENCE)
+    assert finals[0].action == "Restaurar pool_max para 20 (valor anterior à v3.2.0)"
+    assert "20 para 10" in finals[0].reason and finals[0].risk == "low"
+    assert finals[0].status == "sugerida (não executada)"
 
 
-def test_causa_externa_ordena_por_risco_e_nao_inventa_rollback():
-    evidencia = "buscar_logs: 150 respostas 429 (X-RateLimit-Limit: 100/min, Retry-After: 30)"
-    causa = "limite de 100/min do PagaFácil excedido"
-    acoes = [
-        _a("Pedir ao provedor aumento de cota", "150 respostas 429 acima de 100/min", "alto"),
-        _a("Respeitar o Retry-After com backoff", "Retry-After: 30 nos logs", "baixo"),
-        _a("Colocar as chamadas em fila", "volume acima de 100/min", "medio"),
+def test_external_cause_sorts_by_risk_and_does_not_invent_rollback():
+    evidence = "search_logs: 150 respostas 429 (X-RateLimit-Limit: 100/min, Retry-After: 30)"
+    cause = "limite de 100/min do PagaFácil excedido"
+    actions = [
+        _a("Pedir ao provedor aumento de cota", "150 respostas 429 acima de 100/min", "high"),
+        _a("Respeitar o Retry-After com backoff", "Retry-After: 30 nos logs", "low"),
+        _a("Colocar as chamadas em fila", "volume acima de 100/min", "medium"),
     ]
-    finais = ordenar_e_filtrar_acoes(acoes, causa, evidencia)
-    assert [a.risco for a in finais] == ["baixo", "medio", "alto"]
-    assert not any("rollback" in a.acao.lower() or "restaurar" in a.acao.lower() for a in finais)
-
-
-def test_risco_alto_sem_dado_da_evidencia_sai():
-    acoes = [_a("Migrar o banco para outro cluster", "melhora a performance", "alto")]
-    assert ordenar_e_filtrar_acoes(acoes, "REINDEX em andamento", "REINDEX TABLE estoque") == []
-
-
-def test_sem_dados_na_evidencia_so_tira_condicionais():
-    acoes = [_a("Reiniciar o worker", "libera memória", "baixo"), _a("Escalar", "se necessário")]
-    finais = ordenar_e_filtrar_acoes(acoes, "falha", "")
-    assert [a.acao for a in finais] == ["Reiniciar o worker"]
-
-
-def test_acoes_quase_iguais_ficam_so_a_mais_especifica():
-    acoes = [
-        _a("Fazer rollback para a versão anterior", "a v2.14.0 trouxe o erro", "baixo"),
-        _a("Fazer rollback para a versão v2.13.0", "a v2.14.0 trouxe o erro", "baixo"),
-        _a("Reagendar o REINDEX para a janela de manutenção", "REINDEX bloqueia", "baixo"),
-        _a("Reagendar o REINDEX para a janela de manutenção, entre 02h e 04h", "REINDEX", "medio"),
-    ]
-    evidencia = "listar_deploys: v2.14.0; REINDEX TABLE estoque"
-    finais = ordenar_e_filtrar_acoes(acoes, "a v2.14.0 quebrou o cupom", evidencia)
-    textos = [a.acao for a in finais]
-    assert "Fazer rollback para a versão v2.13.0" in textos
-    assert "Fazer rollback para a versão anterior" not in textos
-    assert sum("Reagendar o REINDEX" in t for t in textos) == 1
-
-
-def test_sem_nenhuma_acao_com_dado_fica_a_de_menor_risco_sem_condicional():
-    acoes = [
-        _a("Renovar o certificado do provedor de JWKS", "o certificado expirou", "baixo"),
-        _a("Trocar de provedor", "outro provedor é mais estável", "alto"),
-        _a("Escalar, se necessário", "m", "baixo"),
-    ]
-    finais = ordenar_e_filtrar_acoes(
-        acoes, "certificado expirou", "x509: certificate has expired (x55)"
+    finals = sort_and_filter_actions(actions, cause, evidence)
+    assert [a.risk for a in finals] == ["low", "medium", "high"]
+    assert not any(
+        "rollback" in a.action.lower() or "restaurar" in a.action.lower() for a in finals
     )
-    assert [a.acao for a in finais] == ["Renovar o certificado do provedor de JWKS"]
+
+
+def test_high_risk_without_evidence_data_is_dropped():
+    actions = [_a("Migrar o banco para outro cluster", "melhora a performance", "high")]
+    assert sort_and_filter_actions(actions, "REINDEX em andamento", "REINDEX TABLE estoque") == []
+
+
+def test_without_data_in_evidence_only_drops_conditionals():
+    actions = [_a("Reiniciar o worker", "libera memória", "low"), _a("Escalar", "se necessário")]
+    finals = sort_and_filter_actions(actions, "failure", "")
+    assert [a.action for a in finals] == ["Reiniciar o worker"]
+
+
+def test_near_identical_actions_keep_only_the_most_specific():
+    actions = [
+        _a("Fazer rollback para a versão anterior", "a v2.14.0 trouxe o erro", "low"),
+        _a("Fazer rollback para a versão v2.13.0", "a v2.14.0 trouxe o erro", "low"),
+        _a("Reagendar o REINDEX para a janela de manutenção", "REINDEX bloqueia", "low"),
+        _a("Reagendar o REINDEX para a janela de manutenção, entre 02h e 04h", "REINDEX", "medium"),
+    ]
+    evidence = "list_deploys: v2.14.0; REINDEX TABLE estoque"
+    finals = sort_and_filter_actions(actions, "a v2.14.0 quebrou o cupom", evidence)
+    texts = [a.action for a in finals]
+    assert "Fazer rollback para a versão v2.13.0" in texts
+    assert "Fazer rollback para a versão anterior" not in texts
+    assert sum("Reagendar o REINDEX" in t for t in texts) == 1
+
+
+def test_without_any_action_with_data_lowest_risk_stays_without_conditional():
+    actions = [
+        _a("Renovar o certificado do provedor de JWKS", "o certificado expirou", "low"),
+        _a("Trocar de provedor", "outro provedor é mais estável", "high"),
+        _a("Escalar, se necessário", "m", "low"),
+    ]
+    finals = sort_and_filter_actions(
+        actions, "certificado expirou", "x509: certificate has expired (x55)"
+    )
+    assert [a.action for a in finals] == ["Renovar o certificado do provedor de JWKS"]
 
 
 # --- dado que falta da hipótese: nunca pedir ao engenheiro o que as ferramentas alcançam ---
 
 
-def test_dado_que_pede_logs_metricas_ou_uso_de_recurso_e_descartado():
-    for dado in (
+def test_data_asking_for_logs_metrics_or_resource_usage_is_discarded():
+    for datum in (
         "logs ou métricas que confirmem o uso do disco",
         "uso de disco do servidor",
         "confirmar o consumo de memória do container",
         "verificar a CPU no horário",
     ):
-        assert not dado_faltante_valido(dado, "o disco encheu"), dado
+        assert not valid_missing_data(datum, "o disco encheu"), datum
 
 
-def test_sanear_analise_transforma_dado_indevido_da_hipotese_em_lacuna():
-    from agent.quality import PREFIXO_LACUNA
+def test_sanitize_analysis_turns_improper_hypothesis_data_into_gap():
+    from agent.quality import GAP_PREFIX
 
-    analise = AnaliseIncidente(
-        severidade="alta",
-        categoria="disco_cheio",
-        resumo="r",
-        hipoteses=[
-            Hipotese(
-                causa="disco cheio",
-                confianca=0.4,
-                evidencia_insuficiente=True,
-                dado_que_falta="logs ou métricas que confirmem o uso do disco",
+    analysis = IncidentAnalysis(
+        severity="alta",
+        category="disco_cheio",
+        summary="r",
+        hypotheses=[
+            Hypothesis(
+                cause="disco cheio",
+                confidence=0.4,
+                insufficient_evidence=True,
+                missing_item="logs ou métricas que confirmem o uso do disco",
             ),
-            Hipotese(
-                causa="limite do provedor",
-                confianca=0.2,
-                evidencia_insuficiente=True,
-                dado_que_falta="limite contratado com o provedor de SMS",
+            Hypothesis(
+                cause="limite do provedor",
+                confidence=0.2,
+                insufficient_evidence=True,
+                missing_item="limite contratado com o provedor de SMS",
             ),
         ],
-        proximos_passos=["Liberar espaço em /tmp"],
+        next_steps=["Liberar espaço em /tmp"],
     )
-    limpa = sanear_analise(analise, {"buscar_logs", "buscar_metricas"})
-    assert limpa.hipoteses[0].dado_que_falta.startswith(PREFIXO_LACUNA)
-    assert "uso do disco" in limpa.hipoteses[0].dado_que_falta
-    assert limpa.hipoteses[1].dado_que_falta == "limite contratado com o provedor de SMS"
+    sanitized = sanitize_analysis(analysis, {"search_logs", "search_metrics"})
+    assert sanitized.hypotheses[0].missing_item.startswith(GAP_PREFIX)
+    assert "uso do disco" in sanitized.hypotheses[0].missing_item
+    assert sanitized.hypotheses[1].missing_item == "limite contratado com o provedor de SMS"
 
 
-def test_acao_que_inventa_outro_valor_para_a_chave_do_diff_sai():
-    acoes = [
-        _a("Restaurar o pool_max para 20", "o diff cortou de 20 para 10", "baixo"),
-        _a("Aumentar o pool de conexões para 15", "o pool_max caiu para 10", "medio"),
+def test_action_inventing_other_value_for_diff_key_is_dropped():
+    actions = [
+        _a("Restaurar o pool_max para 20", "o diff cortou de 20 para 10", "low"),
+        _a("Aumentar o pool de conexões para 15", "o pool_max caiu para 10", "medium"),
     ]
-    finais = ordenar_e_filtrar_acoes(acoes, CAUSA_POOL, EVIDENCIA_POOL)
-    assert [a.acao for a in finais] == ["Restaurar o pool_max para 20"]
+    finals = sort_and_filter_actions(actions, POOL_CAUSE, POOL_EVIDENCE)
+    assert [a.action for a in finals] == ["Restaurar o pool_max para 20"]
 
 
-def test_acoes_com_o_mesmo_verbo_e_metade_dos_termos_sao_repetidas():
-    acoes = [
-        _a("Renovar o certificado e recarregar o serviço", "certificado expirou (x55)", "medio"),
-        _a("Renovar o certificado SSL do provedor de JWKS", "certificado expirou (x55)", "medio"),
+def test_actions_with_same_verb_and_half_the_terms_are_repeated():
+    actions = [
+        _a("Renovar o certificado e recarregar o serviço", "certificado expirou (x55)", "medium"),
+        _a("Renovar o certificado SSL do provedor de JWKS", "certificado expirou (x55)", "medium"),
     ]
-    finais = ordenar_e_filtrar_acoes(acoes, "certificado expirou", "x509 expirado (x55)")
-    assert len(finais) == 1
+    finals = sort_and_filter_actions(actions, "certificado expirou", "x509 expirado (x55)")
+    assert len(finals) == 1

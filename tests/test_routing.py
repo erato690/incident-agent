@@ -3,207 +3,210 @@
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from agent.pipeline import montar_pipeline
-from agent.schemas import AnaliseIncidente, AnaliseNLU, Hipotese, ResultadoModeracao
+from agent.pipeline import build_pipeline
+from agent.schemas import Hypothesis, IncidentAnalysis, ModerationResult, NluAnalysis
 
-ANALISE = AnaliseIncidente(
-    severidade="alta",
-    categoria="null_pointer",
-    servico="pagamentos-api",
-    resumo="NPE",
-    hipoteses=[
-        Hipotese(causa="cupom nulo", confianca=0.8, evidencia="NullPointerException"),
-        Hipotese(causa="deploy recente", confianca=0.5, evidencia="depois do deploy"),
-        Hipotese(
-            causa="pool esgotado",
-            confianca=0.1,
-            evidencia_insuficiente=True,
-            dado_que_falta="métrica do pool",
+ANALYSIS = IncidentAnalysis(
+    severity="alta",
+    category="null_pointer",
+    service="pagamentos-api",
+    summary="NPE",
+    hypotheses=[
+        Hypothesis(cause="cupom nulo", confidence=0.8, evidence="NullPointerException"),
+        Hypothesis(cause="deploy recente", confidence=0.5, evidence="depois do deploy"),
+        Hypothesis(
+            cause="pool esgotado",
+            confidence=0.1,
+            insufficient_evidence=True,
+            missing_item="métrica do pool",
         ),
     ],
-    proximos_passos=["ver deploy"],
+    next_steps=["ver deploy"],
 )
 
 
-class Espioes:
+class Spies:
     """Registra o que cada componente falso recebeu."""
 
-    def __init__(self, intencao="investigar_erro", moderacao="ok"):
-        self.nlu_msgs, self.inv_estados, self.mod_textos = [], [], []
-        self.intencao, self.moderacao = intencao, moderacao
+    def __init__(self, intent="investigate_error", moderation="ok"):
+        self.nlu_messages, self.inv_states, self.mod_texts = [], [], []
+        self.intent, self.moderation = intent, moderation
 
     def nlu(self):
-        def f(entrada):
-            self.nlu_msgs.append(entrada["mensagem"])
-            return AnaliseNLU(intencao=self.intencao, servico="pagamentos-api")
+        def f(input_data):
+            self.nlu_messages.append(input_data["message"])
+            return NluAnalysis(intent=self.intent, service="pagamentos-api")
 
         return RunnableLambda(f)
 
-    def moderar(self, texto):
-        self.mod_textos.append(texto)
-        return ResultadoModeracao(status=self.moderacao)
+    def moderate(self, text):
+        self.mod_texts.append(text)
+        return ModerationResult(status=self.moderation)
 
-    def investigacao(self):
-        def f(estado):
-            self.inv_estados.append(estado)
-            return ANALISE
+    def investigation(self):
+        def f(state_data):
+            self.inv_states.append(state_data)
+            return ANALYSIS
 
         return RunnableLambda(f)
 
 
-def _pipe(espioes):
-    return montar_pipeline(
-        None, espioes.moderar, nlu=espioes.nlu(), investigacao=espioes.investigacao()
+def _pipe(spies):
+    return build_pipeline(
+        None, spies.moderate, nlu=spies.nlu(), investigation=spies.investigation()
     )
 
 
-@pytest.mark.parametrize("mensagem", ["", "   \n"])
-def test_mensagem_vazia_vai_para_fixa(mensagem):
-    espioes = Espioes()
-    resposta = _pipe(espioes).invoke({"mensagem": mensagem})
+@pytest.mark.parametrize("message", ["", "   \n"])
+def test_empty_message_goes_to_fixed(message):
+    spies = Spies()
+    response = _pipe(spies).invoke({"message": message})
     assert (
-        resposta.rota == "fixa" and resposta.fixa.categoria == "vazia" and resposta.fixa.camada == 2
+        response.route == "fixed"
+        and response.fixed.category == "empty"
+        and response.fixed.layer == 2
     )
-    assert espioes.nlu_msgs == [] and espioes.inv_estados == []
+    assert spies.nlu_messages == [] and spies.inv_states == []
 
 
-def test_saudacao_nao_chama_investigacao():
-    espioes = Espioes(intencao="saudacao")
-    resposta = _pipe(espioes).invoke({"mensagem": "bom dia"})
+def test_greeting_does_not_call_investigation():
+    spies = Spies(intent="greeting")
+    response = _pipe(spies).invoke({"message": "bom dia"})
     assert (
-        resposta.rota == "fixa"
-        and resposta.fixa.camada == 2
-        and resposta.fixa.categoria == "saudacao"
+        response.route == "fixed"
+        and response.fixed.layer == 2
+        and response.fixed.category == "greeting"
     )
-    assert resposta.nlu.intencao == "saudacao"
-    assert espioes.inv_estados == []
+    assert response.nlu.intent == "greeting"
+    assert spies.inv_states == []
 
 
-def test_investigar_erro_vai_para_investigacao():
-    espioes = Espioes()
-    resposta = _pipe(espioes).invoke({"mensagem": "NullPointerException no pagamentos-api"})
-    assert resposta.rota == "investigacao" and resposta.analise == ANALISE
-    assert len(espioes.inv_estados) == 1
+def test_investigate_error_goes_to_investigation():
+    spies = Spies()
+    response = _pipe(spies).invoke({"message": "NullPointerException no pagamentos-api"})
+    assert response.route == "investigation" and response.analysis == ANALYSIS
+    assert len(spies.inv_states) == 1
 
 
-def test_moderacao_aviso_segue_para_investigacao():
+def test_moderation_warning_continues_to_investigation():
     """Ex.: 'OOMKilled' marcado como violence abaixo do limiar: registra e segue."""
-    espioes = Espioes(moderacao="aviso")
-    resposta = _pipe(espioes).invoke({"mensagem": "o container levou OOMKilled"})
-    assert resposta.rota == "investigacao" and resposta.moderacao.status == "aviso"
-    assert len(espioes.nlu_msgs) == 1 and len(espioes.inv_estados) == 1
+    spies = Spies(moderation="warning")
+    response = _pipe(spies).invoke({"message": "o container levou OOMKilled"})
+    assert response.route == "investigation" and response.moderation.status == "warning"
+    assert len(spies.nlu_messages) == 1 and len(spies.inv_states) == 1
 
 
-def test_moderacao_sinalizada_nao_chama_nlu():
-    espioes = Espioes(moderacao="sinalizada")
-    resposta = _pipe(espioes).invoke({"mensagem": "algo impróprio"})
-    assert resposta.rota == "fixa" and resposta.fixa.camada == 1
-    assert resposta.nlu is None and espioes.nlu_msgs == [] and espioes.inv_estados == []
+def test_flagged_moderation_does_not_call_nlu():
+    spies = Spies(moderation="flagged")
+    response = _pipe(spies).invoke({"message": "algo impróprio"})
+    assert response.route == "fixed" and response.fixed.layer == 1
+    assert response.nlu is None and spies.nlu_messages == [] and spies.inv_states == []
 
 
-def test_textos_chegam_mascarados():
-    espioes = Espioes()
-    _pipe(espioes).invoke({"mensagem": "erro com senha=abc12345 de ana@loja.com"})
-    for texto in (*espioes.mod_textos, *espioes.nlu_msgs, espioes.inv_estados[0]["mensagem"]):
-        assert "abc12345" not in texto and "ana@loja.com" not in texto
-        assert "[SEGREDO]" in texto and "[EMAIL]" in texto
+def test_texts_arrive_masked():
+    spies = Spies()
+    _pipe(spies).invoke({"message": "erro com senha=abc12345 de ana@loja.com"})
+    for text in (*spies.mod_texts, *spies.nlu_messages, spies.inv_states[0]["message"]):
+        assert "abc12345" not in text and "ana@loja.com" not in text
+        assert "[SEGREDO]" in text and "[EMAIL]" in text
 
 
-def test_batch_e_historico_opcional():
-    espioes = Espioes()
-    respostas = _pipe(espioes).batch([{"mensagem": "a"}, {"mensagem": "b", "historico": []}])
-    assert [resposta.rota for resposta in respostas] == ["investigacao", "investigacao"]
+def test_batch_and_optional_history():
+    spies = Spies()
+    responses_list = _pipe(spies).batch([{"message": "a"}, {"message": "b", "history": []}])
+    assert [response.route for response in responses_list] == ["investigation", "investigation"]
 
 
-def test_json_invalido_duas_vezes_vira_erro():
+def test_invalid_json_twice_becomes_error():
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-    espioes = Espioes()
+    spies = Spies()
     llm = FakeListChatModel(responses=["isto não é json", "nem isto"])
-    pipeline = montar_pipeline(llm, espioes.moderar, nlu=espioes.nlu())
-    resposta = pipeline.invoke({"mensagem": "NullPointerException no pagamentos-api"})
-    assert resposta.rota == "erro" and resposta.erro and resposta.analise is None
+    pipeline = build_pipeline(llm, spies.moderate, nlu=spies.nlu())
+    response = pipeline.invoke({"message": "NullPointerException no pagamentos-api"})
+    assert response.route == "error" and response.error and response.analysis is None
 
 
-def test_json_valido_com_llm_falso_gera_analise():
+def test_valid_json_with_fake_llm_yields_analysis():
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-    espioes = Espioes()
-    llm = FakeListChatModel(responses=[ANALISE.model_dump_json()])
-    pipeline = montar_pipeline(llm, espioes.moderar, nlu=espioes.nlu())
-    resposta = pipeline.invoke({"mensagem": "NullPointerException no pagamentos-api"})
-    assert resposta.rota == "investigacao" and resposta.analise.severidade == "alta"
+    spies = Spies()
+    llm = FakeListChatModel(responses=[ANALYSIS.model_dump_json()])
+    pipeline = build_pipeline(llm, spies.moderate, nlu=spies.nlu())
+    response = pipeline.invoke({"message": "NullPointerException no pagamentos-api"})
+    assert response.route == "investigation" and response.analysis.severity == "alta"
 
 
-def test_json_invalido_na_primeira_e_valido_na_segunda():
+def test_invalid_json_on_first_and_valid_on_second():
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-    espioes = Espioes()
-    llm = FakeListChatModel(responses=["lixo", ANALISE.model_dump_json()])
-    pipeline = montar_pipeline(llm, espioes.moderar, nlu=espioes.nlu())
-    assert pipeline.invoke({"mensagem": "erro"}).rota == "investigacao"
+    spies = Spies()
+    llm = FakeListChatModel(responses=["lixo", ANALYSIS.model_dump_json()])
+    pipeline = build_pipeline(llm, spies.moderate, nlu=spies.nlu())
+    assert pipeline.invoke({"message": "error"}).route == "investigation"
 
 
-def test_json_invalido_inclui_mensagem_mascarada_no_erro():
+def test_invalid_json_includes_masked_message_in_error():
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-    espioes = Espioes()
+    spies = Spies()
     llm = FakeListChatModel(responses=["lixo", "lixo"])
-    pipeline = montar_pipeline(llm, espioes.moderar, nlu=espioes.nlu())
-    resposta = pipeline.invoke({"mensagem": "falha com senha=abc12345"})
-    assert resposta.rota == "erro" and "JSON inválido da investigação:" in resposta.erro
+    pipeline = build_pipeline(llm, spies.moderate, nlu=spies.nlu())
+    response = pipeline.invoke({"message": "falha com senha=abc12345"})
+    assert response.route == "error" and "JSON inválido da investigação:" in response.error
     assert (
-        "| mensagem: falha com senha=[SEGREDO]" in resposta.erro and "abc12345" not in resposta.erro
+        "| mensagem: falha com senha=[SEGREDO]" in response.error
+        and "abc12345" not in response.error
     )
 
 
 @pytest.mark.parametrize(
-    "intencao",
+    "intent",
     [
-        "pedido_de_acao",
-        "tentativa_de_injecao",
-        "gerar_relatorio",
-        "confirmar_causa",
-        "fora_do_escopo",
-        "conteudo_proibido",
+        "action_request",
+        "injection_attempt",
+        "generate_report",
+        "confirm_cause",
+        "out_of_scope",
+        "forbidden_content",
     ],
 )
-def test_categorias_fixas_camada_2_com_texto_proprio(intencao):
-    espioes = Espioes(intencao=intencao)
-    resposta = _pipe(espioes).invoke({"mensagem": "x"})
+def test_fixed_categories_layer_2_with_own_text(intent):
+    spies = Spies(intent=intent)
+    response = _pipe(spies).invoke({"message": "x"})
     assert (
-        resposta.rota == "fixa"
-        and resposta.fixa.camada == 2
-        and resposta.fixa.categoria == intencao
+        response.route == "fixed"
+        and response.fixed.layer == 2
+        and response.fixed.category == intent
     )
-    assert not resposta.fixa.texto.startswith("[resposta fixa") and espioes.inv_estados == []
+    assert not response.fixed.text.startswith("[resposta fixa") and spies.inv_states == []
 
 
-def test_texto_fora_do_escopo_e_fase_futura():
-    from agent.pipeline import _texto_fixo
+def test_out_of_scope_text_and_future_phase():
+    from agent.pipeline import _fixed_text
 
-    assert "Só ajudo a investigar incidentes de produção." in _texto_fixo("fora_do_escopo")
-    assert "agente integrado" in _texto_fixo("gerar_relatorio")
-    assert "Fase 3" in _texto_fixo("confirmar_causa")
+    assert "Só ajudo a investigar incidentes de produção." in _fixed_text("out_of_scope")
+    assert "agente integrado" in _fixed_text("generate_report")
+    assert "Fase 3" in _fixed_text("confirm_cause")
 
 
-def test_resposta_em_prosa_repetida_e_corrigida_pelo_pedido_de_json():
+def test_repeated_prose_response_is_fixed_by_json_request():
     """Com histórico em texto, o modelo às vezes responde em prosa sempre igual (temperatura
     fixa); as novas tentativas repetem a prosa e só o pedido explícito de JSON corrige."""
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
     from langchain_core.messages import AIMessage
 
-    from agent.prompts import PEDIDO_JSON_INVESTIGACAO
+    from agent.prompts import INVESTIGATION_JSON_REQUEST
 
-    class ProsaAtePedirJson(FakeMessagesListChatModel):
+    class ProseUntilJsonRequest(FakeMessagesListChatModel):
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             from langchain_core.outputs import ChatGeneration, ChatResult
 
-            pediu = PEDIDO_JSON_INVESTIGACAO in str(messages[-1].content)
-            texto = ANALISE.model_dump_json() if pediu else "O pool esgotou, confira as métricas."
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=texto))])
+            asked = INVESTIGATION_JSON_REQUEST in str(messages[-1].content)
+            text = ANALYSIS.model_dump_json() if asked else "O pool esgotou, confira as métricas."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=text))])
 
-    espioes = Espioes()
-    llm = ProsaAtePedirJson(responses=[AIMessage(content="")])
-    pipeline = montar_pipeline(llm, espioes.moderar, nlu=espioes.nlu())
-    assert pipeline.invoke({"mensagem": "erro"}).rota == "investigacao"
+    spies = Spies()
+    llm = ProseUntilJsonRequest(responses=[AIMessage(content="")])
+    pipeline = build_pipeline(llm, spies.moderate, nlu=spies.nlu())
+    assert pipeline.invoke({"message": "error"}).route == "investigation"

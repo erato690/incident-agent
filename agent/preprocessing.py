@@ -2,60 +2,60 @@
 
 import re
 
-from agent.schemas import ErroPreprocessado, ImpressaoDigital
+from agent.schemas import Fingerprint, PreprocessedError
 
-LIMITE = 4000
-SERVICOS = ("pedidos-api", "pagamentos-api", "estoque-worker", "auth-api")
+LIMIT = 4000
+SERVICES = ("pedidos-api", "pagamentos-api", "estoque-worker", "auth-api")
 _LIB_JAVA = ("java.", "javax.", "jdk.", "sun.", "org.springframework")
 _FRAME_JAVA = re.compile(r"^\s*at\s+(?:[\w.$]+/)?([\w.$<>]+)\(.*\)\s*$")
 _FRAME_PY = re.compile(r'^\s*File "([^"]+)", line \d+')
 _LIB_PY = ("site-packages", "node_modules")
-_EXCECAO = re.compile(r"\b(\w*(?:Exception|Error|Killed))\b")
+_EXCEPTION = re.compile(r"\b(\w*(?:Exception|Error|Killed))\b")
 
 
-def _tipo_frame(linha: str) -> str | None:
+def _frame_kind(line: str) -> str | None:
     """Devolve 'lib', 'app' ou None (linha que não é frame)."""
-    if _FRAME_JAVA.match(linha):
-        classe = linha.split("at ", 1)[1].lstrip()
-        classe = classe.split("/", 1)[-1]
-        return "lib" if classe.startswith(_LIB_JAVA) else "app"
-    frame_python = _FRAME_PY.match(linha)
-    if frame_python:
-        arquivo = frame_python.group(1)
-        return "lib" if any(prefixo in arquivo for prefixo in _LIB_PY) else "app"
+    if _FRAME_JAVA.match(line):
+        class_name = line.split("at ", 1)[1].lstrip()
+        class_name = class_name.split("/", 1)[-1]
+        return "lib" if class_name.startswith(_LIB_JAVA) else "app"
+    python_frame = _FRAME_PY.match(line)
+    if python_frame:
+        file = python_frame.group(1)
+        return "lib" if any(prefix in file for prefix in _LIB_PY) else "app"
     return None
 
 
-def _limpar(texto: str) -> tuple[list[str], str | None]:
+def _clear(text: str) -> tuple[list[str], str | None]:
     """Remove frames de biblioteca e repetidos; devolve linhas e o primeiro frame da aplicação."""
-    saida, primeiro, visto_app, pular_codigo = [], None, False, False
-    for linha in texto.splitlines():
-        if pular_codigo and not _FRAME_PY.match(linha) and linha.startswith((" ", "\t")):
-            pular_codigo = False
+    output_value, first_item, seen_app, skip_code = [], None, False, False
+    for line in text.splitlines():
+        if skip_code and not _FRAME_PY.match(line) and line.startswith((" ", "\t")):
+            skip_code = False
             continue
-        pular_codigo = False
-        tipo = _tipo_frame(linha)
-        if tipo is None:
-            visto_app = False
-            saida.append(linha)
-        elif tipo == "lib":
-            pular_codigo = bool(_FRAME_PY.match(linha))
-        elif not visto_app:
-            visto_app = True
-            primeiro = primeiro or linha.strip().removeprefix("at ")
-            saida.append(linha)
-    return saida, primeiro
+        skip_code = False
+        kind = _frame_kind(line)
+        if kind is None:
+            seen_app = False
+            output_value.append(line)
+        elif kind == "lib":
+            skip_code = bool(_FRAME_PY.match(line))
+        elif not seen_app:
+            seen_app = True
+            first_item = first_item or line.strip().removeprefix("at ")
+            output_value.append(line)
+    return output_value, first_item
 
 
-def preprocessar(texto: str, servico: str | None = None) -> ErroPreprocessado:
+def preprocess(text: str, service: str | None = None) -> PreprocessedError:
     """Limpa o stack trace, limita a 4.000 caracteres e extrai a impressão digital."""
-    linhas, primeiro = _limpar(texto)
-    limpo = "\n".join(linhas)[:LIMITE]
-    excecao = _EXCECAO.search(limpo)
-    achado = next((nome for nome in SERVICOS if nome in texto), None)
-    impressao = ImpressaoDigital(
-        excecao=excecao.group(1) if excecao else None,
-        primeiro_frame=primeiro,
-        servico=servico or achado,
+    lines, first_item = _clear(text)
+    cleaned = "\n".join(lines)[:LIMIT]
+    exception_value = _EXCEPTION.search(cleaned)
+    finding = next((name for name in SERVICES if name in text), None)
+    printout = Fingerprint(
+        exception_value=exception_value.group(1) if exception_value else None,
+        first_frame=first_item,
+        service=service or finding,
     )
-    return ErroPreprocessado(impressao=impressao, texto_limpo=limpo)
+    return PreprocessedError(printout=printout, clean_text=cleaned)

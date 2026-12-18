@@ -1,227 +1,229 @@
-"""Fase 4 no pipeline: confirmar_fato vai ao Registrador de fato; ações vão para a análise."""
+"""Fase 4 no pipeline: confirm_fact vai ao Registrador de fato; ações vão para a análise."""
 
 from datetime import datetime, timedelta
 
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.runnables import RunnableLambda
 
-from agent.memory import MemoriaLongoPrazo
-from agent.pipeline import montar_pipeline
-from agent.prompts import SISTEMA_NLU
-from agent.react_agent import SISTEMA_REGISTRO_FATO, montar_registrador
+from agent.memory import LongTermMemory
+from agent.pipeline import build_pipeline
+from agent.prompts import SYSTEM_NLU
+from agent.react_agent import SYSTEM_RECORD_FACT, build_recorder
 from agent.schemas import (
-    AcaoSugerida,
-    AnaliseNLU,
-    ContextoTurno,
-    ResultadoInvestigacao,
-    ResultadoModeracao,
+    InvestigationResult,
+    ModerationResult,
+    NluAnalysis,
+    SuggestedAction,
+    TurnContext,
 )
-from agent.tools import CHAVE_CONTEXTO, montar_ferramentas_fato
-from tests.fakes import chamada, roteiro
-from tests.test_routing import ANALISE
+from agent.tools import CONTEXT_KEY, build_fact_tools
+from tests.fakes import call, script
+from tests.test_routing import ANALYSIS
 
-AGORA = datetime(2026, 11, 5, 12, 0)
-MENSAGEM = "Confirmado: o limite do PagaFácil é 100 requisições por minuto"
-FECHO = "Always answer in Brazilian Portuguese."
-
-
-def _nlu(intencao="confirmar_fato", servico=None):
-    return RunnableLambda(lambda estado: AnaliseNLU(intencao=intencao, servico=servico))
+NOW = datetime(2026, 11, 5, 12, 0)
+MESSAGE = "Confirmado: o limite do PagaFácil é 100 requisições por minuto"
+CLOSING = "Always answer in Brazilian Portuguese."
 
 
-def _memoria():
-    return MemoriaLongoPrazo(DeterministicFakeEmbedding(size=64), agora=lambda: AGORA)
+def _nlu(intent="confirm_fact", service=None):
+    return RunnableLambda(lambda state_data: NluAnalysis(intent=intent, service=service))
 
 
-def _gravacao(assunto="PagaFácil", fato="O limite é 100 requisições por minuto"):
-    return chamada("gravar_fato", {"assunto": assunto, "fato": fato})
+def _memory():
+    return LongTermMemory(DeterministicFakeEmbedding(size=64), now=lambda: NOW)
 
 
-def _pipe(memoria, modelo=None, nlu=None, investigacao=None, registro_fato=True):
-    registro = None
-    if registro_fato:
-        modelo = modelo or roteiro(_gravacao(), "Registrei.")
-        registro = montar_registrador(
-            modelo, montar_ferramentas_fato(memoria), system_prompt=SISTEMA_REGISTRO_FATO
+def _recording(subject="PagaFácil", fact="O limite é 100 requisições por minuto"):
+    return call("record_fact", {"subject": subject, "fact": fact})
+
+
+def _pipe(memory, model_name=None, nlu=None, investigation=None, fact_record=True):
+    turn_log = None
+    if fact_record:
+        model_name = model_name or script(_recording(), "Registrei.")
+        turn_log = build_recorder(
+            model_name, build_fact_tools(memory), system_prompt=SYSTEM_RECORD_FACT
         )
-    return montar_pipeline(
+    return build_pipeline(
         None,
-        lambda texto: ResultadoModeracao(status="ok"),
+        lambda text: ModerationResult(status="ok"),
         nlu=nlu or _nlu(),
-        investigacao=investigacao or RunnableLambda(lambda estado: ANALISE),
-        memoria=memoria,
-        registro=RunnableLambda(lambda estado: "não usado"),
-        registro_fato=registro,
+        investigation=investigation or RunnableLambda(lambda state_data: ANALYSIS),
+        memory=memory,
+        turn_log=RunnableLambda(lambda state_data: "não usado"),
+        fact_record=turn_log,
     )
 
 
-def test_prompt_nlu_reconhece_confirmar_fato_distinto_de_confirmar_causa():
-    assert "confirmar_fato" in SISTEMA_NLU and "confirmar_causa" in SISTEMA_NLU
-    assert "limite" in SISTEMA_NLU and SISTEMA_NLU.rstrip().endswith(FECHO)
+def test_nlu_prompt_recognizes_confirm_fact_distinct_from_confirm_cause():
+    assert "confirm_fact" in SYSTEM_NLU and "confirm_cause" in SYSTEM_NLU
+    assert "limit" in SYSTEM_NLU and SYSTEM_NLU.rstrip().endswith(CLOSING)
 
 
-def test_sistema_do_registrador_de_fato_em_ingles():
-    assert "gravar_fato" in SISTEMA_REGISTRO_FATO and "exactly once" in SISTEMA_REGISTRO_FATO
-    assert SISTEMA_REGISTRO_FATO.rstrip().endswith(FECHO)
+def test_fact_recorder_system_in_english():
+    assert "record_fact" in SYSTEM_RECORD_FACT and "exactly once" in SYSTEM_RECORD_FACT
+    assert SYSTEM_RECORD_FACT.rstrip().endswith(CLOSING)
 
 
-def test_confirmar_fato_grava_na_wiki_e_responde_rota_memoria():
-    memoria = _memoria()
-    resposta = _pipe(memoria).invoke({"mensagem": MENSAGEM})  # sem incidente nem sessão
-    assert resposta.rota == "memoria" and resposta.episodio is None
-    assert resposta.fato.assunto == "PagaFácil" and resposta.fato.fonte == "usuario"
-    validade = (AGORA + timedelta(days=90)).strftime("%Y-%m-%d")
-    assert resposta.fixa.texto == (
+def test_confirm_fact_records_in_wiki_and_responds_memory_route():
+    memory = _memory()
+    response = _pipe(memory).invoke({"message": MESSAGE})  # sem incidente nem sessão
+    assert response.route == "memory" and response.episode is None
+    assert response.fact.subject == "PagaFácil" and response.fact.source == "user"
+    validity = (NOW + timedelta(days=90)).strftime("%Y-%m-%d")
+    assert response.fixed.text == (
         "Fato registrado na wiki: PagaFácil: O limite é 100 requisições por minuto "
-        f"(fonte: usuário, válido até {validade})."
+        f"(fonte: usuário, válido até {validity})."
     )
-    assert [p.ferramenta for p in resposta.trajetoria] == ["gravar_fato"]
-    assert memoria.consultar_fatos_semanticos("pagafácil", "limite")
+    assert [p.tool_name for p in response.trajectory] == ["record_fact"]
+    assert memory.query_semantic_facts("pagafácil", "limit")
 
 
-def test_sem_gravar_vira_rota_erro_legivel():
-    memoria = _memoria()
-    resposta = _pipe(memoria, modelo=roteiro("Pronto, registrei.")).invoke({"mensagem": MENSAGEM})
-    assert resposta.rota == "erro" and resposta.fato is None
-    assert "nada foi registrado" in resposta.erro and "gravar_fato" in resposta.erro
-    assert memoria.consultar_fatos_semanticos("PagaFácil", "limite") == []
+def test_without_recording_becomes_readable_error_route():
+    memory = _memory()
+    response = _pipe(memory, model_name=script("Pronto, registrei.")).invoke({"message": MESSAGE})
+    assert response.route == "error" and response.fact is None
+    assert "nada foi registrado" in response.error and "record_fact" in response.error
+    assert memory.query_semantic_facts("PagaFácil", "limit") == []
 
 
-def test_falha_do_registrador_vira_rota_erro():
-    def quebra(estado):
+def test_recorder_failure_becomes_error_route():
+    def crash(state_data):
         raise RuntimeError("modelo fora do ar")
 
-    pipe = montar_pipeline(
+    pipe = build_pipeline(
         None,
-        lambda t: ResultadoModeracao(status="ok"),
+        lambda t: ModerationResult(status="ok"),
         nlu=_nlu(),
-        investigacao=RunnableLambda(str),
-        memoria=_memoria(),
-        registro=RunnableLambda(lambda estado: "não usado"),
-        registro_fato=RunnableLambda(quebra),
+        investigation=RunnableLambda(str),
+        memory=_memory(),
+        turn_log=RunnableLambda(lambda state_data: "não usado"),
+        fact_record=RunnableLambda(crash),
     )
-    saida = pipe.invoke({"mensagem": MENSAGEM})
-    assert saida.rota == "erro" and "modelo fora do ar" in saida.erro
+    output_value = pipe.invoke({"message": MESSAGE})
+    assert output_value.route == "error" and "modelo fora do ar" in output_value.error
 
 
-def test_segredo_na_mensagem_nao_chega_ao_modelo():
-    modelo = roteiro(_gravacao(), "ok")
-    _pipe(_memoria(), modelo=modelo).invoke({"mensagem": MENSAGEM + " token=abc123"})
-    assert all("abc123" not in str(msg.content) for msg in modelo.chamadas[0])
+def test_secret_in_message_does_not_reach_model():
+    model_name = script(_recording(), "ok")
+    _pipe(_memory(), model_name=model_name).invoke({"message": MESSAGE + " token=abc123"})
+    assert all("abc123" not in str(msg.content) for msg in model_name.calls[0])
 
 
-def test_gravar_fato_fora_da_confirmacao_e_recusado():
-    memoria = _memoria()
-    ferramentas = montar_ferramentas_fato(memoria)
-    contexto = ContextoTurno(intencao="investigar_erro")
-    saida = ferramentas[0].invoke(
-        {"assunto": "X", "fato": "y"}, {"configurable": {CHAVE_CONTEXTO: contexto}}
+def test_record_fact_outside_confirmation_is_refused():
+    memory = _memory()
+    tools = build_fact_tools(memory)
+    context = TurnContext(intent="investigate_error")
+    output_value = tools[0].invoke(
+        {"subject": "X", "fact": "y"}, {"configurable": {CONTEXT_KEY: context}}
     )
-    assert "nada foi gravado" in saida and contexto.fato_gravado is None
+    assert "nada foi gravado" in output_value and context.recorded_fact is None
 
 
-def test_sem_memoria_confirmar_fato_e_resposta_fixa():
-    pipe = montar_pipeline(
+def test_without_memory_confirm_fact_is_fixed_response():
+    pipe = build_pipeline(
         None,
-        lambda t: ResultadoModeracao(status="ok"),
+        lambda t: ModerationResult(status="ok"),
         nlu=_nlu(),
-        investigacao=RunnableLambda(str),
+        investigation=RunnableLambda(str),
     )
-    resposta = pipe.invoke({"mensagem": MENSAGEM})
-    assert resposta.rota == "fixa" and resposta.fixa.categoria == "confirmar_fato"
-    assert resposta.fixa.texto == "Para guardar fatos preciso da memória de longo prazo ligada."
+    response = pipe.invoke({"message": MESSAGE})
+    assert response.route == "fixed" and response.fixed.category == "confirm_fact"
+    assert response.fixed.text == "Para guardar fatos preciso da memória de longo prazo ligada."
 
 
-def test_confirmar_causa_sem_memoria_nao_mudou():
-    pipe = montar_pipeline(
+def test_confirm_cause_without_memory_unchanged():
+    pipe = build_pipeline(
         None,
-        lambda t: ResultadoModeracao(status="ok"),
-        nlu=_nlu("confirmar_causa"),
-        investigacao=RunnableLambda(str),
+        lambda t: ModerationResult(status="ok"),
+        nlu=_nlu("confirm_cause"),
+        investigation=RunnableLambda(str),
     )
-    assert pipe.invoke({"mensagem": "confirmado: deploy"}).fixa.categoria == "confirmar_causa"
+    assert pipe.invoke({"message": "confirmado: deploy"}).fixed.category == "confirm_cause"
 
 
 # --- ações sugeridas copiadas do contexto para a análise -------------------------------------
 
-ACAO = AcaoSugerida(acao="Aguardar o fim do REINDEX", motivo="bloqueia a tabela", risco="baixo")
+ACTION = SuggestedAction(action="Aguardar o fim do REINDEX", reason="bloqueia a tabela", risk="low")
 
 
-def _investigacao_que_sugere(com_resultado=False):
-    def investiga(estado, config):
-        contexto = config["configurable"][CHAVE_CONTEXTO]
-        contexto.acoes_sugeridas = [ACAO]
-        if com_resultado:
-            return ResultadoInvestigacao(analise=ANALISE, trajetoria=[])
-        return ANALISE
+def _investigation_that_suggests(with_result=False):
+    def investigates(state_data, config):
+        context = config["configurable"][CONTEXT_KEY]
+        context.suggested_actions = [ACTION]
+        if with_result:
+            return InvestigationResult(analysis=ANALYSIS, trajectory=[])
+        return ANALYSIS
 
-    return RunnableLambda(investiga)
-
-
-def test_acoes_do_contexto_vao_para_a_analise_com_memoria():
-    pipe = _pipe(_memoria(), nlu=_nlu("investigar_erro"), investigacao=_investigacao_que_sugere())
-    resposta = pipe.invoke({"mensagem": "pedidos lentos"})
-    assert resposta.rota == "investigacao" and resposta.analise.acoes_sugeridas == [ACAO]
-    assert resposta.analise.acoes_sugeridas[0].status == "sugerida (não executada)"
+    return RunnableLambda(investigates)
 
 
-def test_acoes_do_contexto_vao_para_a_analise_sem_memoria():
-    pipe = montar_pipeline(
-        None,
-        lambda t: ResultadoModeracao(status="ok"),
-        nlu=_nlu("investigar_erro"),
-        investigacao=_investigacao_que_sugere(com_resultado=True),
+def test_context_actions_go_to_analysis_with_memory():
+    pipe = _pipe(
+        _memory(), nlu=_nlu("investigate_error"), investigation=_investigation_that_suggests()
     )
-    resposta = pipe.invoke({"mensagem": "pedidos lentos"})
-    assert resposta.analise.acoes_sugeridas == [ACAO]
+    response = pipe.invoke({"message": "pedidos lentos"})
+    assert response.route == "investigation" and response.analysis.suggested_actions == [ACTION]
+    assert response.analysis.suggested_actions[0].status == "sugerida (não executada)"
 
 
-def test_sem_sugerir_acao_a_analise_fica_igual():
-    pipe = montar_pipeline(
+def test_context_actions_go_to_analysis_without_memory():
+    pipe = build_pipeline(
         None,
-        lambda t: ResultadoModeracao(status="ok"),
-        nlu=_nlu("investigar_erro"),
-        investigacao=RunnableLambda(lambda estado: ANALISE),
+        lambda t: ModerationResult(status="ok"),
+        nlu=_nlu("investigate_error"),
+        investigation=_investigation_that_suggests(with_result=True),
     )
-    resposta = pipe.invoke({"mensagem": "pedidos lentos"})
-    assert resposta.analise == ANALISE and resposta.analise.acoes_sugeridas == []
+    response = pipe.invoke({"message": "pedidos lentos"})
+    assert response.analysis.suggested_actions == [ACTION]
 
 
-def test_citar_fatos_poe_fonte_e_data_na_hipotese_com_mais_palavras_em_comum():
+def test_without_suggest_action_analysis_stays_same():
+    pipe = build_pipeline(
+        None,
+        lambda t: ModerationResult(status="ok"),
+        nlu=_nlu("investigate_error"),
+        investigation=RunnableLambda(lambda state_data: ANALYSIS),
+    )
+    response = pipe.invoke({"message": "pedidos lentos"})
+    assert response.analysis == ANALYSIS and response.analysis.suggested_actions == []
+
+
+def test_cite_facts_adds_source_and_date_to_hypothesis_with_most_common_words():
     from datetime import datetime
 
-    from agent.pipeline import citar_fatos
-    from agent.schemas import AnaliseIncidente, FatoSemantico
+    from agent.pipeline import cite_facts
+    from agent.schemas import IncidentAnalysis, SemanticFact
 
-    analise = AnaliseIncidente(
-        severidade="alta",
-        categoria="dependencia_externa",
-        servico="pagamentos-api",
-        resumo="r",
-        hipoteses=[
+    analysis = IncidentAnalysis(
+        severity="alta",
+        category="dependencia_externa",
+        service="pagamentos-api",
+        summary="r",
+        hypotheses=[
             {
-                "causa": "tráfego estourou o limite de requisições do PagaFácil",
-                "confianca": 0.8,
-                "evidencia": "buscar_logs: 429",
+                "cause": "tráfego estourou o limite de requisições do PagaFácil",
+                "confidence": 0.8,
+                "evidence": "search_logs: 429",
             },
-            {"causa": "deploy recente", "confianca": 0.1, "evidencia": "listar_deploys: nenhum"},
+            {"cause": "deploy recente", "confidence": 0.1, "evidence": "list_deploys: nenhum"},
         ],
-        proximos_passos=["x"],
+        next_steps=["x"],
     )
-    fato = FatoSemantico(
-        assunto="PagaFácil",
-        fato="A API do PagaFácil aceita 100 requisições por minuto por conta.",
-        fonte="documentacao",
-        verificado_em=datetime(2026, 11, 5, 12, 0),
+    fact = SemanticFact(
+        subject="PagaFácil",
+        fact="A API do PagaFácil aceita 100 requisições por minuto por conta.",
+        source="documentation",
+        verified_at=datetime(2026, 11, 5, 12, 0),
     )
-    citada = citar_fatos(analise, [fato, fato])
-    evidencia = citada.hipoteses[0].evidencia
-    assert evidencia.count("consultar_wiki: PagaFácil:") == 1
-    assert "(fonte documentacao, verificado em 2026-11-05)" in evidencia
-    assert "consultar_wiki" not in (citada.hipoteses[1].evidencia or "")
+    cited = cite_facts(analysis, [fact, fact])
+    evidence = cited.hypotheses[0].evidence
+    assert evidence.count("query_wiki: PagaFácil:") == 1
+    assert "(fonte documentacao, verificado em 2026-11-05)" in evidence
+    assert "query_wiki" not in (cited.hypotheses[1].evidence or "")
 
 
-def test_prompt_nlu_separa_resumo_da_conversa_do_post_mortem():
-    texto = " ".join(SISTEMA_NLU.split())
-    assert '"resume o que sabemos até aqui" -> investigar_erro' in texto
-    assert "dado_faltante is only for information that ONLY the engineer knows" in texto
+def test_nlu_prompt_separates_conversation_summary_from_postmortem():
+    text = " ".join(SYSTEM_NLU.split())
+    assert '"resume o que sabemos até aqui" -> investigate_error' in text
+    assert "missing_data is only for information that ONLY the engineer knows" in text

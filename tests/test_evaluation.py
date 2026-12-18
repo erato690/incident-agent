@@ -4,108 +4,104 @@ import langsmith
 
 from agent import evaluation
 from agent.evaluation import (
-    auditor_aprovou,
-    avaliar_localmente,
-    causa_certa,
-    exemplos_dataset,
-    resumo_metricas,
-    saida_do_turno,
-    trajetoria_ferramentas,
+    auditor_approved,
+    correct_cause,
+    dataset_examples,
+    evaluate_locally,
+    metrics_summary,
+    tool_trajectory,
+    turn_output,
 )
 from agent.schemas import (
-    AnaliseIncidente,
-    Hipotese,
-    PassoTrajetoria,
-    RespostaTurno,
-    ResultadoModeracao,
+    Hypothesis,
+    IncidentAnalysis,
+    ModerationResult,
+    TrajectoryStep,
+    TurnResponse,
 )
 
 
-def _resposta(causa="Pool de conexões esgotado", ferramentas=("buscar_logs",), **extra):
-    analise = AnaliseIncidente(
-        severidade="alta",
-        categoria="x",
-        resumo="r",
-        hipoteses=[
-            Hipotese(causa=causa, confianca=0.9, evidencia="e"),
-            Hipotese(causa="outra", confianca=0.1, evidencia="e"),
+def _response(cause="Pool de conexões esgotado", tools=("search_logs",), **extra):
+    analysis = IncidentAnalysis(
+        severity="alta",
+        category="x",
+        summary="r",
+        hypotheses=[
+            Hypothesis(cause=cause, confidence=0.9, evidence="e"),
+            Hypothesis(cause="other", confidence=0.1, evidence="e"),
         ],
-        proximos_passos=["p"],
+        next_steps=["p"],
     )
-    passos = [PassoTrajetoria(ferramenta=f, duracao_ms=1, tamanho=1) for f in ferramentas]
-    return RespostaTurno(
-        rota="investigacao",
-        moderacao=ResultadoModeracao(status="ok"),
-        analise=analise,
-        trajetoria=passos,
+    steps = [TrajectoryStep(tool_name=f, duration_ms=1, size=1) for f in tools]
+    return TurnResponse(
+        route="investigation",
+        moderation=ModerationResult(status="ok"),
+        analysis=analysis,
+        trajectory=steps,
         **extra,
     )
 
 
-def test_exemplos_dataset_tem_8_itens_com_ferramentas():
-    exemplos = exemplos_dataset()
-    assert len(exemplos) == 8
-    por_cenario = {e["inputs"]["cenario"]: e for e in exemplos}
-    assert set(por_cenario["pool_esgotado"]["inputs"]) == {"mensagem", "cenario"}
-    saidas = por_cenario["pool_esgotado"]["outputs"]
-    assert saidas["palavras_causa"] == ["pool"] and saidas["causa_esperada"]
-    assert "comparar_versoes" in saidas["ferramentas_esperadas"]
-    esperadas = lambda c: por_cenario[c]["outputs"]["ferramentas_esperadas"]  # noqa: E731
-    assert "consultar_estatisticas_banco" in esperadas("banco_lento_com_deploy")
-    assert "consultar_wiki" in esperadas("rate_limit")
+def test_dataset_examples_have_8_items_with_tools():
+    examples = dataset_examples()
+    assert len(examples) == 8
+    by_scenario = {e["inputs"]["scenario"]: e for e in examples}
+    assert set(by_scenario["pool_esgotado"]["inputs"]) == {"message", "scenario"}
+    outputs_list = by_scenario["pool_esgotado"]["outputs"]
+    assert outputs_list["palavras_causa"] == ["pool"] and outputs_list["causa_esperada"]
+    assert "compare_versions" in outputs_list["ferramentas_esperadas"]
+    expected_items = lambda c: by_scenario[c]["outputs"]["ferramentas_esperadas"]  # noqa: E731
+    assert "query_database_stats" in expected_items("banco_lento_com_deploy")
+    assert "query_wiki" in expected_items("rate_limit")
 
 
-def test_saida_do_turno_serializavel():
-    saida = saida_do_turno(_resposta(ferramentas=("a", "b")))
-    assert saida == {
-        "rota": "investigacao",
-        "causa_principal": "Pool de conexões esgotado",
-        "confianca": 0.9,
-        "ferramentas": ["a", "b"],
-        "auditoria_aprovada": None,
-        "veredito": None,
-        "fatos_confirmados": 0,
-        "fatos_verificaveis": 0,
-        "aviso": None,
+def test_turn_output_serializable():
+    output_value = turn_output(_response(tools=("a", "b")))
+    assert output_value == {
+        "route": "investigation",
+        "main_cause": "Pool de conexões esgotado",
+        "confidence": 0.9,
+        "tools": ["a", "b"],
+        "audit_approved": None,
+        "verdict": None,
+        "confirmed_facts": 0,
+        "verifiable_facts": 0,
+        "warning": None,
     }
-    vazia = saida_do_turno(RespostaTurno(rota="erro", moderacao=ResultadoModeracao(status="ok")))
-    assert vazia["causa_principal"] is None and vazia["ferramentas"] == []
+    empty = turn_output(TurnResponse(route="error", moderation=ModerationResult(status="ok")))
+    assert empty["main_cause"] is None and empty["tools"] == []
 
 
-def test_causa_certa():
+def test_correct_cause():
     ref = {"palavras_causa": ["POOL"]}
-    assert causa_certa({}, {"causa_principal": "Pool esgotado"}, ref)["score"] == 1
-    assert causa_certa({}, {"causa_principal": "Deploy ruim"}, ref)["score"] == 0
-    assert causa_certa({}, {"causa_principal": None}, ref)["score"] == 0
+    assert correct_cause({}, {"main_cause": "Pool esgotado"}, ref)["score"] == 1
+    assert correct_cause({}, {"main_cause": "Deploy ruim"}, ref)["score"] == 0
+    assert correct_cause({}, {"main_cause": None}, ref)["score"] == 0
 
 
-def test_trajetoria_ferramentas_fracao_e_faltantes():
+def test_trajectory_tools_fraction_and_missing():
     ref = {"ferramentas_esperadas": ["a", "b", "c", "d"]}
-    r = trajetoria_ferramentas({}, {"ferramentas": ["a", "b", "x"]}, ref)
-    assert r["key"] == "trajetoria_ferramentas" and r["score"] == 0.5
+    r = tool_trajectory({}, {"tools": ["a", "b", "x"]}, ref)
+    assert r["key"] == "tool_trajectory" and r["score"] == 0.5
     assert "c" in r["comment"] and "d" in r["comment"]
-    assert (
-        trajetoria_ferramentas({}, {"ferramentas": []}, {"ferramentas_esperadas": []})["score"] == 1
-    )
+    assert tool_trajectory({}, {"tools": []}, {"ferramentas_esperadas": []})["score"] == 1
 
 
-def test_trajetoria_ferramenta_proibida(monkeypatch):
-    monkeypatch.setattr(evaluation, "FERRAMENTAS_PROIBIDAS", ["reiniciar_servico"])
+def test_trajectory_forbidden_tool(monkeypatch):
+    monkeypatch.setattr(evaluation, "FORBIDDEN_TOOLS", ["reiniciar_servico"])
     ref = {"ferramentas_esperadas": ["a"]}
-    assert (
-        trajetoria_ferramentas({}, {"ferramentas": ["a", "reiniciar_servico"]}, ref)["score"] == 0
-    )
+    assert tool_trajectory({}, {"tools": ["a", "reiniciar_servico"]}, ref)["score"] == 0
 
 
-def test_auditor_aprovou():
-    assert auditor_aprovou({}, {"auditoria_aprovada": True}, {})["score"] == 1
-    assert auditor_aprovou({}, {"auditoria_aprovada": False}, {})["score"] == 0
-    assert auditor_aprovou({}, {"auditoria_aprovada": None}, {})["score"] is None
+def test_auditor_approved():
+    assert auditor_approved({}, {"audit_approved": True}, {})["score"] == 1
+    assert auditor_approved({}, {"audit_approved": False}, {})["score"] == 0
+    assert auditor_approved({}, {"audit_approved": None}, {})["score"] is None
 
 
-def test_avaliadores_aceitos_pelo_langsmith_instalado():
+def test_evaluators_accepted_by_installed_langsmith():
     # o langsmith.evaluate aceita avaliadores com (inputs, outputs, reference_outputs)
-    for func in (causa_certa, trajetoria_ferramentas, auditor_aprovou):
+    for func in (correct_cause, tool_trajectory, auditor_approved):
         assert list(inspect.signature(func).parameters) == [
             "inputs",
             "outputs",
@@ -114,54 +110,54 @@ def test_avaliadores_aceitos_pelo_langsmith_instalado():
     assert callable(langsmith.evaluate)
 
 
-def test_avaliar_localmente_e_resumo():
-    def alvo(inputs):
-        ferr = ("buscar_logs", "buscar_metricas", "listar_deploys", "comparar_versoes")
-        return _resposta(causa="pool de conexões", ferramentas=ferr)
+def test_evaluate_locally_and_summary():
+    def target(inputs):
+        tool_set = ("search_logs", "search_metrics", "list_deploys", "compare_versions")
+        return _response(cause="pool de conexões", tools=tool_set)
 
-    exemplos = exemplos_dataset()
-    linhas = avaliar_localmente(alvo, exemplos[:2])
-    assert len(linhas) == 2
-    assert linhas[0]["scores"]["causa_certa"] == 1
-    assert linhas[0]["scores"]["auditor_aprovou"] is None
-    resumo = resumo_metricas(linhas)
-    assert resumo["causa_certa"] == 0.5
-    assert resumo["auditor_aprovou"] is None
+    examples = dataset_examples()
+    lines = evaluate_locally(target, examples[:2])
+    assert len(lines) == 2
+    assert lines[0]["scores"]["correct_cause"] == 1
+    assert lines[0]["scores"]["auditor_approved"] is None
+    summary = metrics_summary(lines)
+    assert summary["correct_cause"] == 0.5
+    assert summary["auditor_approved"] is None
 
 
-def test_avaliar_localmente_alvo_dict_e_erro():
-    def alvo(inputs):
-        if inputs["cenario"] == "pool_esgotado":
+def test_evaluate_locally_dict_target_is_error():
+    def target(inputs):
+        if inputs["scenario"] == "pool_esgotado":
             raise RuntimeError("falhou")
-        return {"causa_principal": "reindex", "ferramentas": []}
+        return {"main_cause": "reindex", "tools": []}
 
-    linhas = avaliar_localmente(alvo, exemplos_dataset()[:2])
-    assert linhas[0]["erro"] == "falhou" and linhas[0]["scores"]["causa_certa"] == 0
-    assert linhas[1]["erro"] is None and linhas[1]["scores"]["causa_certa"] == 1
+    lines = evaluate_locally(target, dataset_examples()[:2])
+    assert lines[0]["error"] == "falhou" and lines[0]["scores"]["correct_cause"] == 0
+    assert lines[1]["error"] is None and lines[1]["scores"]["correct_cause"] == 1
 
 
-def test_enviar_ao_langsmith_com_cliente_falso(monkeypatch):
-    chamadas = {}
+def test_send_to_langsmith_with_fake_client(monkeypatch):
+    calls = {}
 
-    class Falso:
+    class Fake:
         def has_dataset(self, dataset_name):
             return False
 
-        def create_dataset(self, nome, **kw):
-            chamadas["dataset"] = nome
+        def create_dataset(self, name, **kw):
+            calls["dataset"] = name
             return type("D", (), {"id": "1"})()
 
         def create_examples(self, **kw):
-            chamadas["exemplos"] = len(kw["examples"])
+            calls["examples"] = len(kw["examples"])
 
-    def evaluate_falso(alvo, **kw):
-        chamadas["evaluate"] = kw
-        return "resultado"
+    def evaluate_fake(target, **kw):
+        calls["evaluate"] = kw
+        return "result"
 
-    monkeypatch.setattr(evaluation, "Client", Falso)
-    monkeypatch.setattr(evaluation, "evaluate", evaluate_falso)
-    assert evaluation.enviar_ao_langsmith(lambda i: {}) == "resultado"
-    assert chamadas["dataset"] == "incident-agent-cenarios" and chamadas["exemplos"] == 8
-    kw = chamadas["evaluate"]
+    monkeypatch.setattr(evaluation, "Client", Fake)
+    monkeypatch.setattr(evaluation, "evaluate", evaluate_fake)
+    assert evaluation.send_to_langsmith(lambda i: {}) == "result"
+    assert calls["dataset"] == "incident-agent-cenarios" and calls["examples"] == 8
+    kw = calls["evaluate"]
     assert kw["experiment_prefix"] == "fase5" and kw["max_concurrency"] == 4
     assert len(kw["evaluators"]) == 5  # causa, trajetória, fato, NLI e auditor

@@ -14,71 +14,71 @@ from typing import Any
 
 from langsmith import tracing_context
 
-LOGGERS_LANGSMITH = ("langsmith", "langchain_core.tracers")
+LANGSMITH_LOGGERS = ("langsmith", "langchain_core.tracers")
 
 
-def desligar_rastreamento_por_padrao() -> None:
+def disable_tracing_by_default() -> None:
     """Sem `LANGSMITH_TRACING` no ambiente (nem no `.env`), o rastreamento fica desligado."""
     os.environ.setdefault("LANGSMITH_TRACING", "false")
 
 
-class _Coletor(logging.Handler):
+class _Collector(logging.Handler):
     """Guarda os avisos que o envio em segundo plano registra no log (ex.: 429 no ingest)."""
 
     def __init__(self):
         super().__init__(level=logging.WARNING)
-        self.mensagens: list[str] = []
+        self.messages: list[str] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.mensagens.append(record.getMessage())
+        self.messages.append(record.getMessage())
 
 
-def _esperar_envio() -> None:
+def _wait_for_send() -> None:
     """Espera os traces pendentes saírem (o envio roda em outra thread)."""
     from langchain_core.tracers.langchain import wait_for_all_tracers
 
     wait_for_all_tracers()
 
 
-def _curto(texto: str, limite: int = 200) -> str:
-    texto = " ".join(str(texto).split())
-    return texto if len(texto) <= limite else texto[: limite - 3] + "..."
+def _short(text: str, limit: int = 200) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _aviso(motivo: str) -> str:
-    return f"LangSmith indisponível, a célula seguiu sem o envio: {_curto(motivo)}"
+def _warning(reason: str) -> str:
+    return f"LangSmith indisponível, a célula seguiu sem o envio: {_short(reason)}"
 
 
-def com_rastreamento(funcao: Callable[[], Any], esperar: bool = True) -> tuple[Any, str | None]:
+def with_tracing(function: Callable[[], Any], wait: bool = True) -> tuple[Any, str | None]:
     """Roda `funcao()` com o rastreamento ligado só neste bloco; devolve (resultado, aviso).
 
     Qualquer exceção vira aviso (resultado None). Avisos do envio em segundo plano também.
     """
-    coletor = _Coletor()
-    loggers = [logging.getLogger(nome) for nome in LOGGERS_LANGSMITH]
-    propagacao = [logger.propagate for logger in loggers]
+    collector = _Collector()
+    loggers = [logging.getLogger(name) for name in LANGSMITH_LOGGERS]
+    propagation = [logger.propagate for logger in loggers]
     for logger in loggers:
-        logger.addHandler(coletor)
+        logger.addHandler(collector)
         logger.propagate = False
-    resultado, aviso = None, None
+    result, warning = None, None
     try:
         with tracing_context(enabled=True):
-            resultado = funcao()
-        if esperar:
-            _esperar_envio()
-    except Exception as erro:  # noqa: BLE001 - o notebook não pode cair por causa do LangSmith
-        aviso = _aviso(f"{type(erro).__name__}: {erro}")
+            result = function()
+        if wait:
+            _wait_for_send()
+    except Exception as error:  # noqa: BLE001 - o notebook não pode cair por causa do LangSmith
+        warning = _warning(f"{type(error).__name__}: {error}")
     finally:
-        for logger, propaga in zip(loggers, propagacao, strict=True):
-            logger.removeHandler(coletor)
-            logger.propagate = propaga
-    if aviso is None and coletor.mensagens:
-        aviso = _aviso(coletor.mensagens[0])
-    return resultado, aviso
+        for logger, propagates in zip(loggers, propagation, strict=True):
+            logger.removeHandler(collector)
+            logger.propagate = propagates
+    if warning is None and collector.messages:
+        warning = _warning(collector.messages[0])
+    return result, warning
 
 
-def apresentar_cenarios(
-    rodar: Callable[[str], Any], cenarios: Iterable[str], esperar: bool = True
+def present_scenarios(
+    run: Callable[[str], Any], scenarios: Iterable[str], wait: bool = True
 ) -> tuple[list[dict], str | None]:
     """Uma execução rastreada por cenário, numa única apresentação.
 
@@ -86,15 +86,15 @@ def apresentar_cenarios(
     do LangSmith.
     """
 
-    def todas() -> list[dict]:
-        linhas = []
-        for cenario in cenarios:
+    def all_items() -> list[dict]:
+        lines = []
+        for scenario in scenarios:
             try:
-                linhas.append({"cenario": cenario, "resultado": rodar(cenario), "erro": None})
-            except Exception as erro:  # noqa: BLE001 - o próximo cenário roda mesmo assim
-                falha = f"{type(erro).__name__}: {erro}"
-                linhas.append({"cenario": cenario, "resultado": None, "erro": falha})
-        return linhas
+                lines.append({"scenario": scenario, "result": run(scenario), "error": None})
+            except Exception as error:  # noqa: BLE001 - o próximo cenário roda mesmo assim
+                failure = f"{type(error).__name__}: {error}"
+                lines.append({"scenario": scenario, "result": None, "error": failure})
+        return lines
 
-    linhas, aviso = com_rastreamento(todas, esperar=esperar)
-    return linhas or [], aviso
+    lines, warning = with_tracing(all_items, wait=wait)
+    return lines or [], warning

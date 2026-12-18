@@ -1,4 +1,4 @@
-"""Pipeline com memória: confirmar_causa vai ao Registrador; sem memória, resposta fixa."""
+"""Pipeline com memória: confirm_cause vai ao Registrador; sem memória, resposta fixa."""
 
 import json
 import re
@@ -8,323 +8,321 @@ from pathlib import Path
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.runnables import RunnableLambda
 
-from agent.memory import MemoriaLongoPrazo
-from agent.message_suite import memoria_consultada
-from agent.pipeline import montar_pipeline
-from agent.react_agent import montar_investigador, montar_registrador
-from agent.schemas import AnaliseNLU, Episodio, ResolucaoMemoria, ResultadoModeracao
-from agent.shop import FonteLoja
-from agent.tools import montar_ferramentas
-from tests.fakes import chamada, roteiro
+from agent.memory import LongTermMemory
+from agent.message_suite import memory_queried
+from agent.pipeline import build_pipeline
+from agent.react_agent import build_investigator, build_recorder
+from agent.schemas import Episode, MemoryResolution, ModerationResult, NluAnalysis
+from agent.shop import ShopSource
+from agent.tools import build_tools
+from tests.fakes import call, script
 from tests.test_react_agent import JSON_OK
-from tests.test_routing import ANALISE
+from tests.test_routing import ANALYSIS
 
-AGORA = datetime(2026, 11, 2, 12, 0)
-RAIZ = Path(__file__).parent / "dados"
-
-
-def _nlu(intencao="confirmar_causa", servico="pedidos-api"):
-    return RunnableLambda(lambda estado: AnaliseNLU(intencao=intencao, servico=servico))
+NOW = datetime(2026, 11, 2, 12, 0)
+ROOT = Path(__file__).parent / "dados"
 
 
-def _memoria():
-    return MemoriaLongoPrazo(DeterministicFakeEmbedding(size=64), agora=lambda: AGORA)
+def _nlu(intent="confirm_cause", service="pedidos-api"):
+    return RunnableLambda(lambda state_data: NluAnalysis(intent=intent, service=service))
 
 
-def _resolvedor(acao="inserir_novo"):
-    def decide(entrada):
-        antigo = re.search(r"ID: (\S+)", entrada["existentes"]).group(1)
-        return ResolucaoMemoria(acao=acao, id_memoria_antiga=antigo, motivo="decisão do teste")
-
-    return RunnableLambda(decide)
+def _memory():
+    return LongTermMemory(DeterministicFakeEmbedding(size=64), now=lambda: NOW)
 
 
-def _gravacao(causa="deploy v3.2.0", agente=False):
-    argumentos = {
-        "resumo": "500 no checkout; deploy às 13:40",
-        "causa": causa,
-        "evidencia": "métricas",
-        "levantada_pelo_agente": agente,
+def _resolver(action="insert_new"):
+    def decider(input_data):
+        old = re.search(r"ID: (\S+)", input_data["existing"]).group(1)
+        return MemoryResolution(action=action, old_memory_id=old, reason="decisão do teste")
+
+    return RunnableLambda(decider)
+
+
+def _recording(cause="deploy v3.2.0", agent=False):
+    arguments = {
+        "summary": "500 no checkout; deploy às 13:40",
+        "cause": cause,
+        "evidence": "métricas",
+        "raised_by_agent": agent,
     }
-    return chamada("gravar_episodio", argumentos)
+    return call("record_episode", arguments)
 
 
-def _pipe(memoria, nlu=None, modelo=None, resolvedor=None, investigacao=None):
-    resolvedor = resolvedor or _resolvedor()
-    ferramentas = montar_ferramentas(
-        FonteLoja.gravada("cenario_teste", raiz=RAIZ), memoria=memoria, resolver=resolvedor
+def _pipe(memory, nlu=None, model_name=None, resolver_fn=None, investigation=None):
+    resolver_fn = resolver_fn or _resolver()
+    tools = build_tools(
+        ShopSource.recorded("cenario_teste", root=ROOT), memory=memory, resolver=resolver_fn
     )
-    registro = montar_registrador(modelo or roteiro(_gravacao(), "Registrei."), ferramentas)
-    return montar_pipeline(
+    turn_log = build_recorder(model_name or script(_recording(), "Registrei."), tools)
+    return build_pipeline(
         None,
-        lambda texto: ResultadoModeracao(status="ok"),
+        lambda text: ModerationResult(status="ok"),
         nlu=nlu or _nlu(),
-        investigacao=investigacao or RunnableLambda(lambda estado: ANALISE),
-        memoria=memoria,
-        registro=registro,
+        investigation=investigation or RunnableLambda(lambda state_data: ANALYSIS),
+        memory=memory,
+        turn_log=turn_log,
     )
 
 
-def _turno(
+def _turn(
     pipe,
-    mensagem="confirmado: foi o deploy v3.2.0",
-    incidente_id="inc-1",
+    message="confirmado: foi o deploy v3.2.0",
+    incident_id="inc-1",
     session_id="t-1",
     **extra,
 ):
-    entrada = {"mensagem": mensagem, "incidente_id": incidente_id, "session_id": session_id}
-    return pipe.invoke({**entrada, **extra})
+    input_data = {"message": message, "incident_id": incident_id, "session_id": session_id}
+    return pipe.invoke({**input_data, **extra})
 
 
-def test_sem_memoria_confirmar_causa_continua_fixa():
-    pipe = montar_pipeline(
+def test_without_memory_confirm_cause_stays_fixed():
+    pipe = build_pipeline(
         None,
-        lambda texto: ResultadoModeracao(status="ok"),
+        lambda text: ModerationResult(status="ok"),
         nlu=_nlu(),
-        investigacao=RunnableLambda(lambda estado: ANALISE),
+        investigation=RunnableLambda(lambda state_data: ANALYSIS),
     )
-    resposta = pipe.invoke({"mensagem": "confirmado: foi o deploy"})
-    assert resposta.rota == "fixa" and resposta.fixa.categoria == "confirmar_causa"
-    assert "Fase 3" in resposta.fixa.texto and resposta.episodio is None
+    response = pipe.invoke({"message": "confirmado: foi o deploy"})
+    assert response.route == "fixed" and response.fixed.category == "confirm_cause"
+    assert "Fase 3" in response.fixed.text and response.episode is None
 
 
-def test_confirmacao_vai_ao_agente_de_registro_e_responde_rota_memoria():
-    memoria = _memoria()
-    resposta = _turno(_pipe(memoria), session_id="t-9")
-    assert resposta.rota == "memoria" and resposta.episodio.causa == "deploy v3.2.0"
-    assert (resposta.episodio.incidente_id, resposta.episodio.session_id) == ("inc-1", "t-9")
-    assert resposta.episodio.servico == "pedidos-api" and resposta.episodio_anterior is None
-    assert resposta.resolucao.acao == "inserir_novo" and resposta.episodio.origem == "engenheiro"
-    assert "Causa registrada" in resposta.fixa.texto
-    assert memoria.consultar_episodios("pedidos-api", "deploy v3.2.0")
+def test_confirmation_goes_to_recorder_agent_and_responds_memory_route():
+    memory = _memory()
+    response = _turn(_pipe(memory), session_id="t-9")
+    assert response.route == "memory" and response.episode.cause == "deploy v3.2.0"
+    assert (response.episode.incident_id, response.episode.session_id) == ("inc-1", "t-9")
+    assert response.episode.service == "pedidos-api" and response.previous_episode is None
+    assert response.resolution.action == "insert_new" and response.episode.origin == "engineer"
+    assert "Causa registrada" in response.fixed.text
+    assert memory.query_episodes("pedidos-api", "deploy v3.2.0")
 
 
-def test_origem_agente_quando_levantada_pelo_agente():
-    modelo = roteiro(_gravacao(agente=True), "ok")
-    assert _turno(_pipe(_memoria(), modelo=modelo)).episodio.origem == "agente"
+def test_origin_agent_when_raised_by_agent():
+    model_name = script(_recording(agent=True), "ok")
+    assert _turn(_pipe(_memory(), model_name=model_name)).episode.origin == "agent"
 
 
-def test_sem_servico_pede_o_servico_sem_chamar_o_agente():
-    memoria = _memoria()
-    modelo = roteiro(_gravacao(), "ok")
-    resposta = _turno(_pipe(memoria, nlu=_nlu(servico=None), modelo=modelo))
-    assert resposta.rota == "fixa" and resposta.fixa.categoria == "pedir_servico"
-    assert modelo.chamadas == [] and memoria.listar_episodios("pedidos-api") == []
+def test_without_service_asks_service_without_calling_agent():
+    memory = _memory()
+    model_name = script(_recording(), "ok")
+    response = _turn(_pipe(memory, nlu=_nlu(service=None), model_name=model_name))
+    assert response.route == "fixed" and response.fixed.category == "ask_service"
+    assert model_name.calls == [] and memory.list_episodes("pedidos-api") == []
 
 
-def test_sem_incidente_id_pede_o_incidente():
-    modelo = roteiro(_gravacao(), "ok")
-    entrada = {"mensagem": "confirmado: foi o deploy", "session_id": "t-1"}
-    resposta = _pipe(_memoria(), modelo=modelo).invoke(entrada)
-    assert resposta.rota == "fixa" and resposta.fixa.categoria == "pedir_incidente"
-    assert modelo.chamadas == [] and resposta.episodio is None
+def test_without_incident_id_asks_for_incident():
+    model_name = script(_recording(), "ok")
+    input_data = {"message": "confirmado: foi o deploy", "session_id": "t-1"}
+    response = _pipe(_memory(), model_name=model_name).invoke(input_data)
+    assert response.route == "fixed" and response.fixed.category == "ask_incident"
+    assert model_name.calls == [] and response.episode is None
 
 
-def test_sem_session_id_pede_a_sessao_sem_chamar_o_agente():
-    memoria = _memoria()
-    modelo = roteiro(_gravacao(), "ok")
-    entrada = {"mensagem": "confirmado: foi o deploy", "incidente_id": "inc-1"}
-    resposta = _pipe(memoria, modelo=modelo).invoke(entrada)
-    assert resposta.rota == "fixa" and resposta.fixa.categoria == "pedir_sessao"
-    assert "sessão" in resposta.fixa.texto
-    assert modelo.chamadas == [] and memoria.listar_episodios("pedidos-api") == []
+def test_without_session_id_asks_session_without_calling_agent():
+    memory = _memory()
+    model_name = script(_recording(), "ok")
+    input_data = {"message": "confirmado: foi o deploy", "incident_id": "inc-1"}
+    response = _pipe(memory, model_name=model_name).invoke(input_data)
+    assert response.route == "fixed" and response.fixed.category == "ask_session"
+    assert "sessão" in response.fixed.text
+    assert model_name.calls == [] and memory.list_episodes("pedidos-api") == []
 
 
-def test_erro_do_resolvedor_nao_grava_e_responde_rota_erro_legivel():
-    def quebra(entrada):
+def test_resolver_error_does_not_record_and_responds_readable_error_route():
+    def crash(input_data):
         raise RuntimeError("resolvedor fora do ar")
 
-    memoria = _memoria()
-    _turno(_pipe(memoria))
+    memory = _memory()
+    _turn(_pipe(memory))
     pipe = _pipe(
-        memoria, modelo=roteiro(_gravacao("outra causa"), "ok"), resolvedor=RunnableLambda(quebra)
+        memory,
+        model_name=script(_recording("outra causa"), "ok"),
+        resolver_fn=RunnableLambda(crash),
     )
-    resposta = _turno(pipe)
-    assert resposta.rota == "erro" and resposta.episodio is None
-    assert "nada foi registrado" in resposta.erro and "resolvedor fora do ar" in resposta.erro
-    assert [e.causa for e in memoria.listar_episodios("pedidos-api")] == ["deploy v3.2.0"]
+    response = _turn(pipe)
+    assert response.route == "error" and response.episode is None
+    assert "nada foi registrado" in response.error and "resolvedor fora do ar" in response.error
+    assert [e.cause for e in memory.list_episodes("pedidos-api")] == ["deploy v3.2.0"]
 
 
-def test_agente_de_registro_grava_trajetoria_e_a_resposta_a_traz():
-    consulta = chamada("consultar_memoria", {"servico": "pedidos-api", "descricao": "x"}, "c0")
-    modelo = roteiro(consulta, _gravacao(), "Registrei.")
-    resposta = _turno(_pipe(_memoria(), modelo=modelo))
-    assert resposta.rota == "memoria"
-    assert [p.ferramenta for p in resposta.trajetoria] == ["consultar_memoria", "gravar_episodio"]
-    assert memoria_consultada(resposta)
+def test_turn_log_agent_records_trajectory_and_response_carries_it():
+    query = call("query_memory", {"service": "pedidos-api", "description_text": "x"}, "c0")
+    model_name = script(query, _recording(), "Registrei.")
+    response = _turn(_pipe(_memory(), model_name=model_name))
+    assert response.route == "memory"
+    assert [p.tool_name for p in response.trajectory] == ["query_memory", "record_episode"]
+    assert memory_queried(response)
 
 
-def test_troca_de_causa_arquiva_o_anterior_e_avisa():
-    memoria = _memoria()
-    _turno(_pipe(memoria))
-    modelo = roteiro(_gravacao("limite de memória"), "ok")
-    pipe = _pipe(memoria, modelo=modelo, resolvedor=_resolvedor("atualizar_existente"))
-    resposta = _turno(pipe)
-    assert resposta.episodio_anterior.causa == "deploy v3.2.0"
-    assert resposta.episodio_anterior.status == "arquivado"
-    assert resposta.episodio.causa == "limite de memória"
-    assert resposta.episodio.substitui == resposta.episodio_anterior.id_memoria
-    assert resposta.resolucao.acao == "atualizar_existente"
-    assert "deploy v3.2.0" in resposta.fixa.texto and "limite de memória" in resposta.fixa.texto
-    assert len(memoria.listar_episodios("pedidos-api")) == 2
+def test_cause_change_archives_previous_and_warns():
+    memory = _memory()
+    _turn(_pipe(memory))
+    model_name = script(_recording("limite de memória"), "ok")
+    pipe = _pipe(memory, model_name=model_name, resolver_fn=_resolver("update_existing"))
+    response = _turn(pipe)
+    assert response.previous_episode.cause == "deploy v3.2.0"
+    assert response.previous_episode.status == "archived"
+    assert response.episode.cause == "limite de memória"
+    assert response.episode.replaces == response.previous_episode.memory_id
+    assert response.resolution.action == "update_existing"
+    assert "deploy v3.2.0" in response.fixed.text and "limite de memória" in response.fixed.text
+    assert len(memory.list_episodes("pedidos-api")) == 2
 
 
-def test_pergunta_nao_registra():
-    memoria = _memoria()
-    pipe = _pipe(memoria, nlu=_nlu("investigar_erro"))
-    resposta = _turno(pipe, "será que foi o deploy?")
-    assert resposta.rota == "investigacao" and resposta.episodio is None
-    assert memoria.listar_episodios("pedidos-api") == []
+def test_question_does_not_record():
+    memory = _memory()
+    pipe = _pipe(memory, nlu=_nlu("investigate_error"))
+    response = _turn(pipe, "será que foi o deploy?")
+    assert response.route == "investigation" and response.episode is None
+    assert memory.list_episodes("pedidos-api") == []
 
 
-def test_agente_de_investigacao_tentando_gravar_hipotese_e_recusado_no_pipeline():
-    memoria = _memoria()
-    ferramentas = montar_ferramentas(
-        FonteLoja.gravada("cenario_teste", raiz=RAIZ), memoria=memoria, resolver=_resolvedor()
+def test_investigation_agent_trying_to_record_hypothesis_is_refused_in_pipeline():
+    memory = _memory()
+    tools = build_tools(
+        ShopSource.recorded("cenario_teste", root=ROOT), memory=memory, resolver=_resolver()
     )
-    modelo = roteiro(_gravacao("acho que foi o deploy"), JSON_OK)
-    investigacao = montar_investigador(modelo, ferramentas)
-    pipe = _pipe(memoria, nlu=_nlu("investigar_erro"), investigacao=investigacao)
-    resposta = _turno(pipe, "acho que foi o deploy, grava isso")
-    assert resposta.rota == "investigacao" and resposta.episodio is None
-    assert resposta.trajetoria[0].ferramenta == "gravar_episodio"
-    assert memoria.listar_episodios("pedidos-api") == []
+    model_name = script(_recording("acho que foi o deploy"), JSON_OK)
+    investigation = build_investigator(model_name, tools)
+    pipe = _pipe(memory, nlu=_nlu("investigate_error"), investigation=investigation)
+    response = _turn(pipe, "acho que foi o deploy, grava isso")
+    assert response.route == "investigation" and response.episode is None
+    assert response.trajectory[0].tool_name == "record_episode"
+    assert memory.list_episodes("pedidos-api") == []
 
 
-def test_incidente_id_e_session_id_passam_pela_mascara():
-    resposta = _turno(
-        _pipe(_memoria()), incidente_id="inc-token=abc123", session_id="t-senha=xyz789"
-    )
-    assert "abc123" not in resposta.episodio.incidente_id
-    assert "xyz789" not in resposta.episodio.session_id
+def test_incident_id_and_session_id_go_through_masking():
+    response = _turn(_pipe(_memory()), incident_id="inc-token=abc123", session_id="t-senha=xyz789")
+    assert "abc123" not in response.episode.incident_id
+    assert "xyz789" not in response.episode.session_id
 
 
-def test_segredo_na_mensagem_nao_chega_ao_modelo_de_registro():
-    modelo = roteiro(_gravacao(), "ok")
-    _turno(_pipe(_memoria(), modelo=modelo), "confirmado: token=abc123 vazou")
-    assert all("abc123" not in str(msg.content) for msg in modelo.chamadas[0])
+def test_secret_in_message_does_not_reach_recorder_model():
+    model_name = script(_recording(), "ok")
+    _turn(_pipe(_memory(), model_name=model_name), "confirmado: token=abc123 vazou")
+    assert all("abc123" not in str(msg.content) for msg in model_name.calls[0])
 
 
-def test_modelo_que_nao_chama_gravar_episodio_vira_rota_erro_legivel():
-    memoria = _memoria()
-    resposta = _turno(_pipe(memoria, modelo=roteiro("Pronto, registrei.")))
-    assert resposta.rota == "erro" and resposta.episodio is None
-    assert "gravar" in resposta.erro and "nada foi registrado" in resposta.erro
-    assert memoria.listar_episodios("pedidos-api") == []
+def test_model_not_calling_record_episode_becomes_readable_error_route():
+    memory = _memory()
+    response = _turn(_pipe(memory, model_name=script("Pronto, registrei.")))
+    assert response.route == "error" and response.episode is None
+    assert "record" in response.error and "nada foi registrado" in response.error
+    assert memory.list_episodes("pedidos-api") == []
 
 
-def test_falha_do_agente_de_registro_vira_rota_erro():
-    def quebra(estado):
+def test_recorder_agent_failure_becomes_error_route():
+    def crash(state_data):
         raise RuntimeError("modelo fora do ar")
 
-    pipe = montar_pipeline(
+    pipe = build_pipeline(
         None,
-        lambda texto: ResultadoModeracao(status="ok"),
+        lambda text: ModerationResult(status="ok"),
         nlu=_nlu(),
-        investigacao=RunnableLambda(lambda estado: ANALISE),
-        memoria=_memoria(),
-        registro=RunnableLambda(quebra),
+        investigation=RunnableLambda(lambda state_data: ANALYSIS),
+        memory=_memory(),
+        turn_log=RunnableLambda(crash),
     )
-    resposta = _turno(pipe)
-    assert resposta.rota == "erro" and "modelo fora do ar" in resposta.erro
-    assert resposta.episodio is None
+    response = _turn(pipe)
+    assert response.route == "error" and "modelo fora do ar" in response.error
+    assert response.episode is None
 
 
-def test_gravacao_recusada_pela_trava_nao_vira_rota_memoria():
-    modelo = roteiro(_gravacao(), "ok")
-    pipe = _pipe(_memoria(), nlu=_nlu("investigar_erro"), modelo=modelo)
-    assert _turno(pipe).rota == "investigacao"
-    assert modelo.chamadas == []
+def test_recording_refused_by_lock_does_not_become_memory_route():
+    model_name = script(_recording(), "ok")
+    pipe = _pipe(_memory(), nlu=_nlu("investigate_error"), model_name=model_name)
+    assert _turn(pipe).route == "investigation"
+    assert model_name.calls == []
 
 
 # --- Citação do incidente parecido: id e data na evidência, sem depender do modelo ------
 
 ANALISE_POOL = {
-    "severidade": "alta",
-    "categoria": "banco",
-    "servico": "pedidos-api",
-    "resumo": "500 no pedidos-api com o pool de conexões no limite",
-    "hipoteses": [
+    "severity": "alta",
+    "category": "banco",
+    "service": "pedidos-api",
+    "summary": "500 no pedidos-api com o pool de conexões no limite",
+    "hypotheses": [
         {
-            "causa": "deploy v3.2.0 reduziu o pool de conexões para 10",
-            "confianca": 0.9,
-            "evidencia": "buscar_logs: HikariPool-1 Connection is not available (x284)",
+            "cause": "deploy v3.2.0 reduziu o pool de conexões para 10",
+            "confidence": 0.9,
+            "evidence": "search_logs: HikariPool-1 Connection is not available (x284)",
         },
         {
-            "causa": "gateway de pagamento lento",
-            "confianca": 0.1,
-            "evidencia": None,
-            "evidencia_insuficiente": True,
-            "dado_que_falta": "latência do gateway",
+            "cause": "gateway de pagamento lento",
+            "confidence": 0.1,
+            "evidence": None,
+            "insufficient_evidence": True,
+            "missing_item": "latência do gateway",
         },
     ],
-    "proximos_passos": ["Conferir o pool_max"],
+    "next_steps": ["Conferir o pool_max"],
 }
 
 
-def _memoria_com_episodio_de_pool():
-    memoria = _memoria()
-    memoria._gravar_episodio(
-        Episodio(
-            incidente_id="inc-2026-09-03-pedidos",
-            servico="pedidos-api",
-            causa="Pool de conexões esgotado: um deploy reduziu o pool_max de 20 para 10.",
-            resumo="500 no checkout",
-            criado_em=datetime(2026, 9, 3, 14, 30),
-            origem="engenheiro",
+def _memory_with_pool_episode():
+    memory = _memory()
+    memory._record_episode(
+        Episode(
+            incident_id="inc-2026-09-03-pedidos",
+            service="pedidos-api",
+            cause="Pool de conexões esgotado: um deploy reduziu o pool_max de 20 para 10.",
+            summary="500 no checkout",
+            created_at=datetime(2026, 9, 3, 14, 30),
+            origin="engineer",
             session_id="t-antiga",
         )
     )
-    return memoria
+    return memory
 
 
-def _investigador_que_consulta(memoria, consultar=True):
-    ferramentas = montar_ferramentas(FonteLoja.gravada("cenario_teste", raiz=RAIZ), memoria=memoria)
-    memoria_ = chamada("consultar_memoria", {"servico": "pedidos-api", "descricao": "HikariPool"})
+def _investigator_that_queries(memory, run_query=True):
+    tools = build_tools(ShopSource.recorded("cenario_teste", root=ROOT), memory=memory)
+    memory_ = call("query_memory", {"service": "pedidos-api", "description_text": "HikariPool"})
     # sem consultar a memória, o agente ainda observa (os logs): concluir sem ferramenta não vale
-    logs = chamada("buscar_logs", {"servico": "pedidos-api"})
-    modelo = roteiro(memoria_ if consultar else logs, json.dumps(ANALISE_POOL))
-    return montar_investigador(modelo, ferramentas)
+    logs = call("search_logs", {"service": "pedidos-api"})
+    model_name = script(memory_ if run_query else logs, json.dumps(ANALISE_POOL))
+    return build_investigator(model_name, tools)
 
 
-def _hipoteses(memoria, consultar=True):
+def _hypotheses(memory, run_query=True):
     pipe = _pipe(
-        memoria,
-        nlu=_nlu("investigar_erro"),
-        investigacao=_investigador_que_consulta(memoria, consultar),
+        memory,
+        nlu=_nlu("investigate_error"),
+        investigation=_investigator_that_queries(memory, run_query),
     )
-    resposta = _turno(pipe, mensagem="o pedidos-api voltou a dar 500")
-    return resposta.analise.hipoteses
+    response = _turn(pipe, message="o pedidos-api voltou a dar 500")
+    return response.analysis.hypotheses
 
 
-def test_episodio_consultado_entra_na_evidencia_da_hipotese_correspondente():
-    principal, outra = _hipoteses(_memoria_com_episodio_de_pool())
-    assert "buscar_logs: HikariPool-1" in principal.evidencia
-    assert (
-        "consultar_memoria: incidente inc-2026-09-03-pedidos em 2026-09-03" in principal.evidencia
-    )
-    assert "histórico, não é observação atual" in principal.evidencia
-    assert outra.evidencia is None
+def test_queried_episode_enters_evidence_of_matching_hypothesis():
+    primary, other = _hypotheses(_memory_with_pool_episode())
+    assert "search_logs: HikariPool-1" in primary.evidence
+    assert "query_memory: incidente inc-2026-09-03-pedidos em 2026-09-03" in primary.evidence
+    assert "histórico, não é observação atual" in primary.evidence
+    assert other.evidence is None
 
 
-def test_sem_consultar_memoria_a_evidencia_fica_como_o_modelo_escreveu():
-    principal, _ = _hipoteses(_memoria_com_episodio_de_pool(), consultar=False)
-    assert principal.evidencia == ANALISE_POOL["hipoteses"][0]["evidencia"]
+def test_without_querying_memory_evidence_stays_as_model_wrote():
+    primary, _ = _hypotheses(_memory_with_pool_episode(), run_query=False)
+    assert primary.evidence == ANALISE_POOL["hypotheses"][0]["evidence"]
 
 
-def test_episodio_abaixo_do_limiar_nao_entra_na_evidencia(monkeypatch):
-    monkeypatch.setattr(MemoriaLongoPrazo.consultar_episodios, "__defaults__", (3, 1.01))
-    principal, _ = _hipoteses(_memoria_com_episodio_de_pool())
-    assert "consultar_memoria" not in principal.evidencia
+def test_episode_below_threshold_not_in_evidence(monkeypatch):
+    monkeypatch.setattr(LongTermMemory.query_episodes, "__defaults__", (3, 1.01))
+    primary, _ = _hypotheses(_memory_with_pool_episode())
+    assert "query_memory" not in primary.evidence
 
 
-def test_id_ja_citado_pelo_modelo_nao_se_repete():
-    citada = "consultar_memoria: incidente inc-2026-09-03-pedidos em 2026-09-03: pool"
-    ANALISE_POOL["hipoteses"][0]["evidencia"] += f"; {citada}"
+def test_id_already_cited_by_model_is_not_repeated():
+    cited = "query_memory: incidente inc-2026-09-03-pedidos em 2026-09-03: pool"
+    ANALISE_POOL["hypotheses"][0]["evidence"] += f"; {cited}"
     try:
-        principal, _ = _hipoteses(_memoria_com_episodio_de_pool())
+        primary, _ = _hypotheses(_memory_with_pool_episode())
     finally:
-        ANALISE_POOL["hipoteses"][0]["evidencia"] = ANALISE_POOL["hipoteses"][0]["evidencia"][
-            : -len(f"; {citada}")
+        ANALISE_POOL["hypotheses"][0]["evidence"] = ANALISE_POOL["hypotheses"][0]["evidence"][
+            : -len(f"; {cited}")
         ]
-    assert principal.evidencia.count("inc-2026-09-03-pedidos") == 1
+    assert primary.evidence.count("inc-2026-09-03-pedidos") == 1

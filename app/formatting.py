@@ -4,184 +4,189 @@ import json
 import re
 from pathlib import Path
 
-from agent.auditor import resumo_tecnicas
-from agent.quality import PREFIXO_LACUNA, dado_faltante_valido
-from agent.schemas import RespostaTurno
-from agent.turn_log import RegistroTurno
+from agent.auditor import techniques_summary
+from agent.labels import RISK_LABEL, TECHNIQUE_STATUS_LABEL, VERDICT_LABEL, label
+from agent.quality import GAP_PREFIX, valid_missing_data
+from agent.schemas import TurnResponse
+from agent.turn_log import TurnLogEntry
 
-AVISO_RODAPE = "O agente só lê e sugere; nunca executa ações em produção."
+FOOTER_NOTICE = "O agente só lê e sugere; nunca executa ações em produção."
 
 
-def selo_auditoria(resposta: RespostaTurno) -> str:
-    auditoria = resposta.auditoria
-    if auditoria is None:
+def audit_badge(response: TurnResponse) -> str:
+    audit = response.audit
+    if audit is None:
         return "auditada: não auditada"
-    selo = "auditada: aprovada" if auditoria.aprovada else "auditada: reprovada"
-    veredito = getattr(auditoria, "veredito", None)
-    return f"{selo} (veredito: {veredito})" if veredito else selo
+    badge = "auditada: aprovada" if audit.approved else "auditada: reprovada"
+    verdict = getattr(audit, "verdict", None)
+    return f"{badge} (veredito: {label(VERDICT_LABEL, verdict)})" if verdict else badge
 
 
-def _bloco_analise(resposta: RespostaTurno) -> list[str]:
-    analise = resposta.analise
-    linhas = [f"**Severidade:** {analise.severidade} · **Categoria:** {analise.categoria}"]
-    linhas += ["", analise.resumo, "", "**Hipóteses**"]
-    for h in analise.hipoteses:
-        evidencia = h.evidencia or "sem evidência direta"
-        linha = f"- {h.causa} (confiança {h.confianca:.0%}). Evidência: {evidencia}"
-        if h.dado_que_falta and h.dado_que_falta.startswith(PREFIXO_LACUNA):
-            linha += f" Não veio das ferramentas: {h.dado_que_falta.removeprefix(PREFIXO_LACUNA)}"
-        elif h.dado_que_falta:
-            linha += f" Falta: {h.dado_que_falta}"
-        linhas.append(linha)
-    if analise.acoes_sugeridas:
-        linhas += ["", "**Ações sugeridas**"]
-        for a in analise.acoes_sugeridas:
-            origem = f", runbook: {a.runbook}" if a.runbook else ""
-            linhas.append(
-                f"- {a.acao} (sugerida, não executada). {a.motivo} Risco: {a.risco}{origem}"
+def _analysis_block(response: TurnResponse) -> list[str]:
+    analysis = response.analysis
+    lines = [f"**Severidade:** {analysis.severity} · **Categoria:** {analysis.category}"]
+    lines += ["", analysis.summary, "", "**Hipóteses**"]
+    for h in analysis.hypotheses:
+        evidence = h.evidence or "sem evidência direta"
+        line = f"- {h.cause} (confiança {h.confidence:.0%}). Evidência: {evidence}"
+        if h.missing_item and h.missing_item.startswith(GAP_PREFIX):
+            line += f" Não veio das ferramentas: {h.missing_item.removeprefix(GAP_PREFIX)}"
+        elif h.missing_item:
+            line += f" Falta: {h.missing_item}"
+        lines.append(line)
+    if analysis.suggested_actions:
+        lines += ["", "**Ações sugeridas**"]
+        for a in analysis.suggested_actions:
+            origin = f", runbook: {a.runbook}" if a.runbook else ""
+            lines.append(
+                f"- {a.action} (sugerida, não executada). {a.reason} "
+                f"Risco: {label(RISK_LABEL, a.risk)}{origin}"
             )
-    return linhas
+    return lines
 
 
-def markdown_resposta(resposta: RespostaTurno) -> str:
-    linhas: list[str] = []
-    if resposta.aviso:
-        linhas += [f"> **ATENÇÃO:** {resposta.aviso}", ""]
-    if resposta.analise is not None:
-        linhas += _bloco_analise(resposta)
-    elif resposta.fixa is not None:
-        linhas.append(resposta.fixa.texto)
+def response_markdown(response: TurnResponse) -> str:
+    lines: list[str] = []
+    if response.warning:
+        lines += [f"> **ATENÇÃO:** {response.warning}", ""]
+    if response.analysis is not None:
+        lines += _analysis_block(response)
+    elif response.fixed is not None:
+        lines.append(response.fixed.text)
     else:
-        linhas.append(f"**Erro:** {resposta.erro or 'sem detalhes'}")
-    linhas += ["", f"*{selo_auditoria(resposta)}*"]
-    for tecnica in tecnicas(resposta):
-        linhas.append(f"- {tecnica['tecnica']}: {tecnica['status']} ({tecnica['detalhe']})")
-    return "\n".join(linhas)
+        lines.append(f"**Erro:** {response.error or 'sem detalhes'}")
+    lines += ["", f"*{audit_badge(response)}*"]
+    for technique in techniques(response):
+        status = label(TECHNIQUE_STATUS_LABEL, technique["status"])
+        lines.append(f"- {technique['technique']}: {status} ({technique['detail']})")
+    return "\n".join(lines)
 
 
-def linhas_registro(registros: list[RegistroTurno]) -> list[dict]:
+def turn_log_rows(turn_logs: list[TurnLogEntry]) -> list[dict]:
     return [
         {
-            "hora": r.criado_em.strftime("%H:%M:%S"),
+            "hora": r.created_at.strftime("%H:%M:%S"),
             "sessão": r.session_id[:8],
-            "pergunta": r.pergunta,
-            "rota": r.rota,
-            "ferramentas": ", ".join(r.ferramentas),
-            "auditoria": _rotulo_auditoria(r.auditoria_aprovada),
-            "veredito": r.veredito or "-",
-            "duração (ms)": r.duracao_ms,
+            "pergunta": r.question,
+            "rota": r.route,
+            "ferramentas": ", ".join(r.tools),
+            "auditoria": _audit_label(r.audit_approved),
+            "veredito": label(VERDICT_LABEL, r.verdict) if r.verdict else "-",
+            "duração (ms)": r.duration_ms,
         }
-        for r in registros
+        for r in turn_logs
     ]
 
 
-def _rotulo_auditoria(aprovada: bool | None) -> str:
-    if aprovada is None:
+def _audit_label(approved: bool | None) -> str:
+    if approved is None:
         return "não auditada"
-    return "aprovada" if aprovada else "reprovada"
+    return "aprovada" if approved else "reprovada"
 
 
-def cenarios_disponiveis(pasta: Path | str) -> list[dict]:
+def available_scenarios(folder: Path | str) -> list[dict]:
     """Lê o bloco `cenario` de cada JSON da pasta, ordenado por título."""
-    itens = []
-    for arquivo in sorted(Path(pasta).glob("*.json")):
-        dados = json.loads(arquivo.read_text(encoding="utf-8")).get("cenario")
-        if dados and "id" in dados:
-            itens.append(
+    items = []
+    for file in sorted(Path(folder).glob("*.json")):
+        data = json.loads(file.read_text(encoding="utf-8")).get("cenario")
+        if data and "id" in data:
+            items.append(
                 {
-                    "id": dados["id"],
-                    "titulo": dados.get("titulo", dados["id"]),
-                    "servico": dados.get("servico"),
+                    "id": data["id"],
+                    "title": data.get("titulo", data["id"]),
+                    "service": data.get("servico"),
                 }
             )
-    return sorted(itens, key=lambda c: c["titulo"])
+    return sorted(items, key=lambda c: c["title"])
 
 
 # --- Apoio à API do chat (funções puras) ---
 
-ROTULO_FERRAMENTA = {
-    "buscar_logs": "logs da loja",
-    "buscar_metricas": "métricas",
-    "listar_deploys": "deploys",
-    "comparar_versoes": "diff entre versões",
-    "consultar_estatisticas_banco": "estatísticas do banco",
-    "consultar_memoria": "incidentes anteriores",
-    "gravar_episodio": "registro da causa",
-    "buscar_documentacao": "documentação indexada",
-    "consultar_wiki": "wiki de fatos",
-    "gravar_fato": "registro de fato",
-    "sugerir_acao": "runbooks (ações sugeridas)",
-    "consultar_sql": "histórico de incidentes (SQL)",
+TOOL_LABEL = {
+    "search_logs": "logs da loja",
+    "search_metrics": "métricas",
+    "list_deploys": "deploys",
+    "compare_versions": "diff entre versões",
+    "query_database_stats": "estatísticas do banco",
+    "query_memory": "incidentes anteriores",
+    "record_episode": "registro da causa",
+    "search_documentation": "documentação indexada",
+    "query_wiki": "wiki de fatos",
+    "record_fact": "registro de fato",
+    "suggest_action": "runbooks (ações sugeridas)",
+    "query_sql": "histórico de incidentes (SQL)",
 }
 
 
-def rotulo_ferramenta(nome: str) -> str:
-    return ROTULO_FERRAMENTA.get(nome, nome)
+def tool_label(name: str) -> str:
+    return TOOL_LABEL.get(name, name)
 
 
-def _wiki_sem_o_fato(resposta: RespostaTurno) -> bool:
+def _wiki_without_fact(response: TurnResponse) -> bool:
     return any(
-        p.ferramenta == "consultar_wiki" and "NÃO ENCONTRADO" in (p.observacao or "")
-        for p in resposta.trajetoria
+        p.tool_name == "query_wiki" and "NÃO ENCONTRADO" in (p.observation or "")
+        for p in response.trajectory
     )
 
 
-def perguntas(resposta: RespostaTurno) -> list[dict]:
+def questions(response: TurnResponse) -> list[dict]:
     """Perguntas ao engenheiro: o dado faltante do NLU e o da hipótese principal sem evidência.
     `tipo` "fato" quando a wiki não tinha o fato (a resposta é confirmada e gravada); "dado" no
     resto. Lacunas (o que as ferramentas não trouxeram) não viram pergunta."""
-    itens: list[dict] = []
-    dado_nlu = getattr(resposta.nlu, "dado_faltante", None) if resposta.nlu else None
-    if dado_nlu and dado_faltante_valido(dado_nlu, ""):
-        itens.append({"texto": dado_nlu, "tipo": "dado"})
-    if resposta.analise is not None:
-        principal = resposta.analise.hipoteses[0]
-        dado = principal.dado_que_falta
-        if principal.evidencia_insuficiente and dado and not dado.startswith(PREFIXO_LACUNA):
-            tipo = "fato" if _wiki_sem_o_fato(resposta) else "dado"
-            itens.append({"texto": dado, "tipo": tipo})
-    unicos: dict[str, dict] = {}
-    for item in itens:
-        unicos.setdefault(item["texto"].casefold(), item)
-    return list(unicos.values())
+    items: list[dict] = []
+    nlu_data = getattr(response.nlu, "missing_data", None) if response.nlu else None
+    if nlu_data and valid_missing_data(nlu_data, ""):
+        items.append({"text": nlu_data, "kind": "datum"})
+    if response.analysis is not None:
+        primary = response.analysis.hypotheses[0]
+        datum = primary.missing_item
+        if primary.insufficient_evidence and datum and not datum.startswith(GAP_PREFIX):
+            kind = "fact" if _wiki_without_fact(response) else "datum"
+            items.append({"text": datum, "kind": kind})
+    unique_items: dict[str, dict] = {}
+    for item in items:
+        unique_items.setdefault(item["text"].casefold(), item)
+    return list(unique_items.values())
 
 
-def dados_faltantes(resposta: RespostaTurno) -> list[str]:
+def missing_data_items(response: TurnResponse) -> list[str]:
     """Textos das perguntas ao engenheiro (ver `perguntas`)."""
-    return [p["texto"] for p in perguntas(resposta)]
+    return [p["text"] for p in questions(response)]
 
 
-def lacunas(resposta: RespostaTurno) -> list[str]:
+def gaps(response: TurnResponse) -> list[str]:
     """O que a investigação não trouxe na hipótese principal (dito ao engenheiro, sem pedir)."""
-    if resposta.analise is None:
+    if response.analysis is None:
         return []
-    dado = resposta.analise.hipoteses[0].dado_que_falta or ""
-    return [dado.removeprefix(PREFIXO_LACUNA)] if dado.startswith(PREFIXO_LACUNA) else []
+    datum = response.analysis.hypotheses[0].missing_item or ""
+    return [datum.removeprefix(GAP_PREFIX)] if datum.startswith(GAP_PREFIX) else []
 
 
-def fontes_consultadas(resposta: RespostaTurno) -> list[str]:
+def queried_sources(response: TurnResponse) -> list[str]:
     """Rótulos das ferramentas chamadas, na ordem da primeira chamada."""
-    nomes = dict.fromkeys(p.ferramenta for p in resposta.trajetoria)
-    return [rotulo_ferramenta(n) for n in nomes]
+    names = dict.fromkeys(p.tool_name for p in response.trajectory)
+    return [tool_label(n) for n in names]
 
 
-def mensagem_erro(excecao: BaseException) -> str:
+def error_message(exception_value: BaseException) -> str:
     """Texto legível para falha inesperada do turno (sem pilha de chamadas)."""
-    nome = type(excecao).__name__
-    detalhe = str(excecao).strip().splitlines()[0][:200] if str(excecao).strip() else ""
+    name = type(exception_value).__name__
+    detail = (
+        str(exception_value).strip().splitlines()[0][:200] if str(exception_value).strip() else ""
+    )
     base = "Não consegui concluir a investigação deste turno"
-    return f"{base} ({nome}{': ' + detalhe if detalhe else ''}). Tente de novo ou reformule."
+    return f"{base} ({name}{': ' + detail if detail else ''}). Tente de novo ou reformule."
 
 
-def causa_a_confirmar(resposta: RespostaTurno) -> str | None:
+def cause_to_confirm(response: TurnResponse) -> str | None:
     """Hipótese principal que o pedido de post-mortem pediu para confirmar (ou None)."""
-    fixa = resposta.fixa
-    if fixa is None or fixa.categoria != "postmortem_sem_confirmacao":
+    fixed = response.fixed
+    if fixed is None or fixed.category != "postmortem_without_confirmation":
         return None
-    achado = re.search(r"Hipótese principal: (.+?) \(confiança", fixa.texto)
-    return achado.group(1) if achado else None
+    finding = re.search(r"Hipótese principal: (.+?) \(confiança", fixed.text)
+    return finding.group(1) if finding else None
 
 
-def tecnicas(resposta: RespostaTurno) -> list[dict]:
+def techniques(response: TurnResponse) -> list[dict]:
     """As quatro técnicas do auditor, separadas (vazia sem auditoria)."""
-    return resumo_tecnicas(resposta.auditoria) if resposta.auditoria else []
+    return techniques_summary(response.audit) if response.audit else []

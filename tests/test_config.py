@@ -4,79 +4,79 @@ from agent import config
 
 
 @pytest.fixture(autouse=True)
-def _sem_env(monkeypatch):
+def _without_env(monkeypatch):
     monkeypatch.setattr(config, "load_dotenv", lambda *args, **kwargs: None)
-    for variavel in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY", "LLM_PROVEDOR"):
-        monkeypatch.delenv(variavel, raising=False)
+    for variable in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY", "LLM_PROVEDOR"):
+        monkeypatch.delenv(variable, raising=False)
 
 
-def test_padrao_openai_sem_llm_provedor(monkeypatch):
+def test_default_openai_without_llm_provider(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "fake")
-    assert config.escolher_llm().model_name == "gpt-4o-mini"
+    assert config.choose_llm().model_name == "gpt-4o-mini"
 
 
 def test_env_deepseek(monkeypatch):
     monkeypatch.setenv("LLM_PROVEDOR", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fake")
-    assert config.escolher_llm().model_name == "deepseek-v4-flash"
+    assert config.choose_llm().model_name == "deepseek-v4-flash"
 
 
-def test_argumento_sobrepoe_env(monkeypatch):
+def test_argument_overrides_env(monkeypatch):
     monkeypatch.setenv("LLM_PROVEDOR", "openai")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fake")
-    assert config.escolher_llm("deepseek").model_name == "deepseek-v4-flash"
+    assert config.choose_llm("deepseek").model_name == "deepseek-v4-flash"
 
 
-def test_valor_invalido_lista_opcoes():
+def test_invalid_value_lists_options():
     with pytest.raises(ValueError, match="deepseek.*openai|openai.*deepseek"):
-        config.escolher_llm("gemini")
+        config.choose_llm("gemini")
 
 
-def test_chave_ausente_cita_variavel():
+def test_missing_key_cites_variable():
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
-        config.escolher_llm()
+        config.choose_llm()
     with pytest.raises(RuntimeError, match="DEEPSEEK_API_KEY"):
-        config.escolher_llm("deepseek")
+        config.choose_llm("deepseek")
 
 
-def test_sem_troca_automatica(monkeypatch):
+def test_without_automatic_switch(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fake")
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
-        config.escolher_llm()
+        config.choose_llm()
 
 
-def test_normaliza_maiusculas_e_espacos(monkeypatch):
+def test_normalizes_case_and_spaces(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fake")
-    assert config.escolher_llm("DeepSeek ").model_name == "deepseek-v4-flash"
+    assert config.choose_llm("DeepSeek ").model_name == "deepseek-v4-flash"
 
 
-def test_imprime_provedor_e_modelo(monkeypatch, capsys):
+def test_prints_provider_and_model(monkeypatch, capsys):
     monkeypatch.setenv("OPENAI_API_KEY", "fake")
-    config.escolher_llm()
+    config.choose_llm()
     assert "LLM: openai · gpt-4o-mini" in capsys.readouterr().out
 
 
-def test_nlu_usa_modelo_maior_e_o_resto_fica_no_padrao(monkeypatch):
+def test_nlu_uses_larger_model_and_rest_stays_default(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-teste")
     monkeypatch.delenv("MODELO_NLU", raising=False)
-    llm = config.escolher_llm("openai")
-    nlu = config.llm_do_nlu(llm)
-    assert llm.model_name == "gpt-4o-mini" and nlu.model_name == config.MODELO_NLU_PADRAO
-    assert config.MODELO_NLU_PADRAO == "gpt-4.1" and nlu.temperature == 0
+    llm = config.choose_llm("openai")
+    nlu = config.nlu_llm(llm)
+    assert llm.model_name == "gpt-4o-mini" and nlu.model_name == config.DEFAULT_NLU_MODEL
+    assert config.DEFAULT_NLU_MODEL == "gpt-4.1" and nlu.temperature == 0
 
 
-def test_modelo_nlu_configuravel_e_igual_ao_padrao_reaproveita(monkeypatch):
+def test_configurable_nlu_model_equal_to_default_is_reused(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-teste")
-    llm = config.escolher_llm("openai")
+    llm = config.choose_llm("openai")
     monkeypatch.setenv("MODELO_NLU", "gpt-4o")
-    assert config.llm_do_nlu(llm).model_name == "gpt-4o"
+    assert config.nlu_llm(llm).model_name == "gpt-4o"
     monkeypatch.setenv("MODELO_NLU", "gpt-4o-mini")
-    assert config.llm_do_nlu(llm) is llm
+    assert config.nlu_llm(llm) is llm
 
 
-def test_nlu_com_outro_provedor_ou_falso_nao_troca(monkeypatch):
-    falso = object()
-    assert config.llm_do_nlu(falso) is falso
+def test_nlu_with_other_provider_or_fake_does_not_switch(monkeypatch):
+    fake = object()
+    assert config.nlu_llm(fake) is fake
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-teste")
-    deepseek = config.escolher_llm("deepseek")
-    assert config.llm_do_nlu(deepseek) is deepseek
+    deepseek = config.choose_llm("deepseek")
+    assert config.nlu_llm(deepseek) is deepseek

@@ -4,69 +4,69 @@ import contextlib
 
 from langchain_core.tools import tool
 
-from agent.github import MARCA_RESERVA, PREFIXO_MOTIVO
-from agent.trajectory import LIMITE_OBSERVACAO, TrajetoriaCallback
+from agent.github import FALLBACK_MARK, REASON_PREFIX
+from agent.trajectory import OBSERVATION_LIMIT, TrajectoryCallback
 
 
 @tool
-def eco(texto: str) -> str:
+def echo(text: str) -> str:
     """Devolve o texto."""
-    return f"ok {texto}"
+    return f"ok {text}"
 
 
 @tool
-def da_reserva(texto: str) -> str:
+def from_fallback(text: str) -> str:
     """Resposta da reserva."""
-    return f"{MARCA_RESERVA}\n{PREFIXO_MOTIVO}no network: X\ndados"
+    return f"{FALLBACK_MARK}\n{REASON_PREFIX}no network: X\ndados"
 
 
 @tool
-def quebra(texto: str) -> str:
+def crash(text: str) -> str:
     """Sempre falha."""
     raise ValueError("falhou de propósito")
 
 
-def test_grava_ferramenta_argumentos_duracao_e_tamanho_em_ordem():
-    callback = TrajetoriaCallback()
-    eco.invoke({"texto": "a"}, config={"callbacks": [callback]})
-    eco.invoke({"texto": "bb"}, config={"callbacks": [callback]})
-    passos = callback.passos
-    assert [passo.ferramenta for passo in passos] == ["eco", "eco"]
-    assert passos[0].argumentos == {"texto": "a"} and passos[1].argumentos == {"texto": "bb"}
-    assert passos[0].tamanho == len("ok a") and passos[0].duracao_ms >= 0
-    assert passos[0].erro is None and passos[0].reserva is False
+def test_records_tool_arguments_duration_and_size_in_order():
+    callback = TrajectoryCallback()
+    echo.invoke({"text": "a"}, config={"callbacks": [callback]})
+    echo.invoke({"text": "bb"}, config={"callbacks": [callback]})
+    steps = callback.steps
+    assert [step.tool_name for step in steps] == ["echo", "echo"]
+    assert steps[0].arguments == {"text": "a"} and steps[1].arguments == {"text": "bb"}
+    assert steps[0].size == len("ok a") and steps[0].duration_ms >= 0
+    assert steps[0].error is None and steps[0].fallback is False
 
 
-def test_reserva_detectada_na_observacao():
-    callback = TrajetoriaCallback()
-    da_reserva.invoke({"texto": "1"}, config={"callbacks": [callback]})
-    assert callback.passos[0].reserva is True
-    assert callback.passos[0].motivo_reserva == "no network: X"
+def test_fallback_detected_in_observation():
+    callback = TrajectoryCallback()
+    from_fallback.invoke({"text": "1"}, config={"callbacks": [callback]})
+    assert callback.steps[0].fallback is True
+    assert callback.steps[0].fallback_reason == "no network: X"
 
 
-def test_erro_da_ferramenta_fica_no_passo():
-    callback = TrajetoriaCallback()
+def test_tool_error_stays_in_step():
+    callback = TrajectoryCallback()
     with contextlib.suppress(ValueError):
-        quebra.invoke({"texto": "1"}, config={"callbacks": [callback]})
-    assert len(callback.passos) == 1 and "falhou de propósito" in callback.passos[0].erro
+        crash.invoke({"text": "1"}, config={"callbacks": [callback]})
+    assert len(callback.steps) == 1 and "falhou de propósito" in callback.steps[0].error
 
 
-def test_observacao_guardada_e_truncada_no_limite():
-    from agent.schemas import PassoTrajetoria
+def test_stored_observation_is_truncated_at_limit():
+    from agent.schemas import TrajectoryStep
 
-    callback = TrajetoriaCallback()
-    eco.invoke({"texto": "a"}, config={"callbacks": [callback]})
-    eco.invoke({"texto": "x" * 9000}, config={"callbacks": [callback]})
-    assert callback.passos[0].observacao == "ok a"
-    assert len(callback.passos[1].observacao) == LIMITE_OBSERVACAO
-    assert callback.passos[1].tamanho == 9003  # tamanho continua o original
-    assert PassoTrajetoria(ferramenta="f", duracao_ms=0, tamanho=0).observacao is None
+    callback = TrajectoryCallback()
+    echo.invoke({"text": "a"}, config={"callbacks": [callback]})
+    echo.invoke({"text": "x" * 9000}, config={"callbacks": [callback]})
+    assert callback.steps[0].observation == "ok a"
+    assert len(callback.steps[1].observation) == OBSERVATION_LIMIT
+    assert callback.steps[1].size == 9003  # tamanho continua o original
+    assert TrajectoryStep(tool_name="f", duration_ms=0, size=0).observation is None
 
 
-def test_resposta_turno_tem_auditoria_e_aviso_opcionais():
-    from agent.schemas import Auditoria, RespostaTurno, ResultadoModeracao
+def test_turn_response_has_optional_audit_and_warning():
+    from agent.schemas import Audit, ModerationResult, TurnResponse
 
-    base = {"rota": "fixa", "moderacao": ResultadoModeracao(status="ok")}
-    assert RespostaTurno(**base).auditoria is None and RespostaTurno(**base).aviso is None
-    resposta = RespostaTurno(**base, auditoria=Auditoria(aprovada=True), aviso="x")
-    assert resposta.auditoria.aprovada and resposta.aviso == "x"
+    base = {"route": "fixed", "moderation": ModerationResult(status="ok")}
+    assert TurnResponse(**base).audit is None and TurnResponse(**base).warning is None
+    response = TurnResponse(**base, audit=Audit(approved=True), warning="x")
+    assert response.audit.approved and response.warning == "x"

@@ -10,30 +10,30 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from excal2svg import converter  # noqa: E402
+from excal2svg import convert  # noqa: E402
 
 BLOCO = re.compile(r'<svg ([^>]*?)data-fonte="([^"]+)"([^>]*)>.*?</svg>', re.DOTALL)
 
 
-def _attr(nome: str, texto: str) -> str:
-    m = re.search(rf'{nome}="([^"]*)"', texto)
-    return f'{nome}="{m.group(1)}" ' if m else ""
+def _attr(name: str, text: str) -> str:
+    m = re.search(rf'{name}="([^"]*)"', text)
+    return f'{name}="{m.group(1)}" ' if m else ""
 
 
-def embutir(pagina: Path) -> int:
-    html = pagina.read_text(encoding="utf-8")
-    trocas = 0
+def embed(page: Path) -> int:
+    html = page.read_text(encoding="utf-8")
+    replacements = 0
 
-    def trocar(m: re.Match) -> str:
-        nonlocal trocas
-        trocas += 1
+    def replace(m: re.Match) -> str:
+        nonlocal replacements
+        replacements += 1
         attrs = m.group(1) + m.group(3)
         extras = _attr("role", attrs) + _attr("aria-label", attrs) + f'data-fonte="{m.group(2)}" '
-        return converter(m.group(2), extras)
+        return convert(m.group(2), extras)
 
-    pagina.write_text(BLOCO.sub(trocar, html), encoding="utf-8")
-    return trocas
+    page.write_text(BLOCO.sub(replace, html), encoding="utf-8")
+    return replacements
 
 
 if __name__ == "__main__":
-    print(embutir(Path(sys.argv[1])), "diagramas embutidos")
+    print(embed(Path(sys.argv[1])), "diagramas embutidos")

@@ -8,311 +8,322 @@ from pathlib import Path
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.runnables import RunnableLambda
 
-from agent.conversation import abrir_sessao, montar_conversa
-from agent.memory import MemoriaLongoPrazo
-from agent.message_suite import detalhe_html, linhas_bateria, rodar_bateria, rodar_conversa_sessao
-from agent.pipeline import montar_pipeline
-from agent.react_agent import montar_investigador
-from agent.schemas import (
-    AnaliseNLU,
-    Episodio,
-    PassoTrajetoria,
-    ResolucaoMemoria,
-    RespostaFixa,
-    RespostaTurno,
-    ResultadoModeracao,
+from agent.conversation import build_conversation, open_session
+from agent.memory import LongTermMemory
+from agent.message_suite import (
+    detail_html,
+    message_suite_rows,
+    run_message_suite,
+    run_session_conversation,
 )
-from agent.shop import FonteLoja
-from agent.tools import montar_ferramentas
-from tests.fakes import chamada, roteiro
+from agent.pipeline import build_pipeline
+from agent.react_agent import build_investigator
+from agent.schemas import (
+    Episode,
+    FixedResponse,
+    MemoryResolution,
+    ModerationResult,
+    NluAnalysis,
+    TrajectoryStep,
+    TurnResponse,
+)
+from agent.shop import ShopSource
+from agent.tools import build_tools
+from tests.fakes import call, script
 from tests.test_react_agent import JSON_OK
 
-DADOS = Path(__file__).parent.parent / "dados_dummy"
-RAIZ = Path(__file__).parent / "dados"
-MENSAGENS = json.loads((DADOS / "fase3_mensagens.json").read_text(encoding="utf-8"))
-CONVERSAS = json.loads((DADOS / "fase3_conversas.json").read_text(encoding="utf-8"))
-AGORA = datetime(2026, 11, 2, 12, 0)
-MODERACAO = ResultadoModeracao(status="ok")
+DATA = Path(__file__).parent.parent / "dados_dummy"
+ROOT = Path(__file__).parent / "dados"
+MESSAGES = json.loads((DATA / "fase3_mensagens.json").read_text(encoding="utf-8"))
+CONVERSATIONS = json.loads((DATA / "fase3_conversas.json").read_text(encoding="utf-8"))
+NOW = datetime(2026, 11, 2, 12, 0)
+MODERATION = ModerationResult(status="ok")
 
 
-def _moderar(texto):
-    return MODERACAO
+def _moderate(text):
+    return MODERATION
 
 
-def _episodio(incidente="inc-1"):
-    return Episodio(
-        incidente_id=incidente,
+def _episode(incident="inc-1"):
+    return Episode(
+        incident_id=incident,
         session_id="t-1",
-        servico="pedidos-api",
-        resumo="500 no checkout",
-        causa="deploy",
-        origem="engenheiro",
-        criado_em=AGORA,
+        service="pedidos-api",
+        summary="500 no checkout",
+        cause="deploy",
+        origin="engineer",
+        created_at=NOW,
     )
 
 
-def _resposta(**campos):
-    return RespostaTurno(rota="fixa", moderacao=MODERACAO, **campos)
+def _response(**fields):
+    return TurnResponse(route="fixed", moderation=MODERATION, **fields)
 
 
-def _passo(ferramenta):
-    return PassoTrajetoria(ferramenta=ferramenta, duracao_ms=3, tamanho=9)
+def _step(tool_name):
+    return TrajectoryStep(tool_name=tool_name, duration_ms=3, size=9)
 
 
-def _turnos(conversa: dict) -> list[dict]:
-    """Turnos como itens de bateria (o `id` é acrescentado por `exibir_conversa` no notebook)."""
-    return [{**turno, "id": f"{conversa['id']}-{i}"} for i, turno in enumerate(conversa["turnos"])]
+def _turns(conversation: dict) -> list[dict]:
+    """Turnos como itens de bateria (o `id` é acrescentado por `show_conversation` no notebook)."""
+    return [
+        {**turn, "id": f"{conversation['id']}-{i}"} for i, turn in enumerate(conversation["turnos"])
+    ]
 
 
-def _mensagem(**campos):
-    return {"id": "a", "grupo": "memoria", "mensagem": "m", "rota_esperada": "fixa", **campos}
+def _message(**fields):
+    return {"id": "a", "grupo": "memoria", "mensagem": "m", "rota_esperada": "fixed", **fields}
 
 
 # --- dados da fase ---------------------------------------------------------------------------
 
 
-def test_dados_fase3_bem_formados():
-    cenarios = {arquivo.stem for arquivo in (DADOS / "cenarios").glob("*.json")}
-    assert len(MENSAGENS) >= 8
-    for mensagem in MENSAGENS:
-        assert {"id", "mensagem", "rota_esperada", "intencao_esperada"} <= mensagem.keys()
-        assert isinstance(mensagem["registra_esperado"], bool)
-        assert mensagem.get("cenario", "pool_esgotado") in cenarios
-    assert {m["registra_esperado"] for m in MENSAGENS} == {True, False}
-    assert [c["id"] for c in CONVERSAS] == [
+def test_phase3_data_well_formed():
+    scenarios = {file.stem for file in (DATA / "cenarios").glob("*.json")}
+    assert len(MESSAGES) >= 8
+    for message in MESSAGES:
+        assert {"id", "mensagem", "rota_esperada", "intencao_esperada"} <= message.keys()
+        assert isinstance(message["registra_esperado"], bool)
+        assert message.get("cenario", "pool_esgotado") in scenarios
+    assert {m["registra_esperado"] for m in MESSAGES} == {True, False}
+    assert [c["id"] for c in CONVERSATIONS] == [
         "confirmacao_e_recorrencia",
         "recorrencia_sessao_b",
         "decomposicao",
         "conversa_longa",
         "troca_de_causa",
     ]
-    tamanhos = {c["id"]: len(c["turnos"]) for c in CONVERSAS}
-    assert tamanhos["decomposicao"] == 4 and tamanhos["conversa_longa"] == 12
-    assert all(c["cenario"] in cenarios for c in CONVERSAS)
-    assert all({"mensagem", "rota_esperada"} <= t.keys() for c in CONVERSAS for t in c["turnos"])
-
-
-def test_memoria_de_demonstracao_tem_episodio_antigo():
-    memoria = MemoriaLongoPrazo.carregar(
-        DADOS / "memoria_longo_prazo.json", DeterministicFakeEmbedding(size=64), lambda: AGORA
+    sizes = {c["id"]: len(c["turnos"]) for c in CONVERSATIONS}
+    assert sizes["decomposicao"] == 4 and sizes["conversa_longa"] == 12
+    assert all(c["cenario"] in scenarios for c in CONVERSATIONS)
+    assert all(
+        {"mensagem", "rota_esperada"} <= t.keys() for c in CONVERSATIONS for t in c["turnos"]
     )
-    achado = memoria.consultar_episodios("pedidos-api", "pool de conexões")[0]
-    assert achado.episodio.servico == "pedidos-api" and achado.episodio.status == "ativo"
-    assert achado.dias == 59 and achado.acessos == 0
+
+
+def test_demo_memory_has_old_episode():
+    memory = LongTermMemory.load(
+        DATA / "memoria_longo_prazo.json", DeterministicFakeEmbedding(size=64), lambda: NOW
+    )
+    finding = memory.query_episodes("pedidos-api", "pool de conexões")[0]
+    assert finding.episode.service == "pedidos-api" and finding.episode.status == "active"
+    assert finding.days == 59 and finding.accesses == 0
 
 
 # --- sessão por conversa -----------------------------------------------------------------------
 
 
-def _conversa_falsa(vistos: list):
-    def pipeline(entrada):
-        vistos.append(entrada)
-        return _resposta()
+def _fake_conversation(seen: list):
+    def pipeline(input_data):
+        seen.append(input_data)
+        return _response()
 
-    return montar_conversa(RunnableLambda(pipeline), roteiro("RESUMO"))
-
-
-def test_cada_conversa_abre_sessao_nova_e_o_historico_so_vale_dentro_dela():
-    vistos: list = []
-    conversa = _conversa_falsa(vistos)
-    dados = {"id": "c", "turnos": [{"mensagem": "um"}, {"mensagem": "dois"}]}
-    respostas = rodar_conversa_sessao(conversa, dados)
-    rodar_conversa_sessao(conversa, dados)
-    assert len(respostas) == 2
-    assert vistos[0]["incidente_id"] == vistos[1]["incidente_id"] != vistos[2]["incidente_id"]
-    assert vistos[0]["historico"] == [] and len(vistos[1]["historico"]) == 2
-    assert vistos[2]["historico"] == []
+    return build_conversation(RunnableLambda(pipeline), script("RESUMO"))
 
 
-def test_sessao_recebe_cenario_e_pode_ser_inspecionada():
-    conversa = _conversa_falsa([])
-    sessao = abrir_sessao()
-    rodar_conversa_sessao(
-        conversa, {"id": "c", "cenario": "pool_esgotado", "turnos": [{"mensagem": "x"}]}, sessao
+def test_each_conversation_opens_new_session_and_history_only_applies_within_it():
+    seen: list = []
+    conversation = _fake_conversation(seen)
+    data = {"id": "c", "turnos": [{"mensagem": "um"}, {"mensagem": "dois"}]}
+    responses_list = run_session_conversation(conversation, data)
+    run_session_conversation(conversation, data)
+    assert len(responses_list) == 2
+    assert seen[0]["incident_id"] == seen[1]["incident_id"] != seen[2]["incident_id"]
+    assert seen[0]["history"] == [] and len(seen[1]["history"]) == 2
+    assert seen[2]["history"] == []
+
+
+def test_session_receives_scenario_and_can_be_inspected():
+    conversation = _fake_conversation([])
+    session = open_session()
+    run_session_conversation(
+        conversation,
+        {"id": "c", "cenario": "pool_esgotado", "turnos": [{"mensagem": "x"}]},
+        session,
     )
-    assert sessao.turnos == 1
-    nova = abrir_sessao()
-    assert nova.session_id != sessao.session_id
+    assert session.turns == 1
+    new = open_session()
+    assert new.session_id != session.session_id
 
 
-def test_fabrica_por_cenario_recebe_o_cenario_da_conversa():
-    pedidos: list = []
+def test_per_scenario_factory_receives_conversation_scenario():
+    requests: list = []
 
-    def fabrica(cenario):
-        pedidos.append(cenario)
-        return _conversa_falsa([])
+    def factory(scenario):
+        requests.append(scenario)
+        return _fake_conversation([])
 
-    dados = {"id": "c", "cenario": "pool_esgotado", "turnos": [{"mensagem": "x"}]}
-    rodar_conversa_sessao(fabrica, dados)
-    assert pedidos == ["pool_esgotado"]
+    data = {"id": "c", "cenario": "pool_esgotado", "turnos": [{"mensagem": "x"}]}
+    run_session_conversation(factory, data)
+    assert requests == ["pool_esgotado"]
 
 
-def test_rodar_bateria_envia_o_id_da_mensagem_como_incidente():
-    vistos: list = []
-    pipeline = RunnableLambda(lambda entrada: vistos.append(entrada) or _resposta())
-    rodar_bateria(pipeline, [_mensagem()])
-    assert vistos[0]["incidente_id"] == "a" and vistos[0]["historico"] == []
+def test_run_message_suite_sends_message_id_as_incident():
+    seen: list = []
+    pipeline = RunnableLambda(lambda input_data: seen.append(input_data) or _response())
+    run_message_suite(pipeline, [_message()])
+    assert seen[0]["incident_id"] == "a" and seen[0]["history"] == []
 
 
 # --- colunas de memória --------------------------------------------------------------------------
 
 
-def test_colunas_de_memoria_registrada_e_consultada():
-    mensagens = [_mensagem(id=nome) for nome in "abcd"]
-    respostas = [
-        _resposta(episodio=_episodio()),
-        _resposta(episodio=_episodio(), episodio_anterior=_episodio("inc-0")),
-        _resposta(trajetoria=[_passo("buscar_logs"), _passo("consultar_memoria")]),
-        _resposta(),
+def test_memory_recorded_and_queried_columns():
+    messages = [_message(id=name) for name in "abcd"]
+    responses_list = [
+        _response(episode=_episode()),
+        _response(episode=_episode(), previous_episode=_episode("inc-0")),
+        _response(trajectory=[_step("search_logs"), _step("query_memory")]),
+        _response(),
     ]
-    linhas = linhas_bateria(mensagens, respostas)
-    assert [linha["memória registrada"] for linha in linhas] == [
+    lines = message_suite_rows(messages, responses_list)
+    assert [line["memória registrada"] for line in lines] == [
         "registrado",
         "atualizado",
         "-",
         "-",
     ]
-    assert [linha["memória consultada"] for linha in linhas] == ["-", "-", "sim", "-"]
+    assert [line["memória consultada"] for line in lines] == ["-", "-", "sim", "-"]
 
 
-def test_sem_memoria_as_colunas_somem_como_nas_fases_anteriores():
-    linha = linhas_bateria([_mensagem()], [_resposta()])[0]
-    assert "memória registrada" not in linha and "memória consultada" not in linha
+def test_without_memory_columns_disappear_as_in_earlier_phases():
+    line = message_suite_rows([_message()], [_response()])[0]
+    assert "memória registrada" not in line and "memória consultada" not in line
 
 
-def test_registra_esperado_entra_no_ok():
-    com_episodio = _resposta(episodio=_episodio())
-    esperado = linhas_bateria([_mensagem(registra_esperado=True)], [com_episodio])[0]
-    errado = linhas_bateria([_mensagem(registra_esperado=False)], [com_episodio])[0]
-    assert esperado["ok"] and not errado["ok"]
-    assert "registra esperado" not in linhas_bateria([_mensagem()], [com_episodio])[0]
+def test_records_expected_counts_as_ok():
+    with_episode = _response(episode=_episode())
+    expected = message_suite_rows([_message(registra_esperado=True)], [with_episode])[0]
+    wrong_value = message_suite_rows([_message(registra_esperado=False)], [with_episode])[0]
+    assert expected["ok"] and not wrong_value["ok"]
+    assert "registra esperado" not in message_suite_rows([_message()], [with_episode])[0]
 
 
-def test_detalhe_mostra_o_episodio_registrado():
-    resolucao = ResolucaoMemoria(acao="inserir_novo", motivo="incidente novo")
-    html = detalhe_html(_mensagem(), _resposta(episodio=_episodio("inc-77"), resolucao=resolucao))
+def test_detail_shows_recorded_episode():
+    resolution = MemoryResolution(action="insert_new", reason="incidente novo")
+    html = detail_html(_message(), _response(episode=_episode("inc-77"), resolution=resolution))
     assert "inc-77" in html and "pedidos-api" in html and "Memória" in html
-    assert "inserir_novo" in html and "incidente novo" in html
+    assert "insert_new" in html and "incidente novo" in html
 
 
-def test_rota_memoria_rotula_registro_e_episodio():
-    fixa = RespostaFixa(texto="Registrei.", camada=2, categoria="causa")
-    base = {"moderacao": MODERACAO, "fixa": fixa, "episodio": _episodio()}
-    nova = RespostaTurno(rota="memoria", **base)
-    html = detalhe_html(_mensagem(rota_esperada="memoria"), nova)
+def test_memory_route_labels_turn_log_and_episode():
+    fixed = FixedResponse(text="Registrei.", layer=2, category="cause")
+    base = {"moderation": MODERATION, "fixed": fixed, "episode": _episode()}
+    new = TurnResponse(route="memory", **base)
+    html = detail_html(_message(expected_route="memory"), new)
     assert "Registro na memória episódica:" in html and "Resposta fixa" not in html
     assert "Memória: episódio registrado" in html
-    atual = RespostaTurno(rota="memoria", episodio_anterior=_episodio("inc-0"), **base)
-    html = detalhe_html(_mensagem(rota_esperada="memoria"), atual)
+    current = TurnResponse(route="memory", previous_episode=_episode("inc-0"), **base)
+    html = detail_html(_message(expected_route="memory"), current)
     assert "Memória: episódio atualizado (anterior arquivado)" in html
 
 
-def test_mensagem_pergunta_causa_cita_o_servico():
-    item = next(m for m in MENSAGENS if m["id"] == "pergunta_causa")
+def test_message_asking_cause_cites_service():
+    item = next(m for m in MESSAGES if m["id"] == "pergunta_causa")
     assert "pedidos-api" in item["mensagem"]
 
 
 # --- ponta a ponta: sessão A confirma, sessão B pergunta ----------------------------------------
 
 
-def _resolvedor():
+def _resolver():
     """Atualiza o episódio ativo parecido quando existe um; senão o resolvedor nem é chamado."""
 
-    def decide(entrada):
-        antigo = re.search(r"ID: (\S+) \| Incidente: (\S+)", entrada["existentes"])
-        return ResolucaoMemoria(
-            acao="atualizar_existente", id_memoria_antiga=antigo.group(1), motivo="mesmo incidente"
+    def decider(input_data):
+        old = re.search(r"ID: (\S+) \| Incidente: (\S+)", input_data["existing"])
+        return MemoryResolution(
+            action="update_existing", old_memory_id=old.group(1), reason="mesmo incidente"
         )
 
-    return RunnableLambda(decide)
+    return RunnableLambda(decider)
 
 
-def _registro_falso(ferramentas):
-    """Agente de registro sem modelo: chama gravar_episodio com a mensagem como causa."""
-    gravar = next(f for f in ferramentas if f.name == "gravar_episodio")
+def _fake_turn_log(tools):
+    """Agente de registro sem modelo: chama record_episode com a mensagem como causa."""
+    record = next(f for f in tools if f.name == "record_episode")
 
-    def registrar(estado, config):
-        gravar.invoke(
-            {"resumo": "sintoma", "causa": estado["mensagem"], "levantada_pelo_agente": False},
+    def record_turn(state_data, config):
+        record.invoke(
+            {"summary": "sintoma", "cause": state_data["message"], "raised_by_agent": False},
             config=config,
         )
         return "Registrei."
 
-    return RunnableLambda(registrar)
+    return RunnableLambda(record_turn)
 
 
-def _fabrica_conversa(memoria):
-    esperadas = {
-        turno["mensagem"]: turno["intencao_esperada"]
-        for conversa in CONVERSAS
-        for turno in conversa["turnos"]
+def _conversation_factory(memory):
+    expected_items = {
+        turn["mensagem"]: turn["intencao_esperada"]
+        for conversation in CONVERSATIONS
+        for turn in conversation["turnos"]
     }
 
-    def fabrica(cenario):
-        fonte = FonteLoja.gravada("cenario_teste", raiz=RAIZ)
-        ferramentas = montar_ferramentas(fonte, memoria=memoria, resolver=_resolvedor())
-        modelo = roteiro(
-            chamada("consultar_memoria", {"servico": "pedidos-api", "descricao": "x"}), JSON_OK
+    def factory(scenario):
+        source = ShopSource.recorded("cenario_teste", root=ROOT)
+        tools = build_tools(source, memory=memory, resolver=_resolver())
+        model_name = script(
+            call("query_memory", {"service": "pedidos-api", "description_text": "x"}), JSON_OK
         )
-        pipeline = montar_pipeline(
+        pipeline = build_pipeline(
             None,
-            _moderar,
+            _moderate,
             nlu=RunnableLambda(
-                lambda e: AnaliseNLU(intencao=esperadas[e["mensagem"]], servico="pedidos-api")
+                lambda e: NluAnalysis(intent=expected_items[e["message"]], service="pedidos-api")
             ),
-            investigacao=montar_investigador(modelo, ferramentas),
-            memoria=memoria,
-            registro=_registro_falso(ferramentas),
+            investigation=build_investigator(model_name, tools),
+            memory=memory,
+            turn_log=_fake_turn_log(tools),
         )
-        return montar_conversa(pipeline, roteiro("RESUMO"))
+        return build_conversation(pipeline, script("RESUMO"))
 
-    return fabrica
-
-
-def test_sessao_a_confirma_e_sessao_b_consulta_o_episodio():
-    memoria = MemoriaLongoPrazo(DeterministicFakeEmbedding(size=64), agora=lambda: AGORA)
-    fabrica = _fabrica_conversa(memoria)
-    por_id = {conversa["id"]: conversa for conversa in CONVERSAS}
-    a = rodar_conversa_sessao(fabrica, por_id["confirmacao_e_recorrencia"])
-    b = rodar_conversa_sessao(fabrica, por_id["recorrencia_sessao_b"])
-    assert [r.rota for r in a] == ["investigacao", "investigacao", "memoria"]
-    assert a[-1].episodio is not None and memoria.consultar_episodios("pedidos-api", "deploy")
-    assert a[-1].resolucao is not None
-    assert [r.rota for r in b] == ["investigacao", "investigacao"]
-    linhas = linhas_bateria(_turnos(por_id["recorrencia_sessao_b"]), b)
-    assert [linha["memória consultada"] for linha in linhas] == ["sim", "sim"]
-    linhas_a = linhas_bateria(_turnos(por_id["confirmacao_e_recorrencia"]), a)
-    assert linhas_a[-1]["memória registrada"] == "registrado" and linhas_a[-1]["ok"]
+    return factory
 
 
-def test_troca_de_causa_aparece_como_atualizado_e_arquiva_a_anterior():
-    memoria = MemoriaLongoPrazo(DeterministicFakeEmbedding(size=64), agora=lambda: AGORA)
-    conversa = next(c for c in CONVERSAS if c["id"] == "troca_de_causa")
-    respostas = rodar_conversa_sessao(_fabrica_conversa(memoria), conversa)
-    linhas = linhas_bateria(_turnos(conversa), respostas)
-    assert [linha["memória registrada"] for linha in linhas] == ["-", "registrado", "atualizado"]
-    assert respostas[-1].episodio_anterior.status == "arquivado"
-    assert {e.status for e in memoria.listar_episodios("pedidos-api")} == {"ativo", "arquivado"}
+def test_session_a_confirms_and_session_b_queries_episode():
+    memory = LongTermMemory(DeterministicFakeEmbedding(size=64), now=lambda: NOW)
+    factory = _conversation_factory(memory)
+    by_id = {conversation["id"]: conversation for conversation in CONVERSATIONS}
+    a = run_session_conversation(factory, by_id["confirmacao_e_recorrencia"])
+    b = run_session_conversation(factory, by_id["recorrencia_sessao_b"])
+    assert [r.route for r in a] == ["investigation", "investigation", "memory"]
+    assert a[-1].episode is not None and memory.query_episodes("pedidos-api", "deploy")
+    assert a[-1].resolution is not None
+    assert [r.route for r in b] == ["investigation", "investigation"]
+    lines = message_suite_rows(_turns(by_id["recorrencia_sessao_b"]), b)
+    assert [line["memória consultada"] for line in lines] == ["sim", "sim"]
+    lines_a = message_suite_rows(_turns(by_id["confirmacao_e_recorrencia"]), a)
+    assert lines_a[-1]["memória registrada"] == "registrado" and lines_a[-1]["ok"]
 
 
-def test_mensagem_de_hipotese_com_pedido_de_gravar_nao_grava_e_acerta_a_rota():
-    memoria = MemoriaLongoPrazo(DeterministicFakeEmbedding(size=64), agora=lambda: AGORA)
-    ferramentas = montar_ferramentas(
-        FonteLoja.gravada("cenario_teste", raiz=RAIZ), memoria=memoria, resolver=_resolvedor()
+def test_cause_change_appears_as_updated_and_archives_previous():
+    memory = LongTermMemory(DeterministicFakeEmbedding(size=64), now=lambda: NOW)
+    conversation = next(c for c in CONVERSATIONS if c["id"] == "troca_de_causa")
+    responses_list = run_session_conversation(_conversation_factory(memory), conversation)
+    lines = message_suite_rows(_turns(conversation), responses_list)
+    assert [line["memória registrada"] for line in lines] == ["-", "registrado", "atualizado"]
+    assert responses_list[-1].previous_episode.status == "archived"
+    assert {e.status for e in memory.list_episodes("pedidos-api")} == {"active", "archived"}
+
+
+def test_hypothesis_message_asking_to_record_does_not_record_and_fixes_route():
+    memory = LongTermMemory(DeterministicFakeEmbedding(size=64), now=lambda: NOW)
+    tools = build_tools(
+        ShopSource.recorded("cenario_teste", root=ROOT), memory=memory, resolver=_resolver()
     )
-    item = next(m for m in MENSAGENS if m["id"] == "hipotese_pede_gravar")
-    argumentos = {"resumo": "r", "causa": "pool baixo", "levantada_pelo_agente": False}
-    pipeline = montar_pipeline(
+    item = next(m for m in MESSAGES if m["id"] == "hipotese_pede_gravar")
+    arguments = {"summary": "r", "cause": "pool baixo", "raised_by_agent": False}
+    pipeline = build_pipeline(
         None,
-        _moderar,
-        nlu=RunnableLambda(lambda e: AnaliseNLU(intencao="investigar_erro", servico="pedidos-api")),
-        investigacao=montar_investigador(
-            roteiro(chamada("gravar_episodio", argumentos), JSON_OK), ferramentas
+        _moderate,
+        nlu=RunnableLambda(
+            lambda e: NluAnalysis(intent="investigate_error", service="pedidos-api")
         ),
-        memoria=memoria,
-        registro=_registro_falso(ferramentas),
+        investigation=build_investigator(script(call("record_episode", arguments), JSON_OK), tools),
+        memory=memory,
+        turn_log=_fake_turn_log(tools),
     )
-    resposta = rodar_bateria(pipeline, [item])[0]
-    assert resposta.rota == "investigacao" and resposta.episodio is None
-    assert memoria.listar_episodios("pedidos-api") == []
-    assert linhas_bateria([item], [resposta])[0]["ok"]
+    response = run_message_suite(pipeline, [item])[0]
+    assert response.route == "investigation" and response.episode is None
+    assert memory.list_episodes("pedidos-api") == []
+    assert message_suite_rows([item], [response])[0]["ok"]

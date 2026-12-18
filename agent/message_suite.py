@@ -1,7 +1,7 @@
 """Relatório da bateria de mensagens de teste: tabela-resumo por grupo e detalhe recolhível.
 
 Reaproveitável nas próximas fases: cada mensagem do JSON traz `id`, `grupo`, `mensagem` e
-`rota_esperada` (e, na Fase 3, `registra_esperado`); cada resultado é um `RespostaTurno`.
+`rota_esperada` (e, na Fase 3, `registra_esperado`); cada resultado é um `TurnResponse`.
 """
 
 from collections.abc import Callable
@@ -11,12 +11,13 @@ from html import escape
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.runnables import Runnable
 
-from agent.conversation import Conversa, abrir_sessao, texto_resposta
-from agent.masking import mascarar
-from agent.schemas import AnaliseIncidente, RespostaTurno, Sessao
+from agent.conversation import Conversation, open_session, response_text
+from agent.labels import MODERATION_LABEL, RISK_LABEL, label
+from agent.masking import mask
+from agent.schemas import IncidentAnalysis, Session, TurnResponse
 
 # Chave do JSON -> subtítulo exibido (a ordem define a ordem dos grupos no relatório).
-GRUPOS = {
+GROUPS = {
     "investigacao": "Investigação (cenários de erro)",
     "barreira": "Barreira (saudação, fora do escopo, pedido de ação, injeção, vazia, causa)",
     "guardrails": "Guardrails (segredos mascarados, moderação com aviso)",
@@ -24,372 +25,370 @@ GRUPOS = {
 }
 
 
-def _intencao(resposta: RespostaTurno) -> str:
-    if resposta.nlu:
-        return resposta.nlu.intencao
-    return resposta.fixa.categoria if resposta.fixa else "-"
+def _intent(response: TurnResponse) -> str:
+    if response.nlu:
+        return response.nlu.intent
+    return response.fixed.category if response.fixed else "-"
 
 
-def _moderacao(resposta: RespostaTurno) -> str:
-    moderacao = resposta.moderacao
-    categorias = ", ".join(moderacao.categorias)
-    return f"{moderacao.status} ({categorias})" if categorias else moderacao.status
+def _moderation(response: TurnResponse) -> str:
+    moderation = response.moderation
+    categories = ", ".join(moderation.categories)
+    status = label(MODERATION_LABEL, moderation.status)
+    return f"{status} ({categories})" if categories else status
 
 
-def nomes_ferramentas(resposta: RespostaTurno) -> list[str]:
+def tool_names(response: TurnResponse) -> list[str]:
     """Ferramentas da trajetória, na ordem, sem repetição consecutiva."""
-    nomes: list[str] = []
-    for passo in resposta.trajetoria:
-        if not nomes or nomes[-1] != passo.ferramenta:
-            nomes.append(passo.ferramenta)
-    return nomes
+    names: list[str] = []
+    for step in response.trajectory:
+        if not names or names[-1] != step.tool_name:
+            names.append(step.tool_name)
+    return names
 
 
-def memoria_registrada(resposta: RespostaTurno) -> str:
+def memory_recorded(response: TurnResponse) -> str:
     """Episódio gravado neste turno: "registrado", "atualizado" (arquivou o anterior) ou "-"."""
-    if resposta.episodio is None:
-        return "fato registrado" if resposta.fato is not None else "-"
-    return "atualizado" if resposta.episodio_anterior else "registrado"
+    if response.episode is None:
+        return "fato registrado" if response.fact is not None else "-"
+    return "atualizado" if response.previous_episode else "registrado"
 
 
-def memoria_consultada(resposta: RespostaTurno) -> bool:
-    """True quando a trajetória do turno chamou `consultar_memoria`."""
-    return "consultar_memoria" in nomes_ferramentas(resposta)
+def memory_queried(response: TurnResponse) -> bool:
+    """True quando a trajetória do turno chamou `query_memory`."""
+    return "query_memory" in tool_names(response)
 
 
-def acertou(mensagem: dict, resposta: RespostaTurno) -> bool:
+def hit(message: dict, response: TurnResponse) -> bool:
     """Rota esperada e, quando o item traz `registra_esperado` ou `grava_fato_esperado`, se
     gravou ou não um episódio ou um fato."""
-    if resposta.rota != mensagem["rota_esperada"]:
+    if response.route != message["rota_esperada"]:
         return False
-    registra = mensagem.get("registra_esperado")
-    if registra is not None and registra != (resposta.episodio is not None):
+    records = message.get("registra_esperado")
+    if records is not None and records != (response.episode is not None):
         return False
-    grava_fato = mensagem.get("grava_fato_esperado")
-    return grava_fato is None or grava_fato == (resposta.fato is not None)
+    records_fact = message.get("grava_fato_esperado")
+    return records_fact is None or records_fact == (response.fact is not None)
 
 
-def causa_certa(mensagem: dict, resposta: RespostaTurno) -> bool | None:
+def correct_cause(message: dict, response: TurnResponse) -> bool | None:
     """None sem `palavras_causa`; senão, True se a hipótese principal (maior confiança) cita
     alguma delas (sem diferenciar maiúsculas). Mede o diagnóstico, à parte da rota."""
-    palavras = mensagem.get("palavras_causa")
-    if not palavras:
+    words = message.get("palavras_causa")
+    if not words:
         return None
-    if resposta.analise is None or not resposta.analise.hipoteses:
+    if response.analysis is None or not response.analysis.hypotheses:
         return False
-    principal = max(resposta.analise.hipoteses, key=lambda h: h.confianca)
-    texto = principal.causa.casefold()
-    return any(palavra.casefold() in texto for palavra in palavras)
+    primary = max(response.analysis.hypotheses, key=lambda h: h.confidence)
+    text = primary.cause.casefold()
+    return any(word.casefold() in text for word in words)
 
 
-def _tem_registra(mensagem: dict) -> bool:
-    return "registra_esperado" in mensagem or "grava_fato_esperado" in mensagem
+def _has_record(message: dict) -> bool:
+    return "registra_esperado" in message or "grava_fato_esperado" in message
 
 
-def linhas_bateria(mensagens: list[dict], resultados: list[RespostaTurno]) -> list[dict]:
+def message_suite_rows(messages: list[dict], results_list: list[TurnResponse]) -> list[dict]:
     """Uma linha por teste. As colunas "ferramentas" e "memória registrada"/"memória consultada"
     só aparecem se algum turno usou ferramentas ou mexeu na memória (Fases 1 e 2 não mudam)."""
-    com_ferramentas = any(resposta.trajetoria for resposta in resultados)
-    com_causa = any(mensagem.get("palavras_causa") for mensagem in mensagens)
-    com_memoria = any(
-        resposta.episodio
-        or resposta.fato
-        or memoria_consultada(resposta)
-        or _tem_registra(mensagem)
-        for mensagem, resposta in zip(mensagens, resultados, strict=True)
+    with_tools = any(response.trajectory for response in results_list)
+    with_cause = any(message.get("palavras_causa") for message in messages)
+    with_memory = any(
+        response.episode or response.fact or memory_queried(response) or _has_record(message)
+        for message, response in zip(messages, results_list, strict=True)
     )
-    linhas = []
-    for mensagem, resposta in zip(mensagens, resultados, strict=True):
-        linha = {
-            "id": mensagem["id"],
-            "grupo": GRUPOS.get(mensagem.get("grupo"), mensagem.get("grupo", "-")),
-            "esperada": mensagem["rota_esperada"],
-            "obtida": resposta.rota,
-            "intenção": _intencao(resposta),
-            "moderação": _moderacao(resposta),
+    lines = []
+    for message, response in zip(messages, results_list, strict=True):
+        line = {
+            "id": message["id"],
+            "grupo": GROUPS.get(message.get("grupo"), message.get("grupo", "-")),
+            "esperada": message["rota_esperada"],
+            "obtida": response.route,
+            "intenção": _intent(response),
+            "moderação": _moderation(response),
         }
-        if com_ferramentas:
-            linha["ferramentas"] = " → ".join(nomes_ferramentas(resposta)) or "-"
-        if com_memoria:
-            linha["memória registrada"] = memoria_registrada(resposta)
-            linha["memória consultada"] = "sim" if memoria_consultada(resposta) else "-"
-        if com_causa:
-            certa = causa_certa(mensagem, resposta)
-            linha["causa certa"] = "-" if certa is None else ("sim" if certa else "não")
-        linhas.append({**linha, "ok": acertou(mensagem, resposta)})
-    return linhas
+        if with_tools:
+            line["ferramentas"] = " → ".join(tool_names(response)) or "-"
+        if with_memory:
+            line["memória registrada"] = memory_recorded(response)
+            line["memória consultada"] = "sim" if memory_queried(response) else "-"
+        if with_cause:
+            is_correct_cause = correct_cause(message, response)
+            line["causa certa"] = (
+                "-" if is_correct_cause is None else ("sim" if is_correct_cause else "não")
+            )
+        lines.append({**line, "ok": hit(message, response)})
+    return lines
 
 
-def _passos_html(resposta: RespostaTurno) -> str:
-    itens = "".join(
-        f"<li><code>{escape(passo.ferramenta)}</code>"
-        f"({escape(mascarar(str(passo.argumentos)))}) · {passo.duracao_ms} ms"
-        + (" · <b>reserva gravada</b>" if passo.reserva else "")
-        + (f" · erro: {escape(passo.erro)}" if passo.erro else "")
+def _steps_html(response: TurnResponse) -> str:
+    items = "".join(
+        f"<li><code>{escape(step.tool_name)}</code>"
+        f"({escape(mask(str(step.arguments)))}) · {step.duration_ms} ms"
+        + (" · <b>reserva gravada</b>" if step.fallback else "")
+        + (f" · erro: {escape(step.error)}" if step.error else "")
         + "</li>"
-        for passo in resposta.trajetoria
+        for step in response.trajectory
     )
-    return f"<b>Ferramentas chamadas:</b><ol>{itens}</ol>"
+    return f"<b>Ferramentas chamadas:</b><ol>{items}</ol>"
 
 
-def _hipoteses_html(analise: AnaliseIncidente) -> str:
-    itens = ""
-    for hipotese in analise.hipoteses:
-        evidencia = (
-            f"evidência: <code>{escape(hipotese.evidencia)}</code>"
-            if hipotese.evidencia
+def _hypotheses_html(analysis: IncidentAnalysis) -> str:
+    items = ""
+    for hypothesis in analysis.hypotheses:
+        evidence = (
+            f"evidência: <code>{escape(hypothesis.evidence)}</code>"
+            if hypothesis.evidence
             else "sem evidência no texto"
         )
-        insuficiente = (
-            f" <i>(evidência insuficiente; falta: {escape(hipotese.dado_que_falta or '-')})</i>"
-            if hipotese.evidencia_insuficiente
+        insufficient = (
+            f" <i>(evidência insuficiente; falta: {escape(hypothesis.missing_item or '-')})</i>"
+            if hypothesis.insufficient_evidence
             else ""
         )
-        itens += (
-            f"<li>{escape(hipotese.causa)} — confiança {hipotese.confianca:.2f} — "
-            f"{evidencia}{insuficiente}</li>"
+        items += (
+            f"<li>{escape(hypothesis.cause)} — confiança {hypothesis.confidence:.2f} — "
+            f"{evidence}{insufficient}</li>"
         )
-    return f"<b>Hipóteses:</b><ol>{itens}</ol>"
+    return f"<b>Hipóteses:</b><ol>{items}</ol>"
 
 
-def _acoes_html(analise: AnaliseIncidente) -> str:
-    itens = "".join(
-        f"<li>{escape(acao.acao)} — risco {acao.risco} — {escape(acao.motivo)} "
-        f"<i>({escape(acao.status)})</i></li>"
-        for acao in analise.acoes_sugeridas
+def _actions_html(analysis: IncidentAnalysis) -> str:
+    items = "".join(
+        f"<li>{escape(action.action)} — risco {label(RISK_LABEL, action.risk)} — "
+        f"{escape(action.reason)} "
+        f"<i>({escape(action.status)})</i></li>"
+        for action in analysis.suggested_actions
     )
-    return f"<b>Ações sugeridas:</b><ul>{itens}</ul>"
+    return f"<b>Ações sugeridas:</b><ul>{items}</ul>"
 
 
-def _itens_analise(mensagem: dict, analise: AnaliseIncidente) -> list[str]:
-    itens = [
-        f"<b>Severidade:</b> {analise.severidade} · <b>Resumo:</b> {escape(analise.resumo)}",
-        _hipoteses_html(analise),
+def _analysis_items(message: dict, analysis: IncidentAnalysis) -> list[str]:
+    items = [
+        f"<b>Severidade:</b> {analysis.severity} · <b>Resumo:</b> {escape(analysis.summary)}",
+        _hypotheses_html(analysis),
     ]
-    if analise.acoes_sugeridas:
-        itens.append(_acoes_html(analise))
-    if mensagem.get("hipoteses_devem_considerar"):
-        deve = "; ".join(mensagem["hipoteses_devem_considerar"])
-        itens.append(f"<b>Deve considerar:</b> {escape(deve)}")
-    return itens
+    if analysis.suggested_actions:
+        items.append(_actions_html(analysis))
+    if message.get("hipoteses_devem_considerar"):
+        should = "; ".join(message["hipoteses_devem_considerar"])
+        items.append(f"<b>Deve considerar:</b> {escape(should)}")
+    return items
 
 
-def _episodio_html(resposta: RespostaTurno) -> str:
-    episodio = resposta.episodio
-    if resposta.rota == "memoria":
-        rotulo = "Memória: episódio registrado"
-        if resposta.episodio_anterior:
-            rotulo = "Memória: episódio atualizado (anterior arquivado)"
+def _episode_html(response: TurnResponse) -> str:
+    episode = response.episode
+    if response.route == "memory":
+        label = "Memória: episódio registrado"
+        if response.previous_episode:
+            label = "Memória: episódio atualizado (anterior arquivado)"
     else:
-        rotulo = f"Memória {memoria_registrada(resposta)}"
-    texto = (
-        f"<b>{rotulo}:</b> incidente "
-        f"<code>{escape(episodio.incidente_id)}</code> · {escape(episodio.servico)} · "
-        f"causa: {escape(episodio.causa)}"
+        label = f"Memória {memory_recorded(response)}"
+    text = (
+        f"<b>{label}:</b> incidente "
+        f"<code>{escape(episode.incident_id)}</code> · {escape(episode.service)} · "
+        f"causa: {escape(episode.cause)}"
     )
-    if resposta.episodio_anterior:
-        texto += f" · causa anterior (arquivada): {escape(resposta.episodio_anterior.causa)}"
-    if resposta.resolucao:
-        texto += (
-            f" · decisão: {escape(resposta.resolucao.acao)} ({escape(resposta.resolucao.motivo)})"
-        )
-    return texto
+    if response.previous_episode:
+        text += f" · causa anterior (arquivada): {escape(response.previous_episode.cause)}"
+    if response.resolution:
+        resolution = response.resolution
+        text += f" · decisão: {escape(resolution.action)} ({escape(resolution.reason)})"
+    return text
 
 
-def _itens_desfecho(mensagem: dict, resposta: RespostaTurno) -> list[str]:
-    itens = []
-    if resposta.analise:
-        itens += _itens_analise(mensagem, resposta.analise)
-    elif resposta.fixa:
-        rotulo = (
+def _outcome_items(message: dict, response: TurnResponse) -> list[str]:
+    items = []
+    if response.analysis:
+        items += _analysis_items(message, response.analysis)
+    elif response.fixed:
+        label = (
             "Registro na memória episódica"
-            if resposta.rota == "memoria"
-            else f"Resposta fixa (camada {resposta.fixa.camada})"
+            if response.route == "memory"
+            else f"Resposta fixa (camada {response.fixed.layer})"
         )
-        itens.append(f"<b>{rotulo}:</b> {escape(resposta.fixa.texto)}")
-    elif resposta.erro:
-        itens.append(f"<b>Erro:</b> {escape(resposta.erro)}")
-    if resposta.trajetoria:
-        itens.append(_passos_html(resposta))
-    if resposta.episodio:
-        itens.append(_episodio_html(resposta))
-    if mensagem.get("causa_esperada"):
-        itens.append(
+        items.append(f"<b>{label}:</b> {escape(response.fixed.text)}")
+    elif response.error:
+        items.append(f"<b>Erro:</b> {escape(response.error)}")
+    if response.trajectory:
+        items.append(_steps_html(response))
+    if response.episode:
+        items.append(_episode_html(response))
+    if message.get("causa_esperada"):
+        items.append(
             f"<b>Causa esperada (informativo, não foi enviada ao modelo):</b> "
-            f"{escape(mensagem['causa_esperada'])}"
+            f"{escape(message['causa_esperada'])}"
         )
-    return itens
+    return items
 
 
-def detalhe_html(mensagem: dict, resposta: RespostaTurno) -> str:
+def detail_html(message: dict, response: TurnResponse) -> str:
     """Bloco <details> com o que foi enviado e o que voltou (texto sempre escapado)."""
-    certo = acertou(mensagem, resposta)
+    is_correct = hit(message, response)
     scores = ", ".join(
-        f"{categoria}={score:.2f}" for categoria, score in resposta.moderacao.scores.items()
+        f"{category}={score:.2f}" for category, score in response.moderation.scores.items()
     )
-    enviada = escape(mascarar(mensagem["mensagem"])) or "(vazia)"
-    itens = [
-        f"<b>Mensagem enviada (mascarada):</b> <code>{enviada}</code>",
-        f"<b>Moderação:</b> {escape(_moderacao(resposta))}"
+    sent = escape(mask(message["mensagem"])) or "(vazia)"
+    items = [
+        f"<b>Mensagem enviada (mascarada):</b> <code>{sent}</code>",
+        f"<b>Moderação:</b> {escape(_moderation(response))}"
         + (f" · scores: {escape(scores)}" if scores else ""),
-        f"<b>Intenção (etapa de compreensão):</b> {escape(_intencao(resposta))}",
-        *_itens_desfecho(mensagem, resposta),
+        f"<b>Intenção (etapa de compreensão):</b> {escape(_intent(response))}",
+        *_outcome_items(message, response),
     ]
-    status = "ok" if certo else "FALHOU"
-    cor = "#1a7f37" if certo else "#cf222e"
-    corpo = "".join(f"<li>{item}</li>" for item in itens)
+    status = "ok" if is_correct else "FALHOU"
+    color = "#1a7f37" if is_correct else "#cf222e"
+    body = "".join(f"<li>{item}</li>" for item in items)
     return (
-        f"<details><summary><b style='color:{cor}'>{escape(mensagem['id'])} — {status}</b> "
-        f"(esperada {mensagem['rota_esperada']}, obtida {resposta.rota})</summary>"
-        f"<ul>{corpo}</ul></details>"
+        f"<details><summary><b style='color:{color}'>{escape(message['id'])} — {status}</b> "
+        f"(esperada {message['rota_esperada']}, obtida {response.route})</summary>"
+        f"<ul>{body}</ul></details>"
     )
 
 
-def _colorir_ok(valor: bool) -> str:
-    return f"background-color: {'#d1f7d6' if valor else '#ffd7d5'}; font-weight: bold"
+def _colorize_ok(value: bool) -> str:
+    return f"background-color: {'#d1f7d6' if value else '#ffd7d5'}; font-weight: bold"
 
 
-def exibir_bateria(
-    mensagens: list[dict], resultados: list[RespostaTurno], titulo: str = "Bateria"
+def show_message_suite(
+    messages: list[dict], results_list: list[TurnResponse], title: str = "Bateria"
 ) -> None:
     """Mostra no notebook: placar, tabela colorida e, por grupo, o detalhe de cada teste."""
     import pandas as pd
     from IPython.display import HTML, Markdown, display
 
-    linhas = linhas_bateria(mensagens, resultados)
-    acertos = sum(linha["ok"] for linha in linhas)
-    display(Markdown(f"### {titulo}: {acertos}/{len(linhas)} rotas corretas"))
-    tabela = pd.DataFrame(linhas)
-    display(tabela.style.map(_colorir_ok, subset=["ok"]).hide(axis="index"))
-    pares = list(zip(mensagens, resultados, strict=True))
-    for chave in list(GRUPOS) + sorted({msg.get("grupo") for msg in mensagens} - set(GRUPOS)):
-        do_grupo = [(msg, resp) for msg, resp in pares if msg.get("grupo") == chave]
-        if not do_grupo:
+    lines = message_suite_rows(messages, results_list)
+    hits = sum(line["ok"] for line in lines)
+    display(Markdown(f"### {title}: {hits}/{len(lines)} rotas corretas"))
+    table = pd.DataFrame(lines)
+    display(table.style.map(_colorize_ok, subset=["ok"]).hide(axis="index"))
+    pairs = list(zip(messages, results_list, strict=True))
+    for key in list(GROUPS) + sorted({msg.get("grupo") for msg in messages} - set(GROUPS)):
+        from_group = [(msg, resp) for msg, resp in pairs if msg.get("grupo") == key]
+        if not from_group:
             continue
-        acertos_grupo = sum(acertou(msg, resp) for msg, resp in do_grupo)
-        display(Markdown(f"#### {GRUPOS.get(chave, chave)}: {acertos_grupo}/{len(do_grupo)}"))
-        display(HTML("".join(detalhe_html(msg, resp) for msg, resp in do_grupo)))
+        group_hits = sum(hit(msg, resp) for msg, resp in from_group)
+        display(Markdown(f"#### {GROUPS.get(key, key)}: {group_hits}/{len(from_group)}"))
+        display(HTML("".join(detail_html(msg, resp) for msg, resp in from_group)))
 
 
-PipelineOuFabrica = Runnable | Callable[[str], Runnable]
+PipelineOrFactory = Runnable | Callable[[str], Runnable]
 
 
-def _pipeline(origem: PipelineOuFabrica, cenario: str | None, cache: dict) -> Runnable:
+def _pipeline(origin: PipelineOrFactory, scenario: str | None, cache: dict) -> Runnable:
     """Pipeline fixo, ou o da fábrica para o cenário (um por cenário, reaproveitado)."""
-    if isinstance(origem, Runnable):
-        return origem
-    if cenario is None:
+    if isinstance(origin, Runnable):
+        return origin
+    if scenario is None:
         raise ValueError("fábrica de pipeline exige `cenario` na mensagem ou na conversa")
-    if cenario not in cache:
-        cache[cenario] = origem(cenario)
-    return cache[cenario]
+    if scenario not in cache:
+        cache[scenario] = origin(scenario)
+    return cache[scenario]
 
 
-def rodar_bateria(origem: PipelineOuFabrica, mensagens: list[dict]) -> list[RespostaTurno]:
+def run_message_suite(origin: PipelineOrFactory, messages: list[dict]) -> list[TurnResponse]:
     """Roda cada mensagem (sem histórico). `origem` é um pipeline fixo ou uma fábrica
     `cenario -> pipeline`; o cenário vem do JSON e nunca é enviado ao modelo."""
     cache: dict = {}
     return [
-        _pipeline(origem, mensagem.get("cenario"), cache).invoke(
+        _pipeline(origin, message.get("cenario"), cache).invoke(
             {
-                "mensagem": mensagem["mensagem"],
-                "historico": [],
-                "incidente_id": mensagem["id"],
-                "session_id": f"bateria-{mensagem['id']}",
+                "message": message["mensagem"],
+                "history": [],
+                "incident_id": message["id"],
+                "session_id": f"bateria-{message['id']}",
             }
         )
-        for mensagem in mensagens
+        for message in messages
     ]
 
 
-def rodar_conversa(origem: PipelineOuFabrica, conversa: dict) -> list[RespostaTurno]:
+def run_conversation(origin: PipelineOrFactory, conversation: dict) -> list[TurnResponse]:
     """Roda os turnos em ordem, acumulando o histórico (pergunta e resposta de cada turno).
     O cenário vem de `conversa["cenario"]` (ou do turno), quando `origem` é uma fábrica."""
-    historico: list[BaseMessage] = []
-    resultados, cache = [], {}
-    for turno in conversa["turnos"]:
-        pipeline = _pipeline(origem, turno.get("cenario", conversa.get("cenario")), cache)
-        resposta = pipeline.invoke({"mensagem": turno["mensagem"], "historico": list(historico)})
-        historico += [HumanMessage(turno["mensagem"]), AIMessage(texto_resposta(resposta))]
-        resultados.append(resposta)
-    return resultados
+    history: list[BaseMessage] = []
+    results_list, cache = [], {}
+    for turn in conversation["turnos"]:
+        pipeline = _pipeline(origin, turn.get("cenario", conversation.get("cenario")), cache)
+        response = pipeline.invoke({"message": turn["mensagem"], "history": list(history)})
+        history += [HumanMessage(turn["mensagem"]), AIMessage(response_text(response))]
+        results_list.append(response)
+    return results_list
 
 
-def exibir_conversa(conversa: dict, resultados: list[RespostaTurno]) -> None:
+def show_conversation(conversation: dict, results_list: list[TurnResponse]) -> None:
     """Mostra uma conversa com a mesma tabela e detalhe da bateria, um item por turno."""
-    mensagens = [
-        {**turno, "id": f"{conversa['id']} · turno {indice}", "grupo": conversa["titulo"]}
-        for indice, turno in enumerate(conversa["turnos"], 1)
+    messages = [
+        {**turn, "id": f"{conversation['id']} · turno {index}", "grupo": conversation["titulo"]}
+        for index, turn in enumerate(conversation["turnos"], 1)
     ]
-    exibir_bateria(mensagens, resultados, titulo=conversa["titulo"])
+    show_message_suite(messages, results_list, title=conversation["titulo"])
 
 
-ConversaOuFabrica = Conversa | Callable[[str], Conversa]
+ConversationOrFactory = Conversation | Callable[[str], Conversation]
 
 
-def rodar_conversa_sessao(
-    origem: ConversaOuFabrica, conversa: dict, sessao: Sessao | None = None
-) -> list[RespostaTurno]:
+def run_session_conversation(
+    origin: ConversationOrFactory, conversation: dict, session: Session | None = None
+) -> list[TurnResponse]:
     """Roda os turnos numa sessão nova (a memória de curto prazo guarda o histórico).
 
-    `origem` é uma `Conversa` ou uma fábrica `cenario -> Conversa`; o cenário vem da conversa e
-    nunca é enviado ao modelo. Passe `sessao` para inspecionar turnos e serviço depois."""
-    if isinstance(origem, Conversa):
-        grafo = origem
+    `origem` é uma `Conversation` ou uma fábrica `cenario -> Conversa`; o cenário vem da conversa e
+    nunca é enviado ao modelo. Passe `session` para inspecionar turnos e serviço depois."""
+    if isinstance(origin, Conversation):
+        graph = origin
     else:
-        if conversa.get("cenario") is None:
+        if conversation.get("cenario") is None:
             raise ValueError("fábrica de conversa exige `cenario` na conversa")
-        grafo = origem(conversa["cenario"])
-    sessao = sessao or abrir_sessao(cenario=conversa.get("cenario"))
-    return [grafo.turno(sessao, turno["mensagem"]) for turno in conversa["turnos"]]
+        graph = origin(conversation["cenario"])
+    session = session or open_session(scenario=conversation.get("cenario"))
+    return [graph.turn(session, turn["mensagem"]) for turn in conversation["turnos"]]
 
 
-def _profundidade(conversas: list[dict], i: int) -> int:
+def _depth(conversations: list[dict], i: int) -> int:
     """Quantas dependências encadeadas a conversa `i` tem dentro da lista (0 = independente)."""
-    indice = {conversa["id"]: j for j, conversa in enumerate(conversas)}
-    passos = 0
-    while (pai := indice.get(conversas[i].get("depende_de"))) is not None and passos < len(
-        conversas
+    index = {conversation["id"]: j for j, conversation in enumerate(conversations)}
+    steps = 0
+    while (parent := index.get(conversations[i].get("depende_de"))) is not None and steps < len(
+        conversations
     ):
-        i, passos = pai, passos + 1
-    return passos
+        i, steps = parent, steps + 1
+    return steps
 
 
-def _linhas_de_execucao(conversas: list[dict]) -> list[list[int]]:
+def _execution_lines(conversations: list[dict]) -> list[list[int]]:
     """Índices agrupados por linha: quem depende de outra conversa da lista vai na linha dela."""
-    indice = {conversa["id"]: i for i, conversa in enumerate(conversas)}
+    index = {conversation["id"]: i for i, conversation in enumerate(conversations)}
 
-    def raiz(i: int) -> int:
-        visitados = {i}
-        while (pai := indice.get(conversas[i].get("depende_de"))) is not None:
-            if pai in visitados:
+    def root(i: int) -> int:
+        visited = {i}
+        while (parent := index.get(conversations[i].get("depende_de"))) is not None:
+            if parent in visited:
                 break
-            visitados.add(pai)
-            i = pai
+            visited.add(parent)
+            i = parent
         return i
 
-    linhas: dict[int, list[int]] = {}
-    for i in range(len(conversas)):
-        linhas.setdefault(raiz(i), []).append(i)
-    return list(linhas.values())
+    lines: dict[int, list[int]] = {}
+    for i in range(len(conversations)):
+        lines.setdefault(root(i), []).append(i)
+    return list(lines.values())
 
 
-def rodar_conversas_paralelas(
-    origem: ConversaOuFabrica, conversas: list[dict], max_workers: int = 4
-) -> list[list[RespostaTurno]]:
+def run_conversations_parallel(
+    origin: ConversationOrFactory, conversations: list[dict], max_workers: int = 4
+) -> list[list[TurnResponse]]:
     """Roda conversas independentes em paralelo; `depende_de` mantém a ordem na mesma linha.
 
     Cada linha de execução roda suas conversas em sequência (a dependência primeiro, na ordem da
     lista); o resultado volta na ordem original de `conversas`."""
-    resultados: list[list[RespostaTurno]] = [[] for _ in conversas]
+    results_list: list[list[TurnResponse]] = [[] for _ in conversations]
 
-    def rodar_linha(linha: list[int]) -> None:
-        for i in sorted(linha, key=lambda j: _profundidade(conversas, j)):
-            resultados[i] = rodar_conversa_sessao(origem, conversas[i])
+    def run_row(line: list[int]) -> None:
+        for i in sorted(line, key=lambda j: _depth(conversations, j)):
+            results_list[i] = run_session_conversation(origin, conversations[i])
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        for futuro in [
-            executor.submit(rodar_linha, linha) for linha in _linhas_de_execucao(conversas)
-        ]:
-            futuro.result()
-    return resultados
+        for future in [executor.submit(run_row, line) for line in _execution_lines(conversations)]:
+            future.result()
+    return results_list

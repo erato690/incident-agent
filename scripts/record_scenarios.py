@@ -14,42 +14,42 @@ from pathlib import Path
 
 import httpx
 
-SAIDA_PADRAO = Path(__file__).resolve().parent.parent / "dados_dummy" / "cenarios"
-URL_PADRAO = "http://localhost:8765"
+DEFAULT_OUTPUT = Path(__file__).resolve().parent.parent / "dados_dummy" / "cenarios"
+DEFAULT_URL = "http://localhost:8765"
 
 
-def gravar(url: str, saida: Path, cliente: httpx.Client | None = None) -> list[Path]:
+def record(url: str, output_dir: Path, client: httpx.Client | None = None) -> list[Path]:
     """Grava um arquivo por cenário e devolve os caminhos."""
-    cliente = cliente or httpx.Client(timeout=30.0)
+    client = client or httpx.Client(timeout=30.0)
     url = url.rstrip("/")
 
-    def get(rota: str, **params) -> dict:
-        resposta = cliente.get(f"{url}{rota}", params=params)
-        resposta.raise_for_status()
-        return resposta.json()
+    def get(route: str, **params) -> dict:
+        response = client.get(f"{url}{route}", params=params)
+        response.raise_for_status()
+        return response.json()
 
-    saida.mkdir(parents=True, exist_ok=True)
-    caminhos = []
-    for cenario in get("/cenarios")["cenarios"]:
-        dados = {
-            "cenario": cenario,
-            "logs": get("/logs", cenario=cenario["id"], limite=5000),
-            "metricas": get("/metricas", cenario=cenario["id"]),
-            "deploys": get("/deploys", cenario=cenario["id"]),
+    output_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for scenario in get("/cenarios")["cenarios"]:
+        data = {
+            "cenario": scenario,
+            "logs": get("/logs", cenario=scenario["id"], limite=5000),
+            "metricas": get("/metricas", cenario=scenario["id"]),
+            "deploys": get("/deploys", cenario=scenario["id"]),
         }
-        caminho = saida / f"{cenario['id']}.json"
-        caminho.write_text(json.dumps(dados, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        caminhos.append(caminho)
-    return caminhos
+        path = output_dir / f"{scenario['id']}.json"
+        path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        paths.append(path)
+    return paths
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--url", default=os.environ.get("LOJA_URL", URL_PADRAO))
-    parser.add_argument("--saida", type=Path, default=SAIDA_PADRAO)
-    argumentos = parser.parse_args()
-    for caminho in gravar(argumentos.url, argumentos.saida):
-        print(f"{caminho} ({caminho.stat().st_size} bytes)")
+    parser.add_argument("--url", default=os.environ.get("LOJA_URL", DEFAULT_URL))
+    parser.add_argument("--saida", dest="output_dir", type=Path, default=DEFAULT_OUTPUT)
+    arguments = parser.parse_args()
+    for path in record(arguments.url, arguments.output_dir):
+        print(f"{path} ({path.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":

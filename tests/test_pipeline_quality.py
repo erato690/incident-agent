@@ -2,52 +2,54 @@
 
 from langchain_core.runnables import RunnableLambda
 
-from agent.pipeline import montar_pipeline
+from agent.pipeline import build_pipeline
 from agent.schemas import (
-    AcaoSugerida,
-    AnaliseNLU,
-    PassoTrajetoria,
-    ResultadoInvestigacao,
-    ResultadoModeracao,
+    InvestigationResult,
+    ModerationResult,
+    NluAnalysis,
+    SuggestedAction,
+    TrajectoryStep,
 )
-from tests.test_routing import ANALISE
+from tests.test_routing import ANALYSIS
 
-PERGUNTA = "O pagamentos-api está com erros desde as 14h. Qual a causa provável?"
+QUESTION = "O pagamentos-api está com erros desde as 14h. Qual a causa provável?"
 
 
-def _pipe(nlu, investigacao):
-    return montar_pipeline(
-        None, lambda texto: ResultadoModeracao(status="ok"), nlu=nlu, investigacao=investigacao
+def _pipe(nlu, investigation):
+    return build_pipeline(
+        None, lambda text: ModerationResult(status="ok"), nlu=nlu, investigation=investigation
     )
 
 
-def test_nlu_com_a_causa_como_dado_faltante_sai_sem_o_dado():
+def test_nlu_with_cause_as_missing_data_drops_the_data():
     nlu = RunnableLambda(
-        lambda e: AnaliseNLU(
-            intencao="investigar_erro",
-            servico="pagamentos-api",
-            dado_faltante="causa provável dos erros",
+        lambda e: NluAnalysis(
+            intent="investigate_error",
+            service="pagamentos-api",
+            missing_data="causa provável dos erros",
         )
     )
-    resposta = _pipe(nlu, RunnableLambda(lambda e: ANALISE)).invoke({"mensagem": PERGUNTA})
-    assert resposta.nlu.dado_faltante is None and resposta.nlu.servico == "pagamentos-api"
+    response = _pipe(nlu, RunnableLambda(lambda e: ANALYSIS)).invoke({"message": QUESTION})
+    assert response.nlu.missing_data is None and response.nlu.service == "pagamentos-api"
 
 
-def test_investigacao_sem_passo_ou_acao_que_repete_consulta_feita():
-    analise = ANALISE.model_copy(
+def test_investigation_without_step_or_action_repeating_query_done():
+    analysis = ANALYSIS.model_copy(
         update={
-            "proximos_passos": ["Verifique os logs do pagamentos-api.", "Enfileirar pagamentos."],
-            "acoes_sugeridas": [
-                AcaoSugerida(acao="Consulte o limite documentado", motivo="m", risco="baixo"),
-                AcaoSugerida(acao="Respeitar o Retry-After de 30 s", motivo="m", risco="baixo"),
+            "next_steps": ["Verifique os logs do pagamentos-api.", "Enfileirar pagamentos."],
+            "suggested_actions": [
+                SuggestedAction(action="Consulte o limite documentado", reason="m", risk="low"),
+                SuggestedAction(action="Respeitar o Retry-After de 30 s", reason="m", risk="low"),
             ],
         }
     )
-    trajetoria = [PassoTrajetoria(ferramenta="buscar_logs", duracao_ms=1, tamanho=1)]
-    investigacao = RunnableLambda(
-        lambda e: ResultadoInvestigacao(analise=analise, trajetoria=trajetoria)
+    trajectory = [TrajectoryStep(tool_name="search_logs", duration_ms=1, size=1)]
+    investigation = RunnableLambda(
+        lambda e: InvestigationResult(analysis=analysis, trajectory=trajectory)
     )
-    nlu = RunnableLambda(lambda e: AnaliseNLU(intencao="investigar_erro"))
-    resposta = _pipe(nlu, investigacao).invoke({"mensagem": PERGUNTA})
-    assert resposta.analise.proximos_passos == ["Enfileirar pagamentos."]
-    assert [a.acao for a in resposta.analise.acoes_sugeridas] == ["Respeitar o Retry-After de 30 s"]
+    nlu = RunnableLambda(lambda e: NluAnalysis(intent="investigate_error"))
+    response = _pipe(nlu, investigation).invoke({"message": QUESTION})
+    assert response.analysis.next_steps == ["Enfileirar pagamentos."]
+    assert [a.action for a in response.analysis.suggested_actions] == [
+        "Respeitar o Retry-After de 30 s"
+    ]

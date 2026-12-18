@@ -17,73 +17,73 @@ from langchain_core.messages import (
     trim_messages,
 )
 
-MAX_TOKENS_PADRAO = 2000
+DEFAULT_MAX_TOKENS = 2000
 
 
-def contar_tokens_aproximado(mensagens: Sequence[BaseMessage]) -> int:
+def count_approximate_tokens(messages: Sequence[BaseMessage]) -> int:
     """Contador determinístico offline (~4 caracteres por token + overhead por mensagem)."""
     total = 0
-    for msg in mensagens:
-        conteudo = msg.content if isinstance(msg.content, str) else str(msg.content)
-        total += max(1, len(conteudo) // 4) + 4
+    for msg in messages:
+        content = msg.content if isinstance(msg.content, str) else str(msg.content)
+        total += max(1, len(content) // 4) + 4
     return total
 
 
-def preparar_historico(
-    mensagens: Sequence[BaseMessage],
+def prepare_history(
+    messages: Sequence[BaseMessage],
     *,
-    max_tokens: int = MAX_TOKENS_PADRAO,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
     token_counter: Callable[[Sequence[BaseMessage]], int] | Any | None = None,
-    excluir_nomes: Sequence[str] = ("debug", "interno_privado"),
+    exclude_names: Sequence[str] = ("debug", "interno_privado"),
 ) -> list[BaseMessage]:
     """Pipeline declarativo filtering -> merging -> trimming (Aula 1 §3.4).
 
     Mantém a lista original intacta (para o checkpointer) e devolve apenas a janela
     tratada pronta para envio ao LLM.
     """
-    if not mensagens:
+    if not messages:
         return []
 
-    filtradas = filter_messages(
-        list(mensagens),
+    filtered = filter_messages(
+        list(messages),
         include_types=["system", "human", "ai", "tool"],
-        exclude_names=list(excluir_nomes),
+        exclude_names=list(exclude_names),
     )
-    if not filtradas:
+    if not filtered:
         return []
 
-    mescladas = merge_message_runs(filtradas)
-    contador = token_counter or contar_tokens_aproximado
-    recortadas = trim_messages(
-        mescladas,
+    merged = merge_message_runs(filtered)
+    counter = token_counter or count_approximate_tokens
+    excerpted = trim_messages(
+        merged,
         max_tokens=max_tokens,
         strategy="last",
-        token_counter=contador,
+        token_counter=counter,
         include_system=True,
         allow_partial=False,
         start_on="human",
     )
-    return list(recortadas)
+    return list(excerpted)
 
 
-def montar_no_gerenciar_historico(
+def build_manage_history_node(
     *,
-    max_tokens: int = MAX_TOKENS_PADRAO,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
     token_counter: Callable[[Sequence[BaseMessage]], int] | Any | None = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Cria o nó de gerenciamento de histórico do StateGraph.
 
-    - Atualiza `mensagens_filtradas` com a janela filtrada/mesclada/recortada;
+    - Atualiza `filtered_messages` com a janela filtrada/mesclada/recortada;
     - Nunca altera `messages` (o checkpointer preserva a conversa inteira);
     - Nunca corta `observacoes` (Decisão D2).
     """
 
-    def gerenciar_historico(state: dict[str, Any]) -> dict[str, Any]:
-        janela = preparar_historico(
+    def manage_history(state: dict[str, Any]) -> dict[str, Any]:
+        window = prepare_history(
             state.get("messages") or [],
             max_tokens=max_tokens,
             token_counter=token_counter,
         )
-        return {"mensagens_filtradas": janela}
+        return {"filtered_messages": window}
 
-    return gerenciar_historico
+    return manage_history

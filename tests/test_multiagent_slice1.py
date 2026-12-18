@@ -6,88 +6,88 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from agent.github import Arquivo, Commit, ComparacaoVersoes
+from agent.github import Commit, File, VersionComparison
 from agent.multiagent import (
-    REGISTRO_PAPEIS,
-    Achado,
+    ROLE_REGISTRY,
     AgentTool,
-    DecisaoReplanejamento,
-    EvidenciaFato,
-    PlanoDados,
+    DataPlan,
+    FactEvidence,
+    Finding,
     ReflectionCritique,
-    Tarefa,
-    construir_grafo_topologia,
-    montar_especialistas_agent_tools,
-    montar_ferramentas_por_dominio,
-    montar_grafo_codigo,
-    montar_grafo_dados,
-    montar_grafo_observabilidade,
-    montar_no_gerenciar_historico,
-    peso_autoridade,
-    preparar_historico,
+    ReplanDecision,
+    Task,
+    authority_weight,
+    build_code_graph,
+    build_data_graph,
+    build_manage_history_node,
+    build_observability_graph,
+    build_specialists_agent_tools,
+    build_tools_by_domain,
+    build_topology_graph,
+    prepare_history,
 )
-from agent.multiagent.topology import CAMINHO_DB_PADRAO
-from agent.shop import FonteLoja
-from agent.sql import BancoSQL
+from agent.multiagent.topology import DEFAULT_DB_PATH
+from agent.shop import ShopSource
+from agent.sql import SqlDatabase
 
 
-class _RunnableFalso:
+class _FakeRunnable:
     """Runnable mínimo que devolve respostas programadas em sequência."""
 
-    def __init__(self, respostas: list[Any]):
-        self._respostas = list(respostas)
-        self.chamadas: list[Any] = []
+    def __init__(self, responses_list: list[Any]):
+        self._responses = list(responses_list)
+        self.calls: list[Any] = []
 
-    def invoke(self, entrada: Any, config: Any = None) -> Any:  # noqa: ARG002
-        self.chamadas.append(entrada)
-        if not self._respostas:
+    def invoke(self, input_data: Any, config: Any = None) -> Any:  # noqa: ARG002
+        self.calls.append(input_data)
+        if not self._responses:
             raise AssertionError("Sem mais respostas programadas no _RunnableFalso.")
-        item = self._respostas.pop(0)
+        item = self._responses.pop(0)
         if isinstance(item, Exception):
             raise item
         return item
 
 
-class _LLMFalso:
+class _FakeLLM:
     """LLM determinístico para testes offline suportando bind_tools e with_structured_output."""
 
     def __init__(
         self,
         *,
-        respostas_tools: list[Any] | None = None,
-        respostas_estruturadas: dict[type, list[Any]] | None = None,
+        tool_responses: list[Any] | None = None,
+        structured_responses: dict[type, list[Any]] | None = None,
     ):
-        self._tools_runner = _RunnableFalso(respostas_tools or [])
-        self._estruturados = {
-            schema: _RunnableFalso(lista)
-            for schema, lista in (respostas_estruturadas or {}).items()
+        self._tools_runner = _FakeRunnable(tool_responses or [])
+        self._structured = {
+            schema: _FakeRunnable(entries)
+            for schema, entries in (structured_responses or {}).items()
         }
 
-    def bind_tools(self, tools: Any, **kwargs: Any) -> _RunnableFalso:  # noqa: ARG002
+    def bind_tools(self, tools: Any, **kwargs: Any) -> _FakeRunnable:  # noqa: ARG002
         return self._tools_runner
 
-    def with_structured_output(self, schema: type, **kwargs: Any) -> _RunnableFalso:  # noqa: ARG002
-        return self._estruturados.get(schema) or _RunnableFalso([])
+    def with_structured_output(self, schema: type, **kwargs: Any) -> _FakeRunnable:  # noqa: ARG002
+        return self._structured.get(schema) or _FakeRunnable([])
 
 
-def _github_falso(tag_base: str, tag_nova: str) -> ComparacaoVersoes:
-    return ComparacaoVersoes(
-        base=tag_base,
-        nova=tag_nova,
+def _fake_github(base_tag: str, new_tag: str) -> VersionComparison:
+    return VersionComparison(
+        base=base_tag,
+        new=new_tag,
         commits=[
             Commit(
-                mensagem="fix: reduz pool_max de 20 para 10",
-                autor="ana",
+                message="fix: reduz pool_max de 20 para 10",
+                author="ana",
                 data="2026-10-08T13:40:00Z",
             )
         ],
-        arquivos=[
-            Arquivo(
-                nome="pedidos-api/config.yaml",
+        files=[
+            File(
+                name="pedidos-api/config.yaml",
                 status="modified",
-                adicoes=1,
-                remocoes=1,
-                trecho="-pool_max: 20\n+pool_max: 10",
+                additions=1,
+                removals=1,
+                snippet="-pool_max: 20\n+pool_max: 10",
             )
         ],
     )
@@ -98,16 +98,16 @@ def _github_falso(tag_base: str, tag_nova: str) -> ComparacaoVersoes:
 # --------------------------------------------------------------------------------------
 
 
-def test_peso_autoridade_e_role_registry():
-    assert peso_autoridade("dados", "pool_conexoes") == 1.0
-    assert peso_autoridade("observabilidade", "pool_conexoes") == 0.5
-    assert peso_autoridade("codigo", "deploy_com_bug") == 1.0
-    assert peso_autoridade("codigo", None) == 0.0
+def test_authority_weight_and_role_registry():
+    assert authority_weight("data", "pool_conexoes") == 1.0
+    assert authority_weight("observability", "pool_conexoes") == 0.5
+    assert authority_weight("code", "deploy_com_bug") == 1.0
+    assert authority_weight("code", None) == 0.0
 
-    for papel in ("router", "supervisor", "observabilidade", "dados", "codigo", "testador_a2a"):
-        assert papel in REGISTRO_PAPEIS
-        assert "capabilities" in REGISTRO_PAPEIS[papel]
-        assert "memoria_compartilhada" in REGISTRO_PAPEIS[papel]
+    for role in ("router", "supervisor", "observability", "data", "code", "tester_a2a"):
+        assert role in ROLE_REGISTRY
+        assert "capabilities" in ROLE_REGISTRY[role]
+        assert "shared_memory" in ROLE_REGISTRY[role]
 
 
 # --------------------------------------------------------------------------------------
@@ -115,23 +115,23 @@ def test_peso_autoridade_e_role_registry():
 # --------------------------------------------------------------------------------------
 
 
-def test_grafo_topologia_carrega_relacoes_reais_e_filtra_cenario_null():
-    grafo = construir_grafo_topologia()
+def test_topology_graph_loads_real_relations_and_filters_null_scenario():
+    graph = build_topology_graph()
 
     # Todos os 4 serviços estão catalogados como Component
     for svc in ("pedidos-api", "pagamentos-api", "estoque-worker", "auth-api"):
-        assert svc in grafo.entidades
-        assert grafo.entidades[svc].kind == "Component"
+        assert svc in graph.entities
+        assert graph.entities[svc].kind == "Component"
 
     # Zero data leakage: incidentes.db tem 16 históricos (cenario IS NULL) e 8 de cenário
-    total_historico = sum(
-        sum(grafo.entidades[svc].atributos["historico_incidentes"].values())
+    history_total = sum(
+        sum(graph.entities[svc].attributes["incident_history"].values())
         for svc in ("pedidos-api", "pagamentos-api", "estoque-worker", "auth-api")
     )
-    assert total_historico == 16
+    assert history_total == 16
 
     # Relações extraídas dos logs (incluindo /v2/cobrancas, idp e fila estoque-reservas)
-    rel_set = {(r.origem, r.tipo, r.destino) for r in grafo.relacoes}
+    rel_set = {(r.origin, r.kind, r.destination) for r in graph.relations}
     assert ("pedidos-api", "consumesApi", "pagamentos-api") in rel_set
     assert ("pedidos-api", "consumesApi", "auth-api") in rel_set
     assert ("pagamentos-api", "dependsOn", "PagaFácil") in rel_set
@@ -140,14 +140,14 @@ def test_grafo_topologia_carrega_relacoes_reais_e_filtra_cenario_null():
     assert ("estoque-worker", "dependsOn", "fila estoque-reservas") in rel_set
 
     # Vizinhança em até 2 passos e resumo legível
-    viz = grafo.vizinhanca("pedidos-api", max_passos=2)
-    assert viz["encontrada"] is True
-    nomes_viz = {e.nome for e in viz["entidades"]}
-    assert {"pedidos-api", "db-principal", "pagamentos-api", "auth-api"} <= nomes_viz
+    neighborhood_info = graph.neighborhood("pedidos-api", max_steps=2)
+    assert neighborhood_info["found"] is True
+    neighbor_names = {e.name for e in neighborhood_info["entities"]}
+    assert {"pedidos-api", "db-principal", "pagamentos-api", "auth-api"} <= neighbor_names
 
-    resumo = grafo.resumir_vizinhanca("pedidos-api")
-    assert "Topologia de pedidos-api" in resumo
-    assert "consumesApi" in resumo
+    summary = graph.summarize_neighborhood("pedidos-api")
+    assert "Topologia de pedidos-api" in summary
+    assert "consumesApi" in summary
 
 
 # --------------------------------------------------------------------------------------
@@ -155,8 +155,8 @@ def test_grafo_topologia_carrega_relacoes_reais_e_filtra_cenario_null():
 # --------------------------------------------------------------------------------------
 
 
-def test_gerenciamento_historico_filtra_mescla_recorta_e_preserva_observacoes():
-    mensagens = [
+def test_history_management_filters_merges_trims_and_preserves_observations():
+    messages = [
         SystemMessage(content="Instrução do sistema"),
         HumanMessage(content="msg interna", name="debug"),
         HumanMessage(content="Primeira pergunta antiga " * 20),
@@ -166,20 +166,20 @@ def test_gerenciamento_historico_filtra_mescla_recorta_e_preserva_observacoes():
         AIMessage(content="Última resposta curta"),
     ]
 
-    janela = preparar_historico(mensagens, max_tokens=60)
-    assert any(isinstance(m, SystemMessage) for m in janela)
-    assert all(getattr(m, "name", None) != "debug" for m in janela)
-    assert any("Pergunta recente" in str(m.content) for m in janela)
-    assert len(janela) < len(mensagens)
+    window = prepare_history(messages, max_tokens=60)
+    assert any(isinstance(m, SystemMessage) for m in window)
+    assert all(getattr(m, "name", None) != "debug" for m in window)
+    assert any("Pergunta recente" in str(m.content) for m in window)
+    assert len(window) < len(messages)
 
-    no = montar_no_gerenciar_historico(max_tokens=60)
-    estado = {"messages": mensagens, "observacoes": ["fato crítico fora do trimming"]}
-    saida = no(estado)
-    assert "mensagens_filtradas" in saida
+    no = build_manage_history_node(max_tokens=60)
+    state_data = {"messages": messages, "observations": ["fato crítico fora do trimming"]}
+    output_value = no(state_data)
+    assert "filtered_messages" in output_value
     # Não modifica messages (preservado no checkpointer) nem observacoes (D2)
-    assert "messages" not in saida
-    assert "observacoes" not in saida
-    assert estado["observacoes"] == ["fato crítico fora do trimming"]
+    assert "messages" not in output_value
+    assert "observations" not in output_value
+    assert state_data["observations"] == ["fato crítico fora do trimming"]
 
 
 # --------------------------------------------------------------------------------------
@@ -187,28 +187,28 @@ def test_gerenciamento_historico_filtra_mescla_recorta_e_preserva_observacoes():
 # --------------------------------------------------------------------------------------
 
 
-def test_agent_tool_isola_excecoes_e_expoe_schema_limpo():
-    def _explode(tarefa: Tarefa) -> Achado:  # noqa: ARG001
+def test_agent_tool_isolates_exceptions_and_exposes_clean_schema():
+    def _explodes(task: Task) -> Finding:  # noqa: ARG001
         raise TimeoutError("LLM timeout simulado fora de _observacao")
 
-    tool_falha = AgentTool(
-        worker="observabilidade",
-        nome_tool="chamar_observabilidade",
-        descricao="Especialista de observabilidade",
-        executor=_explode,
+    failing_tool = AgentTool(
+        worker="observability",
+        tool_name="call_observability",
+        description_text="Especialista de observabilidade",
+        executor=_explodes,
     )
 
-    envelope, achado = tool_falha.invoke_isolated(
-        Tarefa(worker="observabilidade", objetivo="Checar logs", servico="pedidos-api")
+    envelope, finding = failing_tool.invoke_isolated(
+        Task(worker="observability", goal="Checar logs", service="pedidos-api")
     )
     assert envelope.status == "error"
-    assert achado.status == "falha"
-    assert achado.fato_novo is False
-    assert "TimeoutError" in (achado.erro or "")
+    assert finding.status == "failure"
+    assert finding.new_fact is False
+    assert "TimeoutError" in (finding.error or "")
 
-    structured = tool_falha.as_tool()
-    campos = set(structured.args_schema.model_fields.keys())
-    assert campos == {"objetivo", "servico", "janela"}
+    structured = failing_tool.as_tool()
+    fields = set(structured.args_schema.model_fields.keys())
+    assert fields == {"goal", "service", "window"}
 
 
 # --------------------------------------------------------------------------------------
@@ -216,84 +216,84 @@ def test_agent_tool_isola_excecoes_e_expoe_schema_limpo():
 # --------------------------------------------------------------------------------------
 
 
-def test_ferramentas_estritamente_fatiadas_por_dominio():
-    fonte = FonteLoja.gravada("pool_esgotado")
-    banco = BancoSQL(CAMINHO_DB_PADRAO)
-    por_dominio = montar_ferramentas_por_dominio(fonte, banco_sql=banco, github=_github_falso)
+def test_tools_strictly_sliced_by_domain():
+    source = ShopSource.recorded("pool_esgotado")
+    database = SqlDatabase(DEFAULT_DB_PATH)
+    by_domain = build_tools_by_domain(source, sql_database=database, github=_fake_github)
 
-    assert {t.name for t in por_dominio["observabilidade"]} == {"buscar_logs", "buscar_metricas"}
-    assert {t.name for t in por_dominio["dados"]} == {
-        "consultar_estatisticas_banco",
-        "consultar_sql",
+    assert {t.name for t in by_domain["observability"]} == {"search_logs", "search_metrics"}
+    assert {t.name for t in by_domain["data"]} == {
+        "query_database_stats",
+        "query_sql",
     }
-    assert {t.name for t in por_dominio["codigo"]} == {"listar_deploys", "comparar_versoes"}
+    assert {t.name for t in by_domain["code"]} == {"list_deploys", "compare_versions"}
 
 
-def test_especialista_observabilidade_react_com_e_sem_reflexion():
-    fonte = FonteLoja.gravada("pool_esgotado")
-    ferramentas = montar_ferramentas_por_dominio(fonte)["observabilidade"]
-    achado_ok = Achado(
-        worker="observabilidade",
-        fatos=[EvidenciaFato(fato="HikariPool esgotado em pedidos-api", fonte="buscar_logs")],
-        hipotese="pool_conexoes",
-        confianca=0.85,
-        fato_novo=True,
-        resumo="Erros de pool esgotado nos logs.",
+def test_observability_specialist_react_with_and_without_reflexion():
+    source = ShopSource.recorded("pool_esgotado")
+    tools = build_tools_by_domain(source)["observability"]
+    ok_finding = Finding(
+        worker="observability",
+        facts=[FactEvidence(fact="HikariPool esgotado em pedidos-api", source="search_logs")],
+        hypothesis="pool_conexoes",
+        confidence=0.85,
+        new_fact=True,
+        summary="Erros de pool esgotado nos logs.",
     )
 
-    # 1) Sem Reflexion: ReAct chama buscar_logs -> encerra -> estrutura achado
-    llm_sem_ref = _LLMFalso(
-        respostas_tools=[
+    # 1) Sem Reflexion: ReAct chama search_logs -> encerra -> estrutura achado
+    llm_without_ref = _FakeLLM(
+        tool_responses=[
             AIMessage(
                 content="",
                 tool_calls=[
-                    {"id": "tc1", "name": "buscar_logs", "args": {"servico": "pedidos-api"}}
+                    {"id": "tc1", "name": "search_logs", "args": {"service": "pedidos-api"}}
                 ],
             ),
             AIMessage(content="Coletei logs de pedidos-api."),
         ],
-        respostas_estruturadas={Achado: [achado_ok]},
+        structured_responses={Finding: [ok_finding]},
     )
-    grafo_sem = montar_grafo_observabilidade(llm_sem_ref, ferramentas, usar_reflexion=False)
-    res_sem = grafo_sem.invoke(
+    graph_without = build_observability_graph(llm_without_ref, tools, use_reflexion=False)
+    res_without = graph_without.invoke(
         {
-            "tarefa": Tarefa(
-                worker="observabilidade", objetivo="Investigar", servico="pedidos-api"
+            "task": Task(
+                worker="observability", goal="Investigar", service="pedidos-api"
             ).model_dump()
         }
     )
-    ach_sem = Achado.model_validate(res_sem["achado"])
-    assert ach_sem.hipotese == "pool_conexoes"
-    assert ach_sem.linha_log_principal is not None
-    assert len(ach_sem.trajetoria) == 1
-    assert ach_sem.trajetoria[0].ferramenta == "buscar_logs"
-    assert res_sem["iteration"] == 1
+    finding_without = Finding.model_validate(res_without["finding"])
+    assert finding_without.hypothesis == "pool_conexoes"
+    assert finding_without.main_log_line is not None
+    assert len(finding_without.trajectory) == 1
+    assert finding_without.trajectory[0].tool_name == "search_logs"
+    assert res_without["iteration"] == 1
 
     # 2) Com Reflexion: iteração 1 reprovada -> volta ao ReAct -> iteração 2 aprovada
-    llm_com_ref = _LLMFalso(
-        respostas_tools=[
+    llm_with_ref = _FakeLLM(
+        tool_responses=[
             AIMessage(
                 content="",
                 tool_calls=[
-                    {"id": "tc1", "name": "buscar_logs", "args": {"servico": "pedidos-api"}}
+                    {"id": "tc1", "name": "search_logs", "args": {"service": "pedidos-api"}}
                 ],
             ),
             AIMessage(content="Primeira leitura."),
             AIMessage(
                 content="",
                 tool_calls=[
-                    {"id": "tc2", "name": "buscar_metricas", "args": {"servico": "pedidos-api"}}
+                    {"id": "tc2", "name": "search_metrics", "args": {"service": "pedidos-api"}}
                 ],
             ),
             AIMessage(content="Segunda leitura com métricas."),
         ],
-        respostas_estruturadas={
-            Achado: [achado_ok, achado_ok],
+        structured_responses={
+            Finding: [ok_finding, ok_finding],
             ReflectionCritique: [
                 ReflectionCritique(
                     clarity_and_depth_score=2,
                     missing_elements=["métrica conexoes_db"],
-                    actionable_feedback="Verifique buscar_metricas antes de concluir.",
+                    actionable_feedback="Verifique search_metrics antes de concluir.",
                     is_approved=False,
                 ),
                 ReflectionCritique(
@@ -305,140 +305,126 @@ def test_especialista_observabilidade_react_com_e_sem_reflexion():
             ],
         },
     )
-    grafo_com = montar_grafo_observabilidade(
-        llm_com_ref, ferramentas, usar_reflexion=True, max_iterations=3
+    graph_with = build_observability_graph(
+        llm_with_ref, tools, use_reflexion=True, max_iterations=3
     )
-    res_com = grafo_com.invoke(
+    res_with = graph_with.invoke(
         {
-            "tarefa": Tarefa(
-                worker="observabilidade", objetivo="Investigar", servico="pedidos-api"
+            "task": Task(
+                worker="observability", goal="Investigar", service="pedidos-api"
             ).model_dump()
         }
     )
-    ach_com = Achado.model_validate(res_com["achado"])
-    assert res_com["iteration"] == 2
-    assert {p.ferramenta for p in ach_com.trajetoria} == {"buscar_logs", "buscar_metricas"}
+    finding_with = Finding.model_validate(res_with["finding"])
+    assert res_with["iteration"] == 2
+    assert {p.tool_name for p in finding_with.trajectory} == {"search_logs", "search_metrics"}
 
 
-def test_especialista_dados_plan_and_execute_encerra_em_1_passo_quando_saudavel():
-    fonte = FonteLoja.gravada("gateway_fora")
-    banco = BancoSQL(CAMINHO_DB_PADRAO)
-    ferramentas = montar_ferramentas_por_dominio(fonte, banco_sql=banco)["dados"]
+def test_data_specialist_plan_and_execute_closes_in_1_step_when_healthy():
+    source = ShopSource.recorded("gateway_fora")
+    database = SqlDatabase(DEFAULT_DB_PATH)
+    tools = build_tools_by_domain(source, sql_database=database)["data"]
 
-    achado_saudavel = Achado(
-        worker="dados",
-        fatos=[
-            EvidenciaFato(fato="Sem locks ou bloat anômalo.", fonte="consultar_estatisticas_banco")
-        ],
-        hipotese=None,
-        confianca=0.2,
-        fato_novo=False,
-        resumo="Banco saudável.",
+    healthy_finding = Finding(
+        worker="data",
+        facts=[FactEvidence(fact="Sem locks ou bloat anômalo.", source="query_database_stats")],
+        hypothesis=None,
+        confidence=0.2,
+        new_fact=False,
+        summary="Banco saudável.",
     )
-    llm = _LLMFalso(
-        respostas_tools=[
+    llm = _FakeLLM(
+        tool_responses=[
             AIMessage(
                 content="",
                 tool_calls=[
                     {
                         "id": "tc_db",
-                        "name": "consultar_estatisticas_banco",
-                        "args": {"servico": "pagamentos-api"},
+                        "name": "query_database_stats",
+                        "args": {"service": "pagamentos-api"},
                     }
                 ],
             ),
             AIMessage(content="Estatísticas do banco normais."),
         ],
-        respostas_estruturadas={
-            PlanoDados: [
-                PlanoDados(
+        structured_responses={
+            DataPlan: [
+                DataPlan(
                     steps=[
                         "Consultar estatísticas do banco",
                         "Consultar histórico SQL de incidentes",
                     ]
                 )
             ],
-            DecisaoReplanejamento: [
-                DecisaoReplanejamento(
+            ReplanDecision: [
+                ReplanDecision(
                     is_complete=True,
                     updated_remaining_steps=[],
-                    achado_final=achado_saudavel,
+                    final_finding=healthy_finding,
                 )
             ],
         },
     )
 
-    grafo = montar_grafo_dados(llm, ferramentas, max_steps=3)
-    res = grafo.invoke(
-        {
-            "tarefa": Tarefa(
-                worker="dados", objetivo="Checar banco", servico="pagamentos-api"
-            ).model_dump()
-        }
+    graph = build_data_graph(llm, tools, max_steps=3)
+    res = graph.invoke(
+        {"task": Task(worker="data", goal="Checar banco", service="pagamentos-api").model_dump()}
     )
-    ach = Achado.model_validate(res["achado"])
-    assert res["passo_atual"] == 1
-    assert ach.hipotese is None
-    assert len(ach.trajetoria) == 1
-    assert ach.trajetoria[0].ferramenta == "consultar_estatisticas_banco"
+    found_finding = Finding.model_validate(res["finding"])
+    assert res["current_step"] == 1
+    assert found_finding.hypothesis is None
+    assert len(found_finding.trajectory) == 1
+    assert found_finding.trajectory[0].tool_name == "query_database_stats"
 
 
-def test_especialista_codigo_chain_sem_deploy_e_com_deploy():
+def test_code_specialist_chain_without_deploy_and_with_deploy():
     # 1) Cenário sem deploy: não chama o LLM
-    fonte_sem = FonteLoja.gravada("gateway_fora")
-    llm_nao_usado = _LLMFalso()
-    grafo_sem = montar_grafo_codigo(llm_nao_usado, fonte_sem, github=_github_falso)
-    res_sem = grafo_sem.invoke(
-        {
-            "tarefa": Tarefa(
-                worker="codigo", objetivo="Checar deploys", servico="pagamentos-api"
-            ).model_dump()
-        }
+    source_without = ShopSource.recorded("gateway_fora")
+    unused_llm = _FakeLLM()
+    graph_without = build_code_graph(unused_llm, source_without, github=_fake_github)
+    res_without = graph_without.invoke(
+        {"task": Task(worker="code", goal="Checar deploys", service="pagamentos-api").model_dump()}
     )
-    ach_sem = Achado.model_validate(res_sem["achado"])
-    assert ach_sem.hipotese is None
-    assert ach_sem.fato_novo is False
-    assert [p.ferramenta for p in ach_sem.trajetoria] == ["listar_deploys"]
+    finding_without = Finding.model_validate(res_without["finding"])
+    assert finding_without.hypothesis is None
+    assert finding_without.new_fact is False
+    assert [p.tool_name for p in finding_without.trajectory] == ["list_deploys"]
 
     # 2) Cenário com deploy: listar_deploys -> comparar_versoes -> resumo LLM
-    fonte_com = FonteLoja.gravada("pool_esgotado")
-    achado_codigo = Achado(
-        worker="codigo",
-        fatos=[
-            EvidenciaFato(
-                fato="pool_max reduzido de 20 para 10 em v3.2.0", fonte="comparar_versoes"
+    source_with = ShopSource.recorded("pool_esgotado")
+    code_finding = Finding(
+        worker="code",
+        facts=[
+            FactEvidence(
+                fact="pool_max reduzido de 20 para 10 em v3.2.0", source="compare_versions"
             )
         ],
-        hipotese="deploy_com_bug",
-        confianca=0.85,
-        fato_novo=True,
-        resumo="Deploy v3.2.0 reduziu o tamanho do pool.",
+        hypothesis="deploy_com_bug",
+        confidence=0.85,
+        new_fact=True,
+        summary="Deploy v3.2.0 reduziu o tamanho do pool.",
     )
-    llm_com = _LLMFalso(respostas_estruturadas={Achado: [achado_codigo]})
-    grafo_com = montar_grafo_codigo(llm_com, fonte_com, github=_github_falso)
-    res_com = grafo_com.invoke(
-        {
-            "tarefa": Tarefa(
-                worker="codigo", objetivo="Checar deploys", servico="pedidos-api"
-            ).model_dump()
-        }
+    llm_with = _FakeLLM(structured_responses={Finding: [code_finding]})
+    graph_with = build_code_graph(llm_with, source_with, github=_fake_github)
+    res_with = graph_with.invoke(
+        {"task": Task(worker="code", goal="Checar deploys", service="pedidos-api").model_dump()}
     )
-    ach_com = Achado.model_validate(res_com["achado"])
-    assert ach_com.hipotese == "deploy_com_bug"
-    assert [p.ferramenta for p in ach_com.trajetoria] == ["listar_deploys", "comparar_versoes"]
+    finding_with = Finding.model_validate(res_with["finding"])
+    assert finding_with.hypothesis == "deploy_com_bug"
+    assert [p.tool_name for p in finding_with.trajectory] == ["list_deploys", "compare_versions"]
 
 
-def test_montar_especialistas_agent_tools_integra_os_tres():
-    fonte = FonteLoja.gravada("gateway_fora")
-    banco = BancoSQL(CAMINHO_DB_PADRAO)
-    llm = _LLMFalso()
-    tools = montar_especialistas_agent_tools(llm, fonte, banco_sql=banco, github=_github_falso)
-    assert set(tools.keys()) == {"observabilidade", "dados", "codigo"}
+def test_build_specialists_agent_tools_integrates_all_three():
+    source = ShopSource.recorded("gateway_fora")
+    database = SqlDatabase(DEFAULT_DB_PATH)
+    llm = _FakeLLM()
+    tools = build_specialists_agent_tools(llm, source, sql_database=database, github=_fake_github)
+    assert set(tools.keys()) == {"observability", "data", "code"}
 
     # Código roda sem LLM em gateway_fora
-    env, ach = tools["codigo"].invoke_isolated(
-        Tarefa(worker="codigo", objetivo="Checar deploys", servico="pagamentos-api")
+    env, found_finding = tools["code"].invoke_isolated(
+        Task(worker="code", goal="Checar deploys", service="pagamentos-api")
     )
     assert env.status == "done"
-    assert ach.status == "ok"
-    assert ach.hipotese is None
+    assert found_finding.status == "ok"
+    assert found_finding.hypothesis is None

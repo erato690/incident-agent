@@ -5,23 +5,23 @@ from pathlib import Path
 
 import pytest
 
-RAIZ = Path(__file__).resolve().parent.parent / "agent" / "multiagent"
-ARQUIVOS = sorted((RAIZ / "domain").rglob("*.py")) + [RAIZ / "contracts.py"]
-PROIBIDOS = ("langgraph", "google.adk")
+ROOT = Path(__file__).resolve().parent.parent / "agent" / "multiagent"
+FILES = sorted((ROOT / "domain").rglob("*.py")) + [ROOT / "contracts.py"]
+FORBIDDEN = ("langgraph", "google.adk")
 
 
-def _modulos_importados(arquivo: Path) -> list[str]:
-    arvore = ast.parse(arquivo.read_text(encoding="utf-8"))
-    modulos: list[str] = []
-    for no in ast.walk(arvore):
+def _imported_modules(file: Path) -> list[str]:
+    tree = ast.parse(file.read_text(encoding="utf-8"))
+    modules: list[str] = []
+    for no in ast.walk(tree):
         if isinstance(no, ast.Import):
-            modulos.extend(alias.name for alias in no.names)
+            modules.extend(alias.name for alias in no.names)
         elif isinstance(no, ast.ImportFrom) and no.module and no.level == 0:
-            modulos.append(no.module)
-    return modulos
+            modules.append(no.module)
+    return modules
 
 
-@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: str(a.relative_to(RAIZ)))
-def test_sem_framework(arquivo: Path) -> None:
-    for modulo in _modulos_importados(arquivo):
-        assert not modulo.startswith(PROIBIDOS), f"{arquivo} importa {modulo}"
+@pytest.mark.parametrize("file", FILES, ids=lambda a: str(a.relative_to(ROOT)))
+def test_without_framework(file: Path) -> None:
+    for module in _imported_modules(file):
+        assert not module.startswith(FORBIDDEN), f"{file} importa {module}"

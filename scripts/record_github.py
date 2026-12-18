@@ -9,9 +9,9 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent.github import RAIZ_RESERVA, gravar_comparacao  # noqa: E402
+from agent.github import FALLBACK_ROOT, record_comparison  # noqa: E402
 
-COMPARACOES = [
+COMPARISONS = [
     ("pagamentos-api/v2.13.4", "pagamentos-api/v2.14.0"),
     ("pedidos-api/v3.1.0", "pedidos-api/v3.2.0"),
     ("estoque-worker/v1.5.2", "estoque-worker/v1.6.0"),
@@ -21,10 +21,10 @@ COMPARACOES = [
 
 
 def main() -> None:
-    RAIZ_RESERVA.mkdir(parents=True, exist_ok=True)
-    with httpx.Client() as cliente:
-        for base, nova in COMPARACOES:
-            print("gravado:", gravar_comparacao(base, nova, cliente, RAIZ_RESERVA))
+    FALLBACK_ROOT.mkdir(parents=True, exist_ok=True)
+    with httpx.Client() as client:
+        for base, new in COMPARISONS:
+            print("gravado:", record_comparison(base, new, client, FALLBACK_ROOT))
 
 
 if __name__ == "__main__":

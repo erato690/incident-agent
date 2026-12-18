@@ -17,311 +17,309 @@ from langchain_core.runnables import Runnable
 from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_openai import OpenAIEmbeddings
 
-from agent.masking import mascarar
+from agent.masking import mask
 from agent.schemas import (
-    Episodio,
-    EpisodioEncontrado,
-    FatoSemantico,
-    FatoSemanticoEncontrado,
-    ResolucaoMemoria,
-    ResultadoRegistro,
+    Episode,
+    FoundEpisode,
+    FoundSemanticFact,
+    MemoryResolution,
+    RecordResult,
+    SemanticFact,
 )
 
-__all__ = ["SIMILARIDADE_MINIMA", "MemoriaLongoPrazo", "embeddings_padrao"]
+__all__ = ["MIN_SIMILARITY", "LongTermMemory", "default_embeddings"]
 
-LIMITE_BUSCA = 50
-CANDIDATOS = 3
-PESO_SIMILARIDADE, PESO_RECENCIA = 0.7, 0.2
-BONUS_POR_ACESSO, TETO_BONUS = 0.01, 0.15
-DECAIMENTO_POR_DIA = 0.05
+SEARCH_LIMIT = 50
+CANDIDATES = 3
+SIMILARITY_WEIGHT, RECENCY_WEIGHT = 0.7, 0.2
+BONUS_PER_ACCESS, BONUS_CAP = 0.01, 0.15
+DECAY_PER_DAY = 0.05
 # Calibração D8 (specs/003-fase3-memoria/research.md), consulta com a linha de log principal:
 # mesmo incidente 0,61; outros cenários <= 0,49.
-SIMILARIDADE_MINIMA = 0.55
-SEM_CANDIDATOS = "Nenhum episódio ativo parecido no serviço; é um incidente novo."
+MIN_SIMILARITY = 0.55
+NO_CANDIDATES = "Nenhum episódio ativo parecido no serviço; é um incidente novo."
 
 logger = logging.getLogger(__name__)
 
 
-def embeddings_padrao() -> Embeddings:
+def default_embeddings() -> Embeddings:
     """Embeddings da OpenAI (o padrão da biblioteca é o ada-002, por isso o modelo explícito)."""
     return OpenAIEmbeddings(model="text-embedding-3-small")
 
 
-def _texto_indexado(episodio: Episodio) -> str:
+def _indexed_text(episode: Episode) -> str:
     """Único texto que entra no embedding: resumo + serviço + causa + evidência."""
-    partes = [episodio.resumo, episodio.servico, episodio.causa, episodio.evidencia]
-    return " ".join(parte for parte in partes if parte)
+    parts = [episode.summary, episode.service, episode.cause, episode.evidence]
+    return " ".join(part for part in parts if part)
 
 
-def _mascarar_episodio(episodio: Episodio) -> Episodio:
-    return episodio.model_copy(
+def _mask_episode(episode: Episode) -> Episode:
+    return episode.model_copy(
         update={
-            "resumo": mascarar(episodio.resumo),
-            "causa": mascarar(episodio.causa),
-            "evidencia": mascarar(episodio.evidencia) if episodio.evidencia else None,
+            "summary": mask(episode.summary),
+            "cause": mask(episode.cause),
+            "evidence": mask(episode.evidence) if episode.evidence else None,
         }
     )
 
 
-def _similaridade(score: float | None) -> float:
+def _similarity(score: float | None) -> float:
     return min(1.0, max(0.0, score or 0.0))
 
 
-def _descrever(episodio: Episodio) -> str:
+def _describe(episode: Episode) -> str:
     return (
-        f"ID: {episodio.id_memoria} | Incidente: {episodio.incidente_id} | "
-        f"Resumo: {episodio.resumo} | Causa: {episodio.causa}"
+        f"ID: {episode.memory_id} | Incidente: {episode.incident_id} | "
+        f"Resumo: {episode.summary} | Causa: {episode.cause}"
     )
 
 
-def _pontuacao(similaridade: float, dias: int, acessos: int) -> float:
-    recencia = 1.0 / (1.0 + DECAIMENTO_POR_DIA * dias)
-    bonus = min(TETO_BONUS, acessos * BONUS_POR_ACESSO)
-    return PESO_SIMILARIDADE * similaridade + PESO_RECENCIA * recencia + bonus
+def _score(similarity: float, days: int, accesses: int) -> float:
+    recency = 1.0 / (1.0 + DECAY_PER_DAY * days)
+    bonus = min(BONUS_CAP, accesses * BONUS_PER_ACCESS)
+    return SIMILARITY_WEIGHT * similarity + RECENCY_WEIGHT * recency + bonus
 
 
-class MemoriaLongoPrazo:
+class LongTermMemory:
     """Dois espaços no mesmo store, separados pelo metadata `tipo`: "episodica" e "semantica"."""
 
     def __init__(
         self,
         embeddings: Embeddings,
-        arquivo: Path | None = None,
-        agora: Callable[[], datetime] = datetime.now,
+        file: Path | None = None,
+        now: Callable[[], datetime] = datetime.now,
     ):
         self._embeddings = embeddings
         self._store = InMemoryVectorStore(embedding=embeddings)
-        self._arquivo = arquivo
-        self.agora = agora
+        self._file = file
+        self.now = now
 
     # --- documentos ------------------------------------------------------------------------
 
     @staticmethod
-    def _documento_episodio(episodio: Episodio) -> Document:
+    def _episode_document(episode: Episode) -> Document:
         return Document(
-            id=episodio.id_memoria,
-            page_content=_texto_indexado(episodio),
-            metadata={"tipo": "episodica", **episodio.model_dump(mode="json")},
+            id=episode.memory_id,
+            page_content=_indexed_text(episode),
+            metadata={"kind": "episodica", **episode.model_dump(mode="json")},
         )
 
     @staticmethod
-    def _episodio_do_documento(documento: Document) -> Episodio:
-        return Episodio.model_validate(
-            {chave: valor for chave, valor in documento.metadata.items() if chave != "tipo"}
+    def _document_episode(document: Document) -> Episode:
+        return Episode.model_validate(
+            {key: value for key, value in document.metadata.items() if key != "kind"}
         )
 
-    def _gravar_episodio(self, episodio: Episodio) -> None:
-        self._gravar_episodios([episodio])
+    def _record_episode(self, episode: Episode) -> None:
+        self._record_episodes([episode])
 
-    def _gravar_episodios(self, episodios: list[Episodio]) -> None:
-        documentos = [self._documento_episodio(episodio) for episodio in episodios]
-        if documentos:
-            self._store.add_documents(documentos, ids=[d.id for d in documentos])
+    def _record_episodes(self, episodes: list[Episode]) -> None:
+        documents = [self._episode_document(episode) for episode in episodes]
+        if documents:
+            self._store.add_documents(documents, ids=[d.id for d in documents])
 
-    def _atualizar_metadados(self, id_memoria: str, **campos) -> None:
+    def _update_metadata(self, memory_id: str, **fields) -> None:
         """Muda o metadata de um documento já guardado, sem reembedar (não gasta chamada de API).
         Os `Document`s devolvidos pelo store são cópias (o pydantic copia o dict), então a
         mudança vai direto no registro interno (`store.store`), onde o vetor fica intocado."""
-        registro = self._store.store.get(id_memoria)
-        if registro is not None:
-            registro["metadata"].update(campos)
+        turn_log = self._store.store.get(memory_id)
+        if turn_log is not None:
+            turn_log["metadata"].update(fields)
 
-    def _documentos_episodicos(self, servico: str | None = None) -> list[Document]:
+    def _episodic_documents(self, service: str | None = None) -> list[Document]:
         """Documentos episódicos do serviço (de todos, sem `servico`), sem busca (não reembeda,
         não conta acesso)."""
         return [
             Document(id=d["id"], page_content=d["text"], metadata=d["metadata"])
             for d in self._store.store.values()
-            if d["metadata"]["tipo"] == "episodica"
-            and (servico is None or d["metadata"]["servico"] == servico)
+            if d["metadata"]["kind"] == "episodica"
+            and (service is None or d["metadata"]["service"] == service)
         ]
 
     # --- episódica -------------------------------------------------------------------------
 
-    def obter_episodio(self, servico: str, id_memoria: str) -> Episodio | None:
-        for documento in self._store.get_by_ids([id_memoria]):
-            meta = documento.metadata
-            if meta["tipo"] == "episodica" and meta["servico"] == servico:
-                return self._episodio_do_documento(documento)
+    def get_episode(self, service: str, memory_id: str) -> Episode | None:
+        for document in self._store.get_by_ids([memory_id]):
+            meta = document.metadata
+            if meta["kind"] == "episodica" and meta["service"] == service:
+                return self._document_episode(document)
         return None
 
-    def _buscar_ativos(self, servico: str, texto: str, k: int) -> list[tuple[Document, float]]:
+    def _fetch_active(self, service: str, text: str, k: int) -> list[tuple[Document, float]]:
         """Busca por similaridade (cosseno) só nos episódios ativos do serviço."""
         return self._store.similarity_search_with_score(
-            texto,
+            text,
             k=k,
             filter=lambda d: (
-                d.metadata["tipo"] == "episodica"
-                and d.metadata["servico"] == servico
-                and d.metadata["status"] == "ativo"
+                d.metadata["kind"] == "episodica"
+                and d.metadata["service"] == service
+                and d.metadata["status"] == "active"
             ),
         )
 
-    def _candidatos(self, episodio: Episodio) -> list[Episodio]:
+    def _candidates(self, episode: Episode) -> list[Episode]:
         """Episódios ativos parecidos do mesmo serviço (a busca do 'apêndice do cérebro')."""
-        achados = self._buscar_ativos(episodio.servico, _texto_indexado(episodio), CANDIDATOS)
-        return [self._episodio_do_documento(documento) for documento, _ in achados]
+        findings = self._fetch_active(episode.service, _indexed_text(episode), CANDIDATES)
+        return [self._document_episode(document) for document, _ in findings]
 
-    def _resolver(self, episodio: Episodio, resolver: Runnable) -> ResolucaoMemoria:
-        candidatos = self._candidatos(episodio)
-        if not candidatos:
-            return ResolucaoMemoria(acao="inserir_novo", motivo=SEM_CANDIDATOS)
-        decisao = resolver.invoke(
+    def _resolve(self, episode: Episode, resolver: Runnable) -> MemoryResolution:
+        candidates = self._candidates(episode)
+        if not candidates:
+            return MemoryResolution(action="insert_new", reason=NO_CANDIDATES)
+        decision = resolver.invoke(
             {
-                "existentes": "\n".join(_descrever(c) for c in candidatos),
-                "novo": f"Incidente: {episodio.incidente_id} | Resumo: {episodio.resumo} | "
-                f"Causa: {episodio.causa}",
+                "existing": "\n".join(_describe(c) for c in candidates),
+                "new_item": f"Incidente: {episode.incident_id} | Resumo: {episode.summary} | "
+                f"Causa: {episode.cause}",
             }
         )
-        return self._validar_decisao(decisao, episodio)
+        return self._validate_decision(decision, episode)
 
-    def _validar_decisao(self, decisao: ResolucaoMemoria, novo: Episodio) -> ResolucaoMemoria:
+    def _validate_decision(self, decision: MemoryResolution, new_item: Episode) -> MemoryResolution:
         """Trava: só se atualiza um episódio ativo do mesmo incidente; o resto vira inserção."""
-        if decisao.acao == "inserir_novo":
-            return decisao
-        antigo = self.obter_episodio(novo.servico, decisao.id_memoria_antiga or "")
-        if antigo is None or antigo.status != "ativo":
-            correcao = "id da memória antiga inexistente ou já arquivado; gravado como novo"
-        elif antigo.incidente_id != novo.incidente_id:
-            correcao = (
-                f"o episódio {antigo.id_memoria} é de outro incidente "
-                f"({antigo.incidente_id}); gravado como novo"
+        if decision.action == "insert_new":
+            return decision
+        old = self.get_episode(new_item.service, decision.old_memory_id or "")
+        if old is None or old.status != "active":
+            correction = "id da memória antiga inexistente ou já arquivado; gravado como novo"
+        elif old.incident_id != new_item.incident_id:
+            correction = (
+                f"o episódio {old.memory_id} é de outro incidente "
+                f"({old.incident_id}); gravado como novo"
             )
         else:
-            return decisao
-        logger.warning("Atualização recusada: %s", correcao)
-        return ResolucaoMemoria(
-            acao="inserir_novo", motivo=f"{decisao.motivo} [correção: {correcao}]"
+            return decision
+        logger.warning("Atualização recusada: %s", correction)
+        return MemoryResolution(
+            action="insert_new", reason=f"{decision.reason} [correção: {correction}]"
         )
 
-    def registrar_episodio(self, episodio: Episodio, resolver: Runnable) -> ResultadoRegistro:
+    def record_episode(self, episode: Episode, resolver: Runnable) -> RecordResult:
         """Resolução de memória: insere o episódio novo ou arquiva o antigo e grava o novo."""
-        decisao = self._resolver(_mascarar_episodio(episodio), resolver)
-        novo = _mascarar_episodio(episodio).model_copy(
-            update={"status": "ativo", "motivo_registro": decisao.motivo, "acessos": 0}
+        decision = self._resolve(_mask_episode(episode), resolver)
+        new_item = _mask_episode(episode).model_copy(
+            update={"status": "active", "record_reason": decision.reason, "accesses": 0}
         )
-        arquivado = None
-        if decisao.acao == "atualizar_existente":
-            antigo = self.obter_episodio(novo.servico, decisao.id_memoria_antiga)
-            arquivado = antigo.model_copy(update={"status": "arquivado"})
-            novo = novo.model_copy(update={"substitui": antigo.id_memoria})
-            self._atualizar_metadados(antigo.id_memoria, status="arquivado")
-        self._gravar_episodios([novo])
-        self.salvar()
-        return ResultadoRegistro(decisao=decisao, episodio=novo, arquivado=arquivado)
+        archived = None
+        if decision.action == "update_existing":
+            old = self.get_episode(new_item.service, decision.old_memory_id)
+            archived = old.model_copy(update={"status": "archived"})
+            new_item = new_item.model_copy(update={"replaces": old.memory_id})
+            self._update_metadata(old.memory_id, status="archived")
+        self._record_episodes([new_item])
+        self.save()
+        return RecordResult(decision=decision, episode=new_item, archived=archived)
 
-    def consultar_episodios(
+    def query_episodes(
         self,
-        servico: str,
-        texto: str,
+        service: str,
+        text: str,
         k: int = 3,
-        similaridade_minima: float = SIMILARIDADE_MINIMA,
-    ) -> list[EpisodioEncontrado]:
+        min_similarity: float = MIN_SIMILARITY,
+    ) -> list[FoundEpisode]:
         """Ativos do serviço por relevância (similaridade, recência e acessos); soma um acesso.
         Quem tem similaridade abaixo do limiar é descartado antes de ordenar e de contar acesso."""
-        resultados = self._buscar_ativos(servico, texto, LIMITE_BUSCA)
-        achados = [self._encontrado(documento, score) for documento, score in resultados]
-        achados = [a for a in achados if a.similaridade >= similaridade_minima]
-        achados.sort(key=lambda achado: achado.pontuacao, reverse=True)
-        devolvidos = achados[:k]
-        for achado in devolvidos:
-            self._atualizar_metadados(achado.episodio.id_memoria, acessos=achado.acessos + 1)
-        return devolvidos
+        results_list = self._fetch_active(service, text, SEARCH_LIMIT)
+        findings = [self._found(document, score) for document, score in results_list]
+        findings = [a for a in findings if a.similarity >= min_similarity]
+        findings.sort(key=lambda finding: finding.score, reverse=True)
+        returned = findings[:k]
+        for finding in returned:
+            self._update_metadata(finding.episode.memory_id, accesses=finding.accesses + 1)
+        return returned
 
-    def _encontrado(self, documento: Document, score: float) -> EpisodioEncontrado:
-        episodio = self._episodio_do_documento(documento)
-        dias = max(0, (self.agora() - episodio.criado_em).days)
-        similaridade = _similaridade(score)
-        return EpisodioEncontrado(
-            episodio=episodio,
-            similaridade=similaridade,
-            dias=dias,
-            acessos=episodio.acessos,
-            pontuacao=_pontuacao(similaridade, dias, episodio.acessos),
+    def _found(self, document: Document, score: float) -> FoundEpisode:
+        episode = self._document_episode(document)
+        days = max(0, (self.now() - episode.created_at).days)
+        similarity = _similarity(score)
+        return FoundEpisode(
+            episode=episode,
+            similarity=similarity,
+            days=days,
+            accesses=episode.accesses,
+            score=_score(similarity, days, episode.accesses),
         )
 
-    def listar_episodios(self, servico: str, incluir_arquivados: bool = True) -> list[Episodio]:
+    def list_episodes(self, service: str, include_archived: bool = True) -> list[Episode]:
         """Auditoria (antes x depois): do mais antigo ao mais novo, sem contar acesso."""
-        episodios = [self._episodio_do_documento(d) for d in self._documentos_episodicos(servico)]
-        if not incluir_arquivados:
-            episodios = [e for e in episodios if e.status == "ativo"]
-        return sorted(episodios, key=lambda episodio: episodio.criado_em)
+        episodes = [self._document_episode(d) for d in self._episodic_documents(service)]
+        if not include_archived:
+            episodes = [e for e in episodes if e.status == "active"]
+        return sorted(episodes, key=lambda episode: episode.created_at)
 
-    def episodios_da_sessao(self, session_id: str) -> list[Episodio]:
+    def session_episodes(self, session_id: str) -> list[Episode]:
         """Episódios ativos gravados nesta sessão, de qualquer serviço (o serviço do turno de
         confirmação pode diferir do da investigação), do mais antigo ao mais novo."""
-        achados = [self._episodio_do_documento(d) for d in self._documentos_episodicos()]
-        dela = [e for e in achados if e.session_id == session_id and e.status == "ativo"]
-        return sorted(dela, key=lambda episodio: episodio.criado_em)
+        findings = [self._document_episode(d) for d in self._episodic_documents()]
+        its = [e for e in findings if e.session_id == session_id and e.status == "active"]
+        return sorted(its, key=lambda episode: episode.created_at)
 
     # --- semântica (só interface) ----------------------------------------------------------
 
     @staticmethod
-    def _documento_fato(fato: FatoSemantico) -> Document:
-        fato = fato.model_copy(update={"fato": mascarar(fato.fato)})
+    def _fact_document(fact: SemanticFact) -> Document:
+        fact = fact.model_copy(update={"fact": mask(fact.fact)})
         return Document(
-            id=hashlib.sha1(fato.fato.encode()).hexdigest(),
-            page_content=fato.fato,
-            metadata={"tipo": "semantica", **fato.model_dump(mode="json")},
+            id=hashlib.sha1(fact.fact.encode()).hexdigest(),
+            page_content=fact.fact,
+            metadata={"kind": "semantica", **fact.model_dump(mode="json")},
         )
 
-    def _gravar_fatos(self, fatos: list[FatoSemantico]) -> None:
-        documentos = [self._documento_fato(fato) for fato in fatos]
-        if documentos:
-            self._store.add_documents(documentos, ids=[d.id for d in documentos])
+    def _record_facts(self, facts: list[SemanticFact]) -> None:
+        documents = [self._fact_document(fact) for fact in facts]
+        if documents:
+            self._store.add_documents(documents, ids=[d.id for d in documents])
 
-    def registrar_fato_semantico(self, fato: FatoSemantico) -> None:
-        self._gravar_fatos([fato])
-        self.salvar()
+    def record_semantic_fact(self, fact: SemanticFact) -> None:
+        self._record_facts([fact])
+        self.save()
 
-    def consultar_fatos_semanticos(
-        self, assunto: str, texto: str, k: int = 3
-    ) -> list[FatoSemanticoEncontrado]:
-        chave = assunto.strip().casefold()  # o assunto gravado fica como veio
-        resultados = self._store.similarity_search_with_score(
-            texto,
+    def query_semantic_facts(self, subject: str, text: str, k: int = 3) -> list[FoundSemanticFact]:
+        key = subject.strip().casefold()  # o assunto gravado fica como veio
+        results_list = self._store.similarity_search_with_score(
+            text,
             k=k,
             filter=lambda d: (
-                d.metadata["tipo"] == "semantica"
-                and d.metadata["assunto"].strip().casefold() == chave
+                d.metadata["kind"] == "semantica"
+                and d.metadata["subject"].strip().casefold() == key
             ),
         )
-        achados = []
-        for documento, score in resultados:
-            fato = FatoSemantico.model_validate(
-                {chave: valor for chave, valor in documento.metadata.items() if chave != "tipo"}
+        findings = []
+        for document, score in results_list:
+            fact = SemanticFact.model_validate(
+                {key: value for key, value in document.metadata.items() if key != "kind"}
             )
-            vencido = fato.valido_ate is not None and fato.valido_ate < self.agora()
-            achados.append(
-                FatoSemanticoEncontrado(
-                    **fato.model_dump(exclude={"assunto"}),
-                    similaridade=_similaridade(score),
-                    vencido=vencido,
+            expired = fact.valid_until is not None and fact.valid_until < self.now()
+            findings.append(
+                FoundSemanticFact(
+                    **fact.model_dump(exclude={"subject"}),
+                    similarity=_similarity(score),
+                    expired=expired,
                 )
             )
-        return achados
+        return findings
 
     # --- persistência ----------------------------------------------------------------------
 
-    def salvar(self) -> None:
+    def save(self) -> None:
         """Grava os dois espaços em JSON (no-op sem arquivo); chamada após cada registro."""
-        if self._arquivo is None:
+        if self._file is None:
             return
-        dados: dict[str, list[dict]] = {"episodica": [], "semantica": []}
+        data: dict[str, list[dict]] = {"episodica": [], "semantica": []}
         for item in self._store.store.values():
             meta = dict(item["metadata"])
-            dados[meta.pop("tipo")].append(meta)
-        self._arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+            data[meta.pop("kind")].append(meta)
+        self._file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     @classmethod
-    def carregar(
-        cls, arquivo: Path, embeddings: Embeddings, agora: Callable[[], datetime] = datetime.now
-    ) -> "MemoriaLongoPrazo":
+    def load(
+        cls, file: Path, embeddings: Embeddings, now: Callable[[], datetime] = datetime.now
+    ) -> "LongTermMemory":
         """Reinsere (e reembeda) o conteúdo do JSON; arquivo ausente dá memória vazia."""
-        memoria = cls(embeddings, arquivo, agora)
-        if not arquivo.exists():
-            return memoria
-        dados = json.loads(arquivo.read_text(encoding="utf-8"))
-        memoria._gravar_episodios([Episodio.model_validate(e) for e in dados.get("episodica", [])])
-        memoria._gravar_fatos([FatoSemantico.model_validate(f) for f in dados.get("semantica", [])])
-        return memoria
+        memory = cls(embeddings, file, now)
+        if not file.exists():
+            return memory
+        data = json.loads(file.read_text(encoding="utf-8"))
+        memory._record_episodes([Episode.model_validate(e) for e in data.get("episodica", [])])
+        memory._record_facts([SemanticFact.model_validate(f) for f in data.get("semantica", [])])
+        return memory

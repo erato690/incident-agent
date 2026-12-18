@@ -4,9 +4,9 @@ Segue o contrato 1.1.0 do `incident-shop` (`docs/contrato-api.md`; a rota
 `/estatisticas_banco` é o acréscimo da 1.1.0, em `specs/004-*/contracts/`). Duas fontes, mesma
 interface:
 
-- `FonteLoja.ao_vivo(url, cenario)`: `GET /logs`, `/metricas`, `/deploys` e
+- `ShopSource.ao_vivo(url, cenario)`: `GET /logs`, `/metricas`, `/deploys` e
   `/estatisticas_banco` com `cenario`, `servico`, `nivel`, `metrica` e `limite` na query.
-- `FonteLoja.gravada(cenario)`: lê `dados_dummy/cenarios/<id>.json`, gravado por
+- `ShopSource.gravada(cenario)`: lê `dados_dummy/cenarios/<id>.json`, gravado por
   `scripts/record_scenarios.py` no formato
   `{"cenario": <item de GET /cenarios>, "logs": <corpo de GET /logs>,
     "metricas": <corpo de GET /metricas>, "deploys": <corpo de GET /deploys>,
@@ -24,11 +24,11 @@ from pathlib import Path
 
 import httpx
 
-RAIZ_PADRAO = Path(__file__).resolve().parent.parent / "dados_dummy" / "cenarios"
-MAX_GRUPOS = 10
-LIMITE_LOGS = 500
+DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "dados_dummy" / "cenarios"
+MAX_GROUPS = 10
+LOGS_LIMIT = 500
 TIMEOUT_S = 5.0
-METRICAS = (
+METRICS = (
     "requisicoes",
     "erros_5xx",
     "latencia_p95",
@@ -40,7 +40,7 @@ METRICAS = (
 )
 # Tags do incident-shop (`git tag` do repositório, em ordem de lançamento por serviço). O
 # JSON gravado só tem os deploys da janela do cenário; daqui sai a versão anterior.
-TAGS_CONHECIDAS = (
+KNOWN_TAGS = (
     "pedidos-api/v3.1.0",
     "pedidos-api/v3.2.0",
     "pedidos-api/v3.2.1",
@@ -53,252 +53,250 @@ TAGS_CONHECIDAS = (
 )
 
 
-class ErroLoja(RuntimeError):  # noqa: N818 - nome de domínio em português
+class ShopError(RuntimeError):  # noqa: N818 - nome de domínio em português
     """Falha ao consultar a loja, com mensagem legível para o modelo."""
 
 
-class FonteLoja:
+class ShopSource:
     """Logs, métricas e deploys de um cenário, filtrados por serviço, nível e métrica."""
 
     def __init__(
         self,
-        dados: dict | None = None,
+        data: dict | None = None,
         *,
         url: str | None = None,
-        cenario: str | None = None,
-        cliente: httpx.Client | None = None,
+        scenario: str | None = None,
+        client: httpx.Client | None = None,
     ):
-        self._dados = dados
-        self._cliente = cliente
+        self._data = data
+        self._client = client
         self._url = url.rstrip("/") if url else None
-        self.cenario: str = cenario or (dados["cenario"]["id"] if dados else "")
+        self.scenario: str = scenario or (data["cenario"]["id"] if data else "")
 
     @classmethod
-    def gravada(cls, cenario: str, raiz: Path | str = RAIZ_PADRAO) -> "FonteLoja":
+    def recorded(cls, scenario: str, root: Path | str = DEFAULT_ROOT) -> "ShopSource":
         """Lê `<raiz>/<cenario>.json` (formato descrito no topo do módulo)."""
-        caminho = Path(raiz) / f"{cenario}.json"
-        if not caminho.exists():
-            raise FileNotFoundError(f"Cenário gravado inexistente: {caminho}")
-        return cls(json.loads(caminho.read_text(encoding="utf-8")), cenario=cenario)
+        path = Path(root) / f"{scenario}.json"
+        if not path.exists():
+            raise FileNotFoundError(f"Cenário gravado inexistente: {path}")
+        return cls(json.loads(path.read_text(encoding="utf-8")), scenario=scenario)
 
     @classmethod
-    def ao_vivo(cls, url: str, cenario: str, cliente: httpx.Client | None = None) -> "FonteLoja":
+    def live(cls, url: str, scenario: str, client: httpx.Client | None = None) -> "ShopSource":
         """Consulta a API da loja; `cliente` permite injetar transporte (testes)."""
-        return cls(url=url, cenario=cenario, cliente=cliente or httpx.Client(timeout=TIMEOUT_S))
+        return cls(url=url, scenario=scenario, client=client or httpx.Client(timeout=TIMEOUT_S))
 
-    def _get(self, rota: str, *, com_cenario: bool = True, **params) -> dict:
-        params = {chave: valor for chave, valor in params.items() if valor is not None}
-        if com_cenario:
-            params = {"cenario": self.cenario, **params}
+    def _get(self, route: str, *, with_scenario: bool = True, **params) -> dict:
+        params = {key: value for key, value in params.items() if value is not None}
+        if with_scenario:
+            params = {"cenario": self.scenario, **params}
         try:
-            resposta = self._cliente.get(f"{self._url}{rota}", params=params)
-        except httpx.HTTPError as erro:
-            raise ErroLoja(f"Store unavailable at {rota}: {erro}") from erro
-        if resposta.status_code in (404, 422):
-            raise ErroLoja(
-                f"Store rejected the query {rota} ({resposta.status_code}): "
-                f"{resposta.json().get('detail')}"
+            response = self._client.get(f"{self._url}{route}", params=params)
+        except httpx.HTTPError as error:
+            raise ShopError(f"Store unavailable at {route}: {error}") from error
+        if response.status_code in (404, 422):
+            raise ShopError(
+                f"Store rejected the query {route} ({response.status_code}): "
+                f"{response.json().get('detail')}"
             )
-        resposta.raise_for_status()
-        return resposta.json()
+        response.raise_for_status()
+        return response.json()
 
-    def logs(self, servico: str | None, nivel: str | None = None) -> dict:
+    def logs(self, service: str | None, level_name: str | None = None) -> dict:
         """Corpo de `/logs`: `{"total", "truncado", "logs": [...]}`; sem serviço, todos."""
-        nivel = nivel.upper() if nivel else None
+        level_name = level_name.upper() if level_name else None
         if self._url:
-            corpo = self._get("/logs", servico=servico, nivel=nivel, limite=LIMITE_LOGS)
-            return {campo: corpo[campo] for campo in ("total", "truncado", "logs")}
-        itens = [
-            registro
-            for registro in self._dados["logs"]["logs"]
-            if servico in (None, registro["servico"]) and nivel in (None, registro["nivel"])
+            body = self._get("/logs", servico=service, nivel=level_name, limite=LOGS_LIMIT)
+            return {field: body[field] for field in ("total", "truncado", "logs")}
+        items = [
+            turn_log
+            for turn_log in self._data["logs"]["logs"]
+            if service in (None, turn_log["servico"]) and level_name in (None, turn_log["nivel"])
         ]
-        return {"total": len(itens), "truncado": False, "logs": itens}
+        return {"total": len(items), "truncado": False, "logs": items}
 
-    def metricas(self, servico: str | None, metrica: str | None = None) -> list[dict]:
+    def metrics(self, service: str | None, metric: str | None = None) -> list[dict]:
         """Séries de `/metricas` (com `unidade` e `resumo`); sem serviço, todos."""
         if self._url:
-            return self._get("/metricas", servico=servico, metrica=metrica)["series"]
-        if metrica is not None and metrica not in METRICAS:
-            raise ErroLoja(f"Unknown metric: {metrica}. Use one of {', '.join(METRICAS)}.")
+            return self._get("/metricas", servico=service, metrica=metric)["series"]
+        if metric is not None and metric not in METRICS:
+            raise ShopError(f"Unknown metric: {metric}. Use one of {', '.join(METRICS)}.")
         return [
-            serie
-            for serie in self._dados["metricas"]["series"]
-            if servico in (None, serie["servico"]) and metrica in (None, serie["metrica"])
+            series_item
+            for series_item in self._data["metricas"]["series"]
+            if service in (None, series_item["servico"])
+            and metric in (None, series_item["metrica"])
         ]
 
-    def deploys(self, servico: str | None = None) -> list[dict]:
+    def deploys(self, service: str | None = None) -> list[dict]:
         """Deploys de `/deploys`, em ordem crescente de horário."""
         if self._url:
-            return self._get("/deploys", servico=servico)["deploys"]
+            return self._get("/deploys", servico=service)["deploys"]
         return [
             deploy
-            for deploy in self._dados["deploys"]["deploys"]
-            if servico is None or deploy["servico"] == servico
+            for deploy in self._data["deploys"]["deploys"]
+            if service is None or deploy["servico"] == service
         ]
 
-    def estatisticas_banco(self, servico: str) -> dict:
+    def database_stats(self, service: str) -> dict:
         """Corpo de `/estatisticas_banco`; serviço sem banco devolve `tabelas: []`.
 
         Gravada: a chave `estatisticas_banco` traz todas as tabelas (corpo sem `servico`);
         aqui ficam só as tabelas cujo `servicos` contém o serviço.
         """
         if self._url:
-            return self._get("/estatisticas_banco", servico=servico)
-        corpo = self._dados.get("estatisticas_banco") or {}
-        consulta = {"cenario": self.cenario, "momento": None, **corpo.get("consulta", {})}
+            return self._get("/estatisticas_banco", servico=service)
+        body = self._data.get("estatisticas_banco") or {}
+        query = {"cenario": self.scenario, "momento": None, **body.get("consulta", {})}
         return {
-            "consulta": {**consulta, "servico": servico},
-            "banco": corpo.get("banco"),
-            "tabelas": [t for t in corpo.get("tabelas", []) if servico in t["servicos"]],
+            "consulta": {**query, "servico": service},
+            "banco": body.get("banco"),
+            "tabelas": [t for t in body.get("tabelas", []) if service in t["servicos"]],
         }
 
-    def tags_do_servico(self) -> list[str]:
+    def service_tags(self) -> list[str]:
         """Todas as tags já lançadas, da mais antiga à mais nova (sem janela de cenário).
 
-        Ao vivo: `GET /deploys` sem janela. Gravada: `TAGS_CONHECIDAS`. Se a consulta falhar,
+        Ao vivo: `GET /deploys` sem janela. Gravada: `KNOWN_TAGS`. Se a consulta falhar,
         devolve lista vazia e o resumo apenas omite a versão anterior.
         """
         if not self._url:
-            return list(TAGS_CONHECIDAS)
+            return list(KNOWN_TAGS)
         try:
-            corpo = self._get("/deploys", com_cenario=False)["deploys"]
-        except (ErroLoja, httpx.HTTPError):
+            body = self._get("/deploys", with_scenario=False)["deploys"]
+        except (ShopError, httpx.HTTPError):
             return []
-        return [deploy["tag"] for deploy in sorted(corpo, key=lambda item: item["horario"])]
+        return [deploy["tag"] for deploy in sorted(body, key=lambda item: item["horario"])]
 
 
-def servico_do_cenario(cenario: str | None, raiz: Path | str = RAIZ_PADRAO) -> str | None:
+def scenario_service(scenario: str | None, root: Path | str = DEFAULT_ROOT) -> str | None:
     """Serviço afetado do cenário (bloco `cenario` do JSON gravado); None se não houver.
 
     É o serviço que o engenheiro escolheu ao abrir a sessão (a tela mostra o serviço no cartão do
     cenário); o id do cenário continua fora do alcance do modelo."""
-    caminho = Path(raiz) / f"{cenario}.json"
-    if not cenario or not caminho.exists():
+    path = Path(root) / f"{scenario}.json"
+    if not scenario or not path.exists():
         return None
-    return json.loads(caminho.read_text(encoding="utf-8")).get("cenario", {}).get("servico")
+    return json.loads(path.read_text(encoding="utf-8")).get("cenario", {}).get("servico")
 
 
-def fonte_padrao(cenario: str, raiz: Path | str = RAIZ_PADRAO) -> FonteLoja:
+def default_source(scenario: str, root: Path | str = DEFAULT_ROOT) -> ShopSource:
     """Ao vivo se `LOJA_URL` estiver definida; senão, a gravada do cenário."""
     url = os.environ.get("LOJA_URL")
-    return FonteLoja.ao_vivo(url, cenario) if url else FonteLoja.gravada(cenario, raiz)
+    return ShopSource.live(url, scenario) if url else ShopSource.recorded(scenario, root)
 
 
-def _hora(horario: str) -> str:
+def _time(time_of_day: str) -> str:
     """Parte HH:MM:SS de um horário ISO."""
-    return horario.split("T")[-1][:8]
+    return time_of_day.split("T")[-1][:8]
 
 
-def _linha(mensagem: str, limite: int = 300) -> str:
+def _line(message: str, limit: int = 300) -> str:
     """Mensagem em uma linha (primeiras linhas do stack), cortada em `limite`."""
-    texto = " | ".join(linha.strip() for linha in mensagem.splitlines()[:3] if linha.strip())
-    return texto if len(texto) <= limite else texto[:limite] + "..."
+    text = " | ".join(line.strip() for line in message.splitlines()[:3] if line.strip())
+    return text if len(text) <= limit else text[:limit] + "..."
 
 
-_NIVEL_PESO = {"ERROR": 0, "WARN": 1, "INFO": 2}
+_LEVEL_WEIGHT = {"ERROR": 0, "WARN": 1, "INFO": 2}
 
 
-def _chave(mensagem: str) -> str:
+def _key(message: str) -> str:
     """Mensagem sem números: agrupa linhas que só diferem em valores (ex.: heap 85% e 86%)."""
-    return re.sub(r"\d+(?:[.,]\d+)?", "#", _linha(mensagem))
+    return re.sub(r"\d+(?:[.,]\d+)?", "#", _line(message))
 
 
-def resumir_logs(resultado: dict, max_grupos: int = MAX_GRUPOS) -> str:
+def summarize_logs(result: dict, max_groups: int = MAX_GROUPS) -> str:
     """Agrupa por (serviço, nível, mensagem sem números) com contagem e primeiro/último horário.
 
     Mostra o exemplo mais recente de cada grupo. Quando há grupos demais, os de ERROR e WARN
     vêm antes dos de INFO, para nenhum erro ficar escondido entre os omitidos.
     """
-    logs = resultado["logs"]
+    logs = result["logs"]
     if not logs:
         return "No logs found."
-    grupos: dict[tuple, list[dict]] = defaultdict(list)
-    for registro in sorted(logs, key=lambda item: item["horario"]):
-        chave = (registro["servico"], registro["nivel"], _chave(registro["mensagem"]))
-        grupos[chave].append(registro)
-    ordem = sorted(
-        grupos.items(),
-        key=lambda grupo: (_NIVEL_PESO.get(grupo[0][1], 3), grupo[1][0]["horario"]),
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for turn_log in sorted(logs, key=lambda item: item["horario"]):
+        key = (turn_log["servico"], turn_log["nivel"], _key(turn_log["mensagem"]))
+        groups[key].append(turn_log)
+    order = sorted(
+        groups.items(),
+        key=lambda group: (_LEVEL_WEIGHT.get(group[0][1], 3), group[1][0]["horario"]),
     )
-    escolhidos = sorted(ordem[:max_grupos], key=lambda grupo: grupo[1][0]["horario"])
-    cabecalho = (
-        f"Logs: total {resultado['total']}, truncated: {'yes' if resultado['truncado'] else 'no'}"
-    )
-    linhas = [cabecalho] + [
-        f"[{nivel}] {servico}: {_linha(itens[-1]['mensagem'])} "
-        f"(x{len(itens)}, {_hora(itens[0]['horario'])} a {_hora(itens[-1]['horario'])})"
-        for (servico, nivel, _), itens in escolhidos
+    chosen_items = sorted(order[:max_groups], key=lambda group: group[1][0]["horario"])
+    header = f"Logs: total {result['total']}, truncated: {'yes' if result['truncado'] else 'no'}"
+    lines = [header] + [
+        f"[{level_name}] {service}: {_line(items[-1]['mensagem'])} "
+        f"(x{len(items)}, {_time(items[0]['horario'])} a {_time(items[-1]['horario'])})"
+        for (service, level_name, _), items in chosen_items
     ]
-    if len(grupos) > max_grupos:
-        linhas.append(f"... {len(grupos) - max_grupos} groups omitted (INFO level first)")
-    return "\n".join(linhas)
+    if len(groups) > max_groups:
+        lines.append(f"... {len(groups) - max_groups} groups omitted (INFO level first)")
+    return "\n".join(lines)
 
 
-def resumir_metricas(series: list[dict]) -> str:
+def summarize_metrics(series: list[dict]) -> str:
     """Por série: mínimo, máximo, média e último valor, com a unidade."""
     if not series:
         return "No metrics found."
-    linhas = []
-    for serie in series:
-        resumo = serie["resumo"]
-        linhas.append(
-            f"{serie['servico']} {serie['metrica']} ({serie['unidade']}): min {resumo['min']}, "
-            f"max {resumo['max']}, avg {resumo['media']}, last {resumo['ultimo']}"
+    lines = []
+    for series_item in series:
+        summary = series_item["resumo"]
+        lines.append(
+            f"{series_item['servico']} {series_item['metrica']} ({series_item['unidade']}): "
+            f"min {summary['min']}, "
+            f"max {summary['max']}, avg {summary['media']}, last {summary['ultimo']}"
         )
-    return "\n".join(linhas)
+    return "\n".join(lines)
 
 
-def _anterior(tag: str, tags: list[str]) -> str | None:
+def _previous(tag: str, tags: list[str]) -> str | None:
     """Tag anterior do mesmo serviço em `tags` (ordem de lançamento), se existir."""
-    servico = tag.split("/")[0]
-    do_servico = [outra for outra in tags if outra.split("/")[0] == servico]
-    posicao = do_servico.index(tag) if tag in do_servico else 0
-    return do_servico[posicao - 1] if posicao > 0 else None
+    service = tag.split("/")[0]
+    from_service = [other for other in tags if other.split("/")[0] == service]
+    position = from_service.index(tag) if tag in from_service else 0
+    return from_service[position - 1] if position > 0 else None
 
 
-def resumir_deploys(deploys: list[dict], tags: list[str] | None = None) -> str:
+def summarize_deploys(deploys: list[dict], tags: list[str] | None = None) -> str:
     """Lista curta de deploys, do mais recente para o mais antigo.
 
-    Com `tags` (histórico completo, de `FonteLoja.tags_do_servico`), cada linha informa a
+    Com `tags` (histórico completo, de `ShopSource.service_tags`), cada linha informa a
     tag anterior do mesmo serviço, ex.: "pedidos-api/v3.2.1 (anterior: pedidos-api/v3.2.0)".
     """
     if not deploys:
         return "No deploys found."
-    linhas = []
+    lines = []
     for deploy in sorted(deploys, key=lambda item: item["horario"], reverse=True):
-        anterior = _anterior(deploy["tag"], tags or [])
-        sufixo = f" (previous: {anterior})" if anterior else ""
-        linhas.append(
-            f"{deploy['horario']} {deploy['tag']}{sufixo} (commit {deploy['commit']}, "
+        previous = _previous(deploy["tag"], tags or [])
+        suffix = f" (previous: {previous})" if previous else ""
+        lines.append(
+            f"{deploy['horario']} {deploy['tag']}{suffix} (commit {deploy['commit']}, "
             f"author {deploy['autor']}): {deploy['mensagem']}"
         )
-    return "\n".join(linhas)
+    return "\n".join(lines)
 
 
-def _linha_tabela(tabela: dict) -> list[str]:
+def _table_row(table: dict) -> list[str]:
     """Uma tabela em uma linha; manutenção em andamento vem destacada em outra."""
-    linhas = [
-        f"{tabela['tabela']}: varreduras seq {tabela['varreduras_sequenciais']} x índice "
-        f"{tabela['varreduras_por_indice']}, último ANALYZE {tabela['ultimo_analyze']}, "
-        f"inchaço de índices {tabela['inchaco_indice_pct']}%, reindexação em andamento: "
-        f"{'sim' if tabela['reindexacao_em_andamento'] else 'não'}"
+    lines = [
+        f"{table['tabela']}: varreduras seq {table['varreduras_sequenciais']} x índice "
+        f"{table['varreduras_por_indice']}, último ANALYZE {table['ultimo_analyze']}, "
+        f"inchaço de índices {table['inchaco_indice_pct']}%, reindexação em andamento: "
+        f"{'sim' if table['reindexacao_em_andamento'] else 'não'}"
     ]
-    operacao = tabela["operacao_em_andamento"]
-    if operacao or tabela["reindexacao_em_andamento"]:
-        linhas.append(
-            f"MANUTENÇÃO EM ANDAMENTO: {operacao or 'REINDEX'} na tabela {tabela['tabela']}"
+    operation = table["operacao_em_andamento"]
+    if operation or table["reindexacao_em_andamento"]:
+        lines.append(
+            f"MANUTENÇÃO EM ANDAMENTO: {operation or 'REINDEX'} na tabela {table['tabela']}"
         )
-    return linhas
+    return lines
 
 
-def resumir_estatisticas(resultado: dict) -> str:
+def summarize_stats(result: dict) -> str:
     """Texto compacto por tabela das estatísticas do banco do serviço."""
-    servico = resultado["consulta"]["servico"]
-    if not resultado["tabelas"]:
-        return f"Sem estatísticas de banco para {servico} (o serviço não usa o db-principal)."
-    cabecalho = (
-        f"Banco {resultado['banco']} ({servico}), retrato de {resultado['consulta']['momento']}"
-    )
-    linhas = [linha for tabela in resultado["tabelas"] for linha in _linha_tabela(tabela)]
-    return "\n".join([cabecalho, *linhas])
+    service = result["consulta"]["servico"]
+    if not result["tabelas"]:
+        return f"Sem estatísticas de banco para {service} (o serviço não usa o db-principal)."
+    header = f"Banco {result['banco']} ({service}), retrato de {result['consulta']['momento']}"
+    lines = [line for table in result["tabelas"] for line in _table_row(table)]
+    return "\n".join([header, *lines])

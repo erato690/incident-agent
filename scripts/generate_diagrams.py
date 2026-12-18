@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
-SAIDA = Path(__file__).resolve().parent.parent / "docs" / "img"
+OUTPUT = Path(__file__).resolve().parent.parent / "docs" / "img"
 TXT = "#1f2933"
 
 # Paleta única dos dois diagramas: papel -> (fundo claro, borda/cor forte).
@@ -22,32 +22,32 @@ TXT = "#1f2933"
 # para visão normal (pior ΔE 21,5) e contraste >= 3:1. Externos ficam em cinza neutro (convenção
 # C4) e o futuro em cinza mais claro com borda tracejada (codificação secundária).
 # O fundo de cada caixa é a cor forte diluída em branco; o texto é sempre escuro (TXT).
-PALETA = {
+PALETTE = {
     "pessoa": ("#f3dbea", "#b0368a"),  # magenta-ameixa
-    "sistema": ("#d9e7f8", "#2a78d6"),  # azul: nosso sistema e nossos componentes sem modelo
+    "system_text": ("#d9e7f8", "#2a78d6"),  # azul: nosso sistema e nossos componentes sem modelo
     "llm": ("#d5eee4", "#159a6b"),  # verde-azulado: nosso componente que chama o modelo
-    "fixa": ("#fbe5d4", "#e8701f"),  # laranja: respostas fixas
+    "fixed": ("#fbe5d4", "#e8701f"),  # laranja: respostas fixas
     "externo": ("#e8e9ea", "#5f6368"),  # cinza: serviço externo da Fase 1
-    "futuro": ("#f6f7f8", "#9aa0a6"),  # cinza claro + tracejado: reservado (hoje sem uso)
+    "future": ("#f6f7f8", "#9aa0a6"),  # cinza claro + tracejado: reservado (hoje sem uso)
 }
-COR_PESSOA = PALETA["pessoa"]
-COR_SISTEMA = PALETA["sistema"]
-COR_SEM_LLM = PALETA["sistema"]
-COR_LLM = PALETA["llm"]
-COR_EXTERNO = PALETA["externo"]
-COR_FIXA = PALETA["fixa"]
-COR_FASE2 = PALETA["futuro"]
+COLOR_PERSON = PALETTE["pessoa"]
+COLOR_SYSTEM = PALETTE["system_text"]
+COLOR_NO_LLM = PALETTE["system_text"]
+COLOR_LLM = PALETTE["llm"]
+COLOR_EXTERNAL = PALETTE["externo"]
+COLOR_FIXED = PALETTE["fixed"]
+COLOR_PHASE2 = PALETTE["future"]
 
 
-def nova_figura(larg, alt, xmax, ymax, ymin=0):
-    fig, ax = plt.subplots(figsize=(larg, alt), dpi=150)
+def new_figure(fig_width, alt, xmax, ymax, ymin=0):
+    fig, ax = plt.subplots(figsize=(fig_width, alt), dpi=150)
     ax.set_xlim(0, xmax)
     ax.set_ylim(ymin, ymax)
     ax.axis("off")
     return fig, ax
 
 
-def caixa(ax, x, y, w, h, cores, titulo, detalhe="", tracejada=False, cor_txt=TXT):
+def box(ax, x, y, w, h, colors, title, detail="", dashed=False, text_color=TXT):
     """Retângulo arredondado com título em negrito e detalhe abaixo."""
     ax.add_patch(
         FancyBboxPatch(
@@ -55,83 +55,83 @@ def caixa(ax, x, y, w, h, cores, titulo, detalhe="", tracejada=False, cor_txt=TX
             w,
             h,
             boxstyle="round,pad=0,rounding_size=0.8",
-            fc=cores[0],
-            ec=cores[1],
+            fc=colors[0],
+            ec=colors[1],
             lw=1.8,
-            ls="--" if tracejada else "-",
+            ls="--" if dashed else "-",
             zorder=2,
         )
     )
-    centro_x = x + w / 2
-    if detalhe:
+    center_x = x + w / 2
+    if detail:
         ax.text(
-            centro_x,
+            center_x,
             y + h - 1.2,
-            titulo,
+            title,
             ha="center",
             va="top",
             fontsize=10.5,
             fontweight="bold",
-            color=cor_txt,
+            color=text_color,
             zorder=3,
             linespacing=1.3,
         )
         ax.text(
-            centro_x,
+            center_x,
             y + h - 3.8,
-            detalhe,
+            detail,
             ha="center",
             va="top",
             fontsize=8.8,
-            color=cor_txt,
+            color=text_color,
             zorder=3,
             linespacing=1.35,
         )
     else:
         ax.text(
-            centro_x,
+            center_x,
             y + h / 2,
-            titulo,
+            title,
             ha="center",
             va="center",
             fontsize=10.5,
             fontweight="bold",
-            color=cor_txt,
+            color=text_color,
             zorder=3,
             linespacing=1.3,
         )
 
 
-def seta(
+def arrow(
     ax,
     p0,
     p1,
-    rotulo="",
-    externa=False,
-    cor="#374151",
+    label="",
+    external=False,
+    color="#374151",
     pos="acima",
     ha="center",
-    tam=8.5,
+    font_size=8.5,
     dx=0,
     dy=0,
-    estilo="-|>",
+    style="-|>",
 ):
     """Seta cheia (interna) ou tracejada (externa) com rótulo."""
     ax.add_patch(
         FancyArrowPatch(
             p0,
             p1,
-            arrowstyle=estilo,
+            arrowstyle=style,
             mutation_scale=14,
             lw=1.6,
-            color=cor,
-            ls=(0, (5, 3)) if externa else "-",
+            color=color,
+            ls=(0, (5, 3)) if external else "-",
             zorder=1,
             shrinkA=0,
             shrinkB=0,
         )
     )
-    if not rotulo:
+    if not label:
         return
     mx, my = (p0[0] + p1[0]) / 2 + dx, (p0[1] + p1[1]) / 2 + dy
     va = {"acima": "bottom", "abaixo": "top", "meio": "center"}[pos]
@@ -139,45 +139,45 @@ def seta(
     ax.text(
         mx,
         my + off,
-        rotulo,
+        label,
         ha=ha,
         va=va,
-        fontsize=tam,
-        color=cor,
+        fontsize=font_size,
+        color=color,
         zorder=4,
         linespacing=1.3,
         bbox=dict(fc="white", ec="none", pad=1.2, alpha=0.9),
     )
 
 
-def legenda(ax, itens, x, y, larg_col, ncol=1, titulo="Legenda"):
+def legend(ax, items, x, y, col_width, ncol=1, title="Legenda"):
     """Legenda desenhada dentro da imagem (lista de (rótulo, cores, tracejada|None))."""
-    ax.text(x, y, titulo, fontsize=10.5, fontweight="bold", color=TXT, va="top")
-    for i, (rot, cores, estilo) in enumerate(itens):
-        coluna, linha_na_coluna = divmod(i, (len(itens) + ncol - 1) // ncol)
-        xi, yi = x + coluna * larg_col, y - 2.6 - linha_na_coluna * 2.4
-        if cores:
+    ax.text(x, y, title, fontsize=10.5, fontweight="bold", color=TXT, va="top")
+    for i, (caption, colors, style) in enumerate(items):
+        column, line_in_column = divmod(i, (len(items) + ncol - 1) // ncol)
+        xi, yi = x + column * col_width, y - 2.6 - line_in_column * 2.4
+        if colors:
             ax.add_patch(
                 FancyBboxPatch(
                     (xi, yi - 0.8),
                     3,
                     1.6,
                     boxstyle="round,pad=0,rounding_size=0.3",
-                    fc=cores[0],
-                    ec=cores[1],
+                    fc=colors[0],
+                    ec=colors[1],
                     lw=1.5,
-                    ls="--" if estilo else "-",
+                    ls="--" if style else "-",
                 )
             )
         else:
             ax.plot(
-                [xi, xi + 3], [yi, yi], color="#374151", lw=1.8, ls=(0, (5, 3)) if estilo else "-"
+                [xi, xi + 3], [yi, yi], color="#374151", lw=1.8, ls=(0, (5, 3)) if style else "-"
             )
-        ax.text(xi + 3.8, yi, rot, fontsize=8.8, va="center", color=TXT)
+        ax.text(xi + 3.8, yi, caption, fontsize=8.8, va="center", color=TXT)
 
 
-def contexto():
-    fig, ax = nova_figura(18, 8.6, 100, 47, -2)
+def context():
+    fig, ax = new_figure(18, 8.6, 100, 47, -2)
     ax.text(
         50,
         46,
@@ -190,23 +190,30 @@ def contexto():
     )
     # pessoa e sistema na mesma faixa (centro y=32); externos da Fase 1 à direita, alinhados
     # com o sistema; externos da Fase 2 abaixo do sistema, com setas verticais.
-    caixa(
-        ax, 2, 27, 19, 10.5, COR_PESSOA, "Engenheiro de plantão", "[pessoa]\ninvestiga o incidente"
+    box(
+        ax,
+        2,
+        27,
+        19,
+        10.5,
+        COLOR_PERSON,
+        "Engenheiro de plantão",
+        "[pessoa]\ninvestiga o incidente",
     )
-    caixa(
+    box(
         ax,
         33,
         27,
         27,
         10.5,
-        COR_SISTEMA,
+        COLOR_SYSTEM,
         "incident-agent",
         "[sistema] agente investigador de incidentes\n"
         "mascara, modera, entende a intenção\ne investiga a causa",
     )
-    seta(ax, (21, 33.5), (33, 33.5), "pergunta +\nhistórico")
-    seta(ax, (33, 30.5), (21, 30.5), "resposta fixa ou\nanálise JSON", pos="abaixo")
-    for y_centro, nome, ida, volta in [
+    arrow(ax, (21, 33.5), (33, 33.5), "pergunta +\nhistórico")
+    arrow(ax, (33, 30.5), (21, 30.5), "resposta fixa ou\nanálise JSON", pos="abaixo")
+    for y_center, name, outbound, back in [
         (
             35.5,
             "OpenAI Moderation API\n(omni-moderation-latest)",
@@ -220,33 +227,39 @@ def contexto():
             "análise em JSON",
         ),
     ]:
-        caixa(ax, 76, y_centro - 3, 22, 6, COR_EXTERNO, nome)
-        seta(ax, (60, y_centro + 1.1), (76, y_centro + 1.1), ida, externa=True, tam=8)
-        seta(
-            ax, (76, y_centro - 1.1), (60, y_centro - 1.1), volta, externa=True, pos="abaixo", tam=8
+        box(ax, 76, y_center - 3, 22, 6, COLOR_EXTERNAL, name)
+        arrow(ax, (60, y_center + 1.1), (76, y_center + 1.1), outbound, external=True, font_size=8)
+        arrow(
+            ax,
+            (76, y_center - 1.1),
+            (60, y_center - 1.1),
+            back,
+            external=True,
+            pos="abaixo",
+            font_size=8,
         )
     # serviços externos da Fase 2 (reais): cor do externo, sem tracejado, com nota de reserva
-    caixa(
+    box(
         ax,
         8,
         -1,
         32,
         10,
-        COR_EXTERNO,
+        COLOR_EXTERNAL,
         "GitHub API",
         "[serviço externo]\nsem rede: comparação gravada\n(dados_dummy/github/)",
     )
-    caixa(
+    box(
         ax,
         46,
         -1,
         34,
         10,
-        COR_EXTERNO,
+        COLOR_EXTERNAL,
         "incident-shop (LOJA_URL)",
         "[serviço externo]\nsem LOJA_URL: respostas gravadas\nem dados_dummy/",
     )
-    for x_ida, x_volta, ida, volta, ha_ida, ha_volta in [
+    for x_forward, x_back, outbound, back, ha_outbound, ha_return in [
         (
             34,
             37.5,
@@ -264,24 +277,34 @@ def contexto():
             "left",
         ),
     ]:
-        seta(ax, (x_ida, 27), (x_ida, 9), ida, externa=True, pos="meio", ha=ha_ida, tam=8, dx=-0.6)
-        seta(
+        arrow(
             ax,
-            (x_volta, 9),
-            (x_volta, 27),
-            volta,
-            externa=True,
+            (x_forward, 27),
+            (x_forward, 9),
+            outbound,
+            external=True,
             pos="meio",
-            ha=ha_volta,
-            tam=8,
+            ha=ha_outbound,
+            font_size=8,
+            dx=-0.6,
+        )
+        arrow(
+            ax,
+            (x_back, 9),
+            (x_back, 27),
+            back,
+            external=True,
+            pos="meio",
+            ha=ha_return,
+            font_size=8,
             dx=0.6,
         )
-    legenda(
+    legend(
         ax,
         [
-            ("pessoa", COR_PESSOA, None),
-            ("sistema (nosso)", COR_SISTEMA, None),
-            ("serviço externo (Fases 1 e 2)", COR_EXTERNO, None),
+            ("pessoa", COLOR_PERSON, None),
+            ("sistema (nosso)", COLOR_SYSTEM, None),
+            ("serviço externo (Fases 1 e 2)", COLOR_EXTERNAL, None),
             ("seta cheia: interação direta do usuário", None, None),
             ("seta tracejada: chamada externa pela rede", None, True),
         ],
@@ -290,45 +313,45 @@ def contexto():
         0,
         ncol=1,
     )
-    fig.savefig(SAIDA / "contexto.png", bbox_inches="tight", facecolor="white")
+    fig.savefig(OUTPUT / "contexto.png", bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
-PASSOS = [
-    ("1  máscara", "mascarar()  (regex local)\ninterno, sem modelo de linguagem", COR_SEM_LLM),
-    ("2  mensagem vazia", "_decide_vazia\nchecagem interna, sem modelo de linguagem", COR_SEM_LLM),
+STEPS = [
+    ("1  máscara", "mascarar()  (regex local)\ninterno, sem modelo de linguagem", COLOR_NO_LLM),
+    ("2  mensagem vazia", "_decide_empty\nchecagem interna, sem modelo de linguagem", COLOR_NO_LLM),
     (
         "3  moderação",
-        "moderar()  com limiar por categoria (LIMIARES)\nchama serviço EXTERNO",
-        COR_SEM_LLM,
+        "moderar()  com limiar por categoria (THRESHOLDS)\nchama serviço EXTERNO",
+        COLOR_NO_LLM,
     ),
     (
         "4  compreensão de linguagem natural",
-        "montar_nlu: ChatPromptTemplate | llm.with_structured_output(AnaliseNLU)\n"
+        "build_nlu: ChatPromptTemplate | llm.with_structured_output(NluAnalysis)\n"
         "chama modelo de linguagem (API de chat EXTERNA)",
-        COR_LLM,
+        COLOR_LLM,
     ),
     (
         "5  roteador",
         "RunnableBranch, interno, sem modelo de linguagem\n"
-        'lê só e["nlu"].intencao em INTENCOES_FIXAS',
-        COR_SEM_LLM,
+        'lê só e["nlu"].intencao em FIXED_INTENTS',
+        COLOR_NO_LLM,
     ),
     (
         "6  investigação",
-        "preprocessar() + prompt + modelo + JsonOutputParser -> AnaliseIncidente\n"
+        "preprocessar() + prompt + modelo + JsonOutputParser -> IncidentAnalysis\n"
         "chama modelo de linguagem (API de chat EXTERNA); with_retry: 1 nova tentativa",
-        COR_LLM,
+        COLOR_LLM,
     ),
-    ("7  resposta", "monta RespostaTurno\ninterno, sem modelo de linguagem", COR_SEM_LLM),
+    ("7  resposta", "monta TurnResponse\ninterno, sem modelo de linguagem", COLOR_NO_LLM),
 ]
 
 
-def componentes():
-    altura, intervalo, x_caixa, largura = 9, 8.5, 31, 40
-    topo = 137
-    ys = [topo - i * (altura + intervalo) - altura for i in range(7)]  # base de cada caixa
-    fig, ax = nova_figura(18, 26, 100, 148, -12)
+def components():
+    height, interval, x_box, width = 9, 8.5, 31, 40
+    top = 137
+    ys = [top - i * (height + interval) - height for i in range(7)]  # base de cada caixa
+    fig, ax = new_figure(18, 26, 100, 148, -12)
     ax.text(
         50,
         147,
@@ -339,14 +362,14 @@ def componentes():
         fontweight="bold",
         color=TXT,
     )
-    for (tit, det, cor), y in zip(PASSOS, ys, strict=True):
-        caixa(ax, x_caixa, y, largura, altura, (cor[0], cor[1]), tit, det)
-    centro_x, mid = x_caixa + largura / 2, [y + altura / 2 for y in ys]
+    for (heading, det_text, color), y in zip(STEPS, ys, strict=True):
+        box(ax, x_box, y, width, height, (color[0], color[1]), heading, det_text)
+    center_x, mid = x_box + width / 2, [y + height / 2 for y in ys]
     # entrada
-    seta(
+    arrow(
         ax,
-        (centro_x, ys[0] + altura + 6),
-        (centro_x, ys[0] + altura),
+        (center_x, ys[0] + height + 6),
+        (center_x, ys[0] + height),
         "entrada: {mensagem, historico}  (INTERNA: chamada do pipeline)",
         pos="meio",
         dx=0.0,
@@ -354,120 +377,120 @@ def componentes():
         ha="left",
     )
     # setas verticais (chaves do dicionário + tipo de chamada)
-    rot = [
+    caption = [
         "{mensagem, historico} mascarados\nINTERNA: função",
-        "+ resposta (None ou RespostaTurno)\nINTERNA: função",
-        "+ moderacao (ResultadoModeracao)\n+ resposta\nINTERNA: classe/função",
-        "+ nlu (AnaliseNLU)\nINTERNA: função",
-        "+ resposta (None ou RespostaTurno)\nINTERNA: função",
-        "+ resultado (AnaliseIncidente ou erro)\n+ resposta\nINTERNA: função",
+        "+ resposta (None ou TurnResponse)\nINTERNA: função",
+        "+ moderacao (ModerationResult)\n+ resposta\nINTERNA: classe/função",
+        "+ nlu (NluAnalysis)\nINTERNA: função",
+        "+ resposta (None ou TurnResponse)\nINTERNA: função",
+        "+ resultado (IncidentAnalysis ou erro)\n+ resposta\nINTERNA: função",
     ]
-    for indice, rotulo in enumerate(rot):
-        seta(
+    for index, label in enumerate(caption):
+        arrow(
             ax,
-            (centro_x, ys[indice]),
-            (centro_x, ys[indice + 1] + altura),
-            rotulo,
+            (center_x, ys[index]),
+            (center_x, ys[index + 1] + height),
+            label,
             pos="meio",
             ha="left",
             dx=1.0,
         )
-    seta(
+    arrow(
         ax,
-        (centro_x, ys[6]),
-        (centro_x, ys[6] - 6),
-        "RespostaTurno  (saída)\nINTERNA: função",
+        (center_x, ys[6]),
+        (center_x, ys[6] - 6),
+        "TurnResponse  (saída)\nINTERNA: função",
         pos="meio",
         ha="left",
         dx=1.0,
     )
     # resposta fixa (esquerda)
-    fy0, fy1 = ys[4] - 1, ys[1] + altura + 1
-    caixa(
+    fy0, fy1 = ys[4] - 1, ys[1] + height + 1
+    box(
         ax,
         1,
         fy0,
         17,
         fy1 - fy0,
-        COR_FIXA,
+        COLOR_FIXED,
         "Resposta fixa",
-        "RespostaFixa(texto, camada,\ncategoria) a partir de\nrespostas_fixas\n\n"
+        "FixedResponse(texto, camada,\ncategoria) a partir de\nrespostas_fixas\n\n"
         "camada 1: sinalizada\n(passo 3)\ncamada 2: vazia (passo 2),\n"
         "intenção fixa (passo 5)\n\nsem modelo de linguagem;\nsegue pelo estado\naté o passo 7",
     )
-    for indice, rotulo in [
+    for index, label in [
         (1, "camada 2: vazia\nINTERNA: função"),
         (2, "camada 1: sinalizada\nINTERNA: função"),
         (4, "camada 2: intenção fixa\nINTERNA: função"),
     ]:
-        seta(ax, (x_caixa, mid[indice]), (18, mid[indice]), rotulo, pos="acima", tam=8, dx=0)
+        arrow(ax, (x_box, mid[index]), (18, mid[index]), label, pos="acima", font_size=8, dx=0)
     # externos (direita)
-    caixa(
+    box(
         ax,
         82,
         ys[2] - 1,
         17,
-        altura + 2,
-        COR_EXTERNO,
+        height + 2,
+        COLOR_EXTERNAL,
         "OpenAI Moderation API",
         "omni-moderation-latest\n(serviço externo)",
     )
-    seta(
+    arrow(
         ax,
-        (x_caixa + largura, mid[2] + 1.8),
+        (x_box + width, mid[2] + 1.8),
         (82, mid[2] + 1.8),
         "EXTERNA:\nmoderar(mensagem)",
-        externa=True,
-        tam=8,
+        external=True,
+        font_size=8,
     )
-    seta(
+    arrow(
         ax,
         (82, mid[2] - 1.8),
-        (x_caixa + largura, mid[2] - 1.8),
+        (x_box + width, mid[2] - 1.8),
         "category_scores",
-        externa=True,
+        external=True,
         pos="abaixo",
-        tam=8,
+        font_size=8,
     )
-    cy0, cy1 = ys[5] - 1, ys[3] + altura + 1
-    caixa(
+    cy0, cy1 = ys[5] - 1, ys[3] + height + 1
+    box(
         ax,
         82,
         cy0,
         17,
         cy1 - cy0,
-        COR_EXTERNO,
+        COLOR_EXTERNAL,
         "API de chat",
         "OpenAI (gpt-4o-mini)\nou DeepSeek\n(deepseek-v4-flash)\n\nserviço externo",
     )
-    for indice, ida, volta in [
-        (3, "EXTERNA: prompt\n(passo 4)", "AnaliseNLU\nestruturada"),
+    for index, outbound, back in [
+        (3, "EXTERNA: prompt\n(passo 4)", "NluAnalysis\nestruturada"),
         (5, "EXTERNA: prompt\n(passo 6)", "JSON da\nanálise"),
     ]:
-        seta(
+        arrow(
             ax,
-            (x_caixa + largura, mid[indice] + 1.8),
-            (82, mid[indice] + 1.8),
-            ida,
-            externa=True,
-            tam=8,
+            (x_box + width, mid[index] + 1.8),
+            (82, mid[index] + 1.8),
+            outbound,
+            external=True,
+            font_size=8,
         )
-        seta(
+        arrow(
             ax,
-            (82, mid[indice] - 1.8),
-            (x_caixa + largura, mid[indice] - 1.8),
-            volta,
-            externa=True,
+            (82, mid[index] - 1.8),
+            (x_box + width, mid[index] - 1.8),
+            back,
+            external=True,
             pos="abaixo",
-            tam=8,
+            font_size=8,
         )
-    legenda(
+    legend(
         ax,
         [
-            ("componente nosso, sem modelo de linguagem", COR_SEM_LLM, None),
-            ("componente nosso que chama modelo de linguagem", COR_LLM, None),
-            ("serviço externo", COR_EXTERNO, None),
-            ("respostas fixas", COR_FIXA, None),
+            ("componente nosso, sem modelo de linguagem", COLOR_NO_LLM, None),
+            ("componente nosso que chama modelo de linguagem", COLOR_LLM, None),
+            ("serviço externo", COLOR_EXTERNAL, None),
+            ("respostas fixas", COLOR_FIXED, None),
             ("seta cheia: chamada interna (função, regex ou classe)", None, None),
             ("seta tracejada: chamada externa (rede)", None, True),
         ],
@@ -475,13 +498,13 @@ def componentes():
         ys[6] - 12,
         0,
     )
-    fig.savefig(SAIDA / "componentes.png", bbox_inches="tight", facecolor="white")
+    fig.savefig(OUTPUT / "componentes.png", bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
-FERRAMENTAS = [
+TOOLS = [
     (
-        "buscar_logs",
+        "search_logs",
         "(servico, nivel)",
         "incident-shop",
         "(LOJA_URL)",
@@ -489,7 +512,7 @@ FERRAMENTAS = [
         "sem LOJA_URL",
     ),
     (
-        "buscar_metricas",
+        "search_metrics",
         "(servico, metrica)",
         "incident-shop",
         "(LOJA_URL)",
@@ -497,7 +520,7 @@ FERRAMENTAS = [
         "sem LOJA_URL",
     ),
     (
-        "listar_deploys",
+        "list_deploys",
         "(servico)",
         "incident-shop",
         "(LOJA_URL)",
@@ -505,7 +528,7 @@ FERRAMENTAS = [
         "sem LOJA_URL",
     ),
     (
-        "comparar_versoes",
+        "compare_versions",
         "(tag_base, tag_nova)",
         "GitHub API",
         "",
@@ -515,19 +538,19 @@ FERRAMENTAS = [
 ]
 
 
-def linha(ax, pts, rotulo="", xr=None, yr=None, ha="left", tam=8):
+def line(ax, pts, label="", xr=None, yr=None, ha="left", font_size=8):
     """Seta em ângulo reto: segmentos retos e ponta no último ponto."""
-    for inicio, fim in zip(pts[:-2], pts[1:-1], strict=True):
-        ax.plot([inicio[0], fim[0]], [inicio[1], fim[1]], color="#374151", lw=1.6, zorder=1)
-    seta(ax, pts[-2], pts[-1])
-    if rotulo:
+    for start, end in zip(pts[:-2], pts[1:-1], strict=True):
+        ax.plot([start[0], end[0]], [start[1], end[1]], color="#374151", lw=1.6, zorder=1)
+    arrow(ax, pts[-2], pts[-1])
+    if label:
         ax.text(
             xr,
             yr,
-            rotulo,
+            label,
             ha=ha,
             va="center",
-            fontsize=tam,
+            fontsize=font_size,
             color="#374151",
             zorder=4,
             linespacing=1.3,
@@ -535,22 +558,22 @@ def linha(ax, pts, rotulo="", xr=None, yr=None, ha="left", tam=8):
         )
 
 
-def _ferramentas_fase2(ax):
-    for posicao, (nome, args, serv, nota, ext, res) in enumerate(FERRAMENTAS):
-        x0 = 17 + posicao * 22
+def _phase2_tools(ax):
+    for position, (name, args, service_label, note, ext, res) in enumerate(TOOLS):
+        x0 = 17 + position * 22
         xc = x0 + 10
-        caixa(ax, x0, 43, 20, 9, COR_SEM_LLM, nome, args + "\ninterna, sem modelo de linguagem")
-        seta(
+        box(ax, x0, 43, 20, 9, COLOR_NO_LLM, name, args + "\ninterna, sem modelo de linguagem")
+        arrow(
             ax,
             (xc - 6, 66),
             (xc - 6, 52),
             args.strip("()").replace(", ", ",\n"),
             pos="meio",
             ha="right",
-            tam=7.5,
+            font_size=7.5,
             dx=-0.5,
         )
-        seta(
+        arrow(
             ax,
             (xc - 3, 52),
             (xc - 3, 66),
@@ -568,32 +591,32 @@ def _ferramentas_fase2(ax):
             linespacing=1.3,
             bbox=dict(fc="white", ec="none", pad=1, alpha=0.9),
         )
-        caixa(ax, x0, 27, 9.6, 9, COR_EXTERNO, serv, nota)
-        caixa(ax, x0 + 10.4, 27, 9.6, 9, COR_FIXA, "gravadas", "dados_dummy/")
-        seta(
+        box(ax, x0, 27, 9.6, 9, COLOR_EXTERNAL, service_label, note)
+        box(ax, x0 + 10.4, 27, 9.6, 9, COLOR_FIXED, "gravadas", "dados_dummy/")
+        arrow(
             ax,
             (x0 + 4.8, 43),
             (x0 + 4.8, 36),
             "EXTERNA\n" + ext,
-            externa=True,
+            external=True,
             pos="meio",
             ha="center",
-            tam=7,
-            estilo="<|-|>",
+            font_size=7,
+            style="<|-|>",
         )
-        seta(
+        arrow(
             ax,
             (x0 + 15.2, 43),
             (x0 + 15.2, 36),
             "INTERNA (reserva)\n" + res + ":\nlê arquivo",
             pos="meio",
             ha="center",
-            tam=7,
+            font_size=7,
         )
 
 
-def componentes_fase2():
-    fig, ax = nova_figura(27, 22, 140, 110, -24)
+def components_phase2():
+    fig, ax = new_figure(27, 22, 140, 110, -24)
     ax.text(
         70,
         109.5,
@@ -604,7 +627,7 @@ def componentes_fase2():
         fontweight="bold",
         color=TXT,
     )
-    seta(
+    arrow(
         ax,
         (74, 106),
         (74, 100),
@@ -613,18 +636,18 @@ def componentes_fase2():
         ha="left",
         dx=1,
     )
-    caixa(
+    box(
         ax,
         40,
         91,
         70,
         9,
-        COR_SEM_LLM,
+        COLOR_NO_LLM,
         "entrada da Fase 1 (passos 1 a 5)",
         "máscara, mensagem vazia, moderação, compreensão de linguagem natural, roteador\n"
         "(passos 3 e 4 chamam serviços externos; detalhes em componentes.png)",
     )
-    seta(
+    arrow(
         ax,
         (74, 91),
         (74, 80),
@@ -633,27 +656,27 @@ def componentes_fase2():
         ha="left",
         dx=1,
     )
-    caixa(
+    box(
         ax,
         118,
         91,
         20,
         9,
-        COR_FIXA,
+        COLOR_FIXED,
         "Resposta fixa",
-        "RespostaFixa (camada 1 ou 2)\nsem modelo de linguagem",
+        "FixedResponse (camada 1 ou 2)\nsem modelo de linguagem",
     )
-    seta(ax, (110, 95.5), (118, 95.5), "INTERNA:\ntexto fixo", pos="acima", tam=7.5)
-    seta(
+    arrow(ax, (110, 95.5), (118, 95.5), "INTERNA:\ntexto fixo", pos="acima", font_size=7.5)
+    arrow(
         ax,
         (134, 91),
         (134, 3),
-        "RespostaFixa\n(INTERNA: segue\npelo estado)",
+        "FixedResponse\n(INTERNA: segue\npelo estado)",
         pos="meio",
         ha="left",
         dx=0.8,
         dy=-24,
-        tam=8,
+        font_size=8,
     )
     # container do passo 6
     ax.add_patch(
@@ -663,7 +686,7 @@ def componentes_fase2():
             64,
             boxstyle="round,pad=0,rounding_size=0.8",
             fc="none",
-            ec=COR_SISTEMA[1],
+            ec=COLOR_SYSTEM[1],
             lw=1.4,
             ls=":",
             zorder=0,
@@ -672,57 +695,71 @@ def componentes_fase2():
     ax.text(
         7,
         87,
-        "6  Investigador: montar_investigador (ReAct)",
+        "6  Investigador: build_investigator (ReAct)",
         fontsize=10.5,
         fontweight="bold",
         color=TXT,
         va="top",
     )
-    caixa(
+    box(
         ax,
         17,
         66,
         86,
         14,
-        COR_LLM,
+        COLOR_LLM,
         "agente ReAct (create_agent)",
         "prompt Persona-Tarefa-Contexto-Formato; ciclo: raciocina, chama ferramenta, observa\n"
-        "limite de passos (max_passos = 8); observações mascaradas antes do modelo de linguagem\n"
+        "limite de passos (max_steps = 8); observações mascaradas antes do modelo de linguagem\n"
         "chama modelo de linguagem (API de chat EXTERNA)",
     )
-    caixa(
+    box(
         ax,
         113,
         66,
         20,
         14,
-        COR_EXTERNO,
+        COLOR_EXTERNAL,
         "Modelo de linguagem",
         "API de chat\nOpenAI (gpt-4o-mini)\nou DeepSeek\n(serviço externo)",
     )
-    seta(ax, (103, 76.5), (113, 76.5), "EXTERNA:\nmensagens +\nferramentas", externa=True, tam=7.5)
-    seta(
+    arrow(
+        ax,
+        (103, 76.5),
+        (113, 76.5),
+        "EXTERNA:\nmensagens +\nferramentas",
+        external=True,
+        font_size=7.5,
+    )
+    arrow(
         ax,
         (113, 69.5),
         (103, 69.5),
         "EXTERNA: resposta\nou pedido de\nferramenta (ciclo)",
-        externa=True,
+        external=True,
         pos="abaixo",
-        tam=7.5,
+        font_size=7.5,
     )
-    _ferramentas_fase2(ax)
-    caixa(
+    _phase2_tools(ax)
+    box(
         ax,
         113,
         43,
         20,
         9,
-        COR_SEM_LLM,
-        "TrajetoriaCallback",
+        COLOR_NO_LLM,
+        "TrajectoryCallback",
         "registra cada chamada\n(interna, sem modelo)",
     )
-    seta(ax, (103, 47.5), (113, 47.5), "INTERNA:\neventos das\nferramentas", pos="acima", tam=7.5)
-    seta(
+    arrow(
+        ax,
+        (103, 47.5),
+        (113, 47.5),
+        "INTERNA:\neventos das\nferramentas",
+        pos="acima",
+        font_size=7.5,
+    )
+    arrow(
         ax,
         (123, 43),
         (123, 3),
@@ -731,57 +768,59 @@ def componentes_fase2():
         ha="left",
         dx=0.8,
         dy=-8,
-        tam=8,
+        font_size=8,
     )
     # parser (fora do container) e saída
-    linha(
+    line(
         ax,
         [(17, 73), (14, 73), (14, 11.5), (40, 11.5)],
         "texto final\nINTERNA",
         13.5,
         50,
         ha="right",
-        tam=7.5,
+        font_size=7.5,
     )
-    caixa(
+    box(
         ax,
         40,
         7,
         60,
         9,
-        COR_SEM_LLM,
+        COLOR_NO_LLM,
         "parser JSON com nova tentativa e reserva",
         "JsonOutputParser + with_retry (2 tentativas) + with_fallbacks (erro legível)\n"
         "interno, sem modelo de linguagem",
     )
-    seta(ax, (70, 7), (70, 3), "AnaliseIncidente (INTERNA)", pos="meio", ha="left", dx=1, tam=8)
-    caixa(
+    arrow(
+        ax, (70, 7), (70, 3), "IncidentAnalysis (INTERNA)", pos="meio", ha="left", dx=1, font_size=8
+    )
+    box(
         ax,
         17,
         -4,
         121,
         7,
-        COR_SEM_LLM,
+        COLOR_NO_LLM,
         "7  resposta",
-        "monta RespostaTurno (+ trajetoria); interno, sem modelo de linguagem",
+        "monta TurnResponse (+ trajetoria); interno, sem modelo de linguagem",
     )
-    seta(
+    arrow(
         ax,
         (77, -4),
         (77, -8),
-        "RespostaTurno  (saída; INTERNA: função)",
+        "TurnResponse  (saída; INTERNA: função)",
         pos="meio",
         ha="left",
         dx=1,
-        tam=8,
+        font_size=8,
     )
-    legenda(
+    legend(
         ax,
         [
-            ("componente nosso, sem modelo de linguagem", COR_SEM_LLM, None),
-            ("componente nosso que chama modelo de linguagem", COR_LLM, None),
-            ("serviço externo", COR_EXTERNO, None),
-            ("respostas fixas e respostas gravadas (reserva)", COR_FIXA, None),
+            ("componente nosso, sem modelo de linguagem", COLOR_NO_LLM, None),
+            ("componente nosso que chama modelo de linguagem", COLOR_LLM, None),
+            ("serviço externo", COLOR_EXTERNAL, None),
+            ("respostas fixas e respostas gravadas (reserva)", COLOR_FIXED, None),
             ("seta cheia: chamada interna (função, arquivo ou classe)", None, None),
             ("seta tracejada: chamada externa (rede)", None, True),
         ],
@@ -790,11 +829,11 @@ def componentes_fase2():
         60,
         ncol=2,
     )
-    fig.savefig(SAIDA / "componentes_fase2.png", bbox_inches="tight", facecolor="white")
+    fig.savefig(OUTPUT / "componentes_fase2.png", bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
-def _curto_prazo(ax):
+def _short_term(ax):
     ax.add_patch(
         FancyBboxPatch(
             (2, 71),
@@ -802,7 +841,7 @@ def _curto_prazo(ax):
             20,
             boxstyle="round,pad=0,rounding_size=0.8",
             fc="none",
-            ec=COR_SISTEMA[1],
+            ec=COLOR_SYSTEM[1],
             lw=1.4,
             ls=":",
             zorder=0,
@@ -811,31 +850,31 @@ def _curto_prazo(ax):
     ax.text(
         3, 90.2, "memória de curto prazo", fontsize=10.5, fontweight="bold", color=TXT, va="top"
     )
-    caixa(
+    box(
         ax,
         44,
         73,
         40,
         14,
-        COR_SISTEMA,
+        COLOR_SYSTEM,
         "Conversa (RunnableWithMessageHistory)",
         "filtro de relevância e trim_messages;\n"
         "resumo híbrido acima do limite\nSessao com session_id uuid4",
     )
-    caixa(
+    box(
         ax,
         4,
         73,
         28,
         14,
-        COR_SISTEMA,
+        COLOR_SYSTEM,
         "InMemoryChatMessageHistory",
         "um por session_id:\nresumo + mensagens recentes",
     )
-    seta(ax, (44, 80), (32, 80), "INTERNA:\nlê e grava\no histórico", estilo="<|-|>", tam=7.5)
+    arrow(ax, (44, 80), (32, 80), "INTERNA:\nlê e grava\no histórico", style="<|-|>", font_size=7.5)
 
 
-def _longo_prazo(ax):
+def _long_term(ax):
     ax.add_patch(
         FancyBboxPatch(
             (2, 2),
@@ -843,7 +882,7 @@ def _longo_prazo(ax):
             24,
             boxstyle="round,pad=0,rounding_size=0.8",
             fc="none",
-            ec=COR_SISTEMA[1],
+            ec=COLOR_SYSTEM[1],
             lw=1.4,
             ls=":",
             zorder=0,
@@ -852,93 +891,95 @@ def _longo_prazo(ax):
     ax.text(
         83,
         25.2,
-        "memória de longo prazo: MemoriaLongoPrazo (InMemoryVectorStore)",
+        "memória de longo prazo: LongTermMemory (InMemoryVectorStore)",
         ha="right",
         fontsize=10.5,
         fontweight="bold",
         color=TXT,
         va="top",
     )
-    caixa(
+    box(
         ax,
         5,
         4.5,
         36,
         13,
-        COR_SISTEMA,
+        COLOR_SYSTEM,
         "memória episódica",
         "Document tipo=episodica: causa confirmada\nbusca com decaimento temporal",
     )
-    caixa(
+    box(
         ax,
         45,
         4.5,
         36,
         13,
-        COR_FASE2,
+        COLOR_PHASE2,
         "memória semântica (wiki)",
         "Document tipo=semantica: fato, fonte,\ndata e validade; uso na Fase 4",
-        tracejada=True,
+        dashed=True,
     )
-    caixa(
+    box(
         ax,
         100,
         15,
         32,
         10,
-        COR_EXTERNO,
+        COLOR_EXTERNAL,
         "Embeddings OpenAI",
         "text-embedding-3-small\n(serviço externo)",
     )
-    caixa(
+    box(
         ax,
         100,
         1,
         32,
         10,
-        COR_FIXA,
+        COLOR_FIXED,
         "memoria_longo_prazo.json",
         "salvar() e carregar()\ndados_dummy/",
     )
-    seta(ax, (84, 20), (100, 20), "EXTERNA:\ntexto e consulta", externa=True, tam=7.5)
-    seta(ax, (84, 6), (100, 6), "INTERNA:\narquivo", estilo="<|-|>", tam=7.5)
+    arrow(ax, (84, 20), (100, 20), "EXTERNA:\ntexto e consulta", external=True, font_size=7.5)
+    arrow(ax, (84, 6), (100, 6), "INTERNA:\narquivo", style="<|-|>", font_size=7.5)
 
 
-def _consumidores(ax):
-    caixa(
+def _consumers(ax):
+    box(
         ax,
         4,
         32,
         36,
         14,
-        COR_LLM,
+        COLOR_LLM,
         "Registrador (passo 6, confirmação)",
-        "só na intenção confirmar_causa\nchama gravar_episodio (com trava)\n"
+        "só na intenção confirm_cause\nchama record_episode (com trava)\n"
         "chama modelo de linguagem (EXTERNA)",
     )
-    caixa(
+    box(
         ax,
         46,
         32,
         40,
         14,
-        COR_LLM,
+        COLOR_LLM,
         "Investigador (agente ReAct, passo 6)",
         "ferramentas só leitura: logs, métricas,\ndeploys, GitHub e memória\n"
         "chama modelo de linguagem (EXTERNA)",
     )
-    caixa(
+    box(
         ax,
         96,
         32,
         32,
         14,
-        COR_SISTEMA,
-        "consultar_memoria",
+        COLOR_SYSTEM,
+        "query_memory",
         "ferramenta só leitura\n(servico, descricao)\nresultado marcado como histórico",
     )
-    seta(ax, (50, 54), (22, 46), "INTERNA:\nconfirmar_causa", pos="meio", ha="center", tam=7.5)
-    seta(
+    arrow(
+        ax, (50, 54), (22, 46), "INTERNA:\nconfirmar_causa", pos="meio", ha="center", font_size=7.5
+    )
+    arrow(
         ax,
         (66, 54),
         (66, 46),
@@ -946,32 +987,32 @@ def _consumidores(ax):
         pos="meio",
         ha="left",
         dx=0.6,
-        tam=7.5,
+        font_size=7.5,
     )
-    seta(ax, (86, 39), (96, 39), "INTERNA:\nchamada", tam=7.5)
-    seta(
+    arrow(ax, (86, 39), (96, 39), "INTERNA:\nchamada", font_size=7.5)
+    arrow(
         ax,
         (18, 32),
         (18, 17.5),
-        "INTERNA: registrar_episodio\n(única escrita)",
+        "INTERNA: record_episode\n(única escrita)",
         pos="meio",
         ha="right",
         dx=-0.6,
-        tam=7.5,
+        font_size=7.5,
     )
-    linha(
+    line(
         ax,
         [(104, 32), (104, 29), (37, 29), (37, 17.5)],
-        "INTERNA: consultar_episodios (só leitura)",
+        "INTERNA: query_episodes (só leitura)",
         70,
         30.2,
         ha="center",
-        tam=7.5,
+        font_size=7.5,
     )
 
 
-def componentes_fase3():
-    fig, ax = nova_figura(26, 23, 140, 110, -14)
+def components_phase3():
+    fig, ax = new_figure(26, 23, 140, 110, -14)
     ax.text(
         70,
         109.5,
@@ -982,33 +1023,33 @@ def componentes_fase3():
         fontweight="bold",
         color=TXT,
     )
-    caixa(ax, 44, 94, 40, 9, COR_PESSOA, "Engenheiro de plantão", "uma sessão por incidente")
-    seta(ax, (54, 94), (54, 91), "mensagem", pos="meio", ha="right", dx=-0.6, tam=7.5)
-    seta(ax, (74, 91), (74, 94), "RespostaTurno", pos="meio", ha="left", dx=0.6, tam=7.5)
-    _curto_prazo(ax)
-    caixa(
+    box(ax, 44, 94, 40, 9, COLOR_PERSON, "Engenheiro de plantão", "uma sessão por incidente")
+    arrow(ax, (54, 94), (54, 91), "message", pos="meio", ha="right", dx=-0.6, font_size=7.5)
+    arrow(ax, (74, 91), (74, 94), "TurnResponse", pos="meio", ha="left", dx=0.6, font_size=7.5)
+    _short_term(ax)
+    box(
         ax,
         100,
         54,
         28,
         37,
-        COR_EXTERNO,
+        COLOR_EXTERNAL,
         "Modelo de linguagem",
         "API de chat\nOpenAI ou DeepSeek\n(serviço externo)\n\n"
         "resume a conversa,\ncompreensão, investigação\ne extração da causa",
     )
-    seta(ax, (84, 80), (100, 80), "EXTERNA:\nresumo", externa=True, tam=7.5)
-    caixa(
+    arrow(ax, (84, 80), (100, 80), "EXTERNA:\nresumo", external=True, font_size=7.5)
+    box(
         ax,
         44,
         54,
         40,
         14,
-        COR_SISTEMA,
+        COLOR_SYSTEM,
         "Pipeline (passos 1 a 7)",
         "máscara, moderação, compreensão, roteador,\ninvestigação e resposta",
     )
-    seta(
+    arrow(
         ax,
         (54, 73),
         (54, 68),
@@ -1017,20 +1058,20 @@ def componentes_fase3():
         ha="right",
         dx=-0.6,
         dy=-1.2,
-        tam=7.5,
+        font_size=7.5,
     )
-    seta(ax, (74, 68), (74, 73), "RespostaTurno", pos="meio", ha="left", dx=0.6, tam=7.5)
-    seta(ax, (84, 61), (100, 61), "EXTERNA:\ncompreensão,\nagente", externa=True, tam=7.5)
-    _consumidores(ax)
-    _longo_prazo(ax)
-    legenda(
+    arrow(ax, (74, 68), (74, 73), "TurnResponse", pos="meio", ha="left", dx=0.6, font_size=7.5)
+    arrow(ax, (84, 61), (100, 61), "EXTERNA:\ncompreensão,\nagente", external=True, font_size=7.5)
+    _consumers(ax)
+    _long_term(ax)
+    legend(
         ax,
         [
-            ("componente nosso, sem modelo de linguagem", COR_SEM_LLM, None),
-            ("componente nosso que chama modelo de linguagem", COR_LLM, None),
-            ("serviço externo", COR_EXTERNO, None),
-            ("arquivo de dados", COR_FIXA, None),
-            ("interface pronta, uso na Fase 4 (tracejado)", COR_FASE2, True),
+            ("componente nosso, sem modelo de linguagem", COLOR_NO_LLM, None),
+            ("componente nosso que chama modelo de linguagem", COLOR_LLM, None),
+            ("serviço externo", COLOR_EXTERNAL, None),
+            ("arquivo de dados", COLOR_FIXED, None),
+            ("interface pronta, uso na Fase 4 (tracejado)", COLOR_PHASE2, True),
             ("seta cheia: chamada interna (função, arquivo ou classe)", None, None),
             ("seta tracejada: chamada externa (rede)", None, True),
         ],
@@ -1039,15 +1080,15 @@ def componentes_fase3():
         45,
         ncol=3,
     )
-    fig.savefig(SAIDA / "componentes_fase3.png", bbox_inches="tight", facecolor="white")
+    fig.savefig(OUTPUT / "componentes_fase3.png", bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
-def titulo(ax, x, y, texto):
-    ax.text(x, y, texto, ha="center", va="top", fontsize=15, fontweight="bold", color=TXT)
+def title(ax, x, y, text):
+    ax.text(x, y, text, ha="center", va="top", fontsize=15, fontweight="bold", color=TXT)
 
 
-def contorno(ax, x, y, w, h, rotulo):
+def outline(ax, x, y, w, h, label):
     """Container pontilhado com rótulo no canto superior esquerdo."""
     ax.add_patch(
         FancyBboxPatch(
@@ -1056,137 +1097,137 @@ def contorno(ax, x, y, w, h, rotulo):
             h,
             boxstyle="round,pad=0,rounding_size=0.8",
             fc="none",
-            ec=COR_SISTEMA[1],
+            ec=COLOR_SYSTEM[1],
             lw=1.4,
             ls=":",
             zorder=0,
         )
     )
-    ax.text(x + 1, y + h - 0.8, rotulo, fontsize=10.5, fontweight="bold", color=TXT, va="top")
+    ax.text(x + 1, y + h - 0.8, label, fontsize=10.5, fontweight="bold", color=TXT, va="top")
 
 
-FERRAMENTAS_FASE4 = [
+PHASE4_TOOLS = [
     (
         "loja (incident-shop)",
-        "contrato 1.1.0, API interna:\nbuscar_logs\nbuscar_metricas\nlistar_deploys\n"
-        "consultar_estatisticas_banco",
-        COR_SEM_LLM,
+        "contrato 1.1.0, API interna:\nsearch_logs\nsearch_metrics\nlist_deploys\n"
+        "query_database_stats",
+        COLOR_NO_LLM,
     ),
-    ("GitHub", "comparar_versoes\n(API web)\ncommits, arquivos\ne trechos do diff", COR_SEM_LLM),
+    ("GitHub", "compare_versions\n(API web)\ncommits, arquivos\ne trechos do diff", COLOR_NO_LLM),
     (
         "documentação",
-        "buscar_documentacao\nRAG (busca em documentos)\nsobre os runbooks",
-        COR_SEM_LLM,
+        "search_documentation\nRAG (busca em documentos)\nsobre os runbooks",
+        COLOR_NO_LLM,
     ),
     (
         "wiki",
-        "consultar_wiki: memória semântica\ncom fonte, data e validade;\n"
+        "query_wiki: memória semântica\ncom fonte, data e validade;\n"
         "grava fato da documentação;\n"
         "senão pergunta ao engenheiro",
-        COR_SEM_LLM,
+        COLOR_NO_LLM,
     ),
     (
-        "sugerir_acao",
+        "suggest_action",
         "ferramenta semântica:\nmodelo de linguagem\ndentro da ferramenta;\n"
         "ação sugerida, não executada",
-        COR_LLM,
+        COLOR_LLM,
     ),
     (
         "memória episódica",
-        "consultar_memoria\ncausas já confirmadas\nem incidentes anteriores",
-        COR_SEM_LLM,
+        "query_memory\ncausas já confirmadas\nem incidentes anteriores",
+        COLOR_NO_LLM,
     ),
 ]
 
 
-def _agentes_isolados(ax):
-    caixa(
+def _isolated_agents(ax):
+    box(
         ax,
         2,
         92,
         34,
         14,
-        COR_LLM,
+        COLOR_LLM,
         "Agente de consulta SQL",
-        "consultar_sql sobre\ndados/incidentes.db\nsó SELECT (isolado)",
+        "query_sql sobre\ndados/incidentes.db\nsó SELECT (isolado)",
     )
-    caixa(
+    box(
         ax,
         2,
         74,
         34,
         14,
-        COR_LLM,
+        COLOR_LLM,
         "Agente de recuperação",
         "pergunta reescrita em\ntermos técnicos\n(isolado)",
     )
-    seta(ax, (46, 99), (36, 99), "INTERNA:\ndelega", estilo="<|-|>", tam=7.5)
-    seta(ax, (46, 90), (36, 90), "INTERNA:\ndelega", estilo="<|-|>", tam=7.5)
+    arrow(ax, (46, 99), (36, 99), "INTERNA:\ndelega", style="<|-|>", font_size=7.5)
+    arrow(ax, (46, 90), (36, 90), "INTERNA:\ndelega", style="<|-|>", font_size=7.5)
 
 
-def _servicos_fase4(ax):
+def _phase4_services(ax):
     """Faixa de serviços e dados sob cada ferramenta."""
-    destinos = [
-        (COR_EXTERNO, "incident-shop (LOJA_URL)", "serviço externo", True),
-        (COR_EXTERNO, "GitHub API", "serviço externo", True),
-        (COR_FIXA, "índice FAISS", "dados/indice_faiss\nrunbooks em\ndados/documentos", False),
-        (COR_SISTEMA, "memória semântica", "fato, fonte, data\ne validade", False),
-        (COR_EXTERNO, "Modelo de linguagem", "API de chat\n(serviço externo)", True),
-        (COR_SISTEMA, "memória episódica", "causas confirmadas\n(episódios)", False),
+    destinations = [
+        (COLOR_EXTERNAL, "incident-shop (LOJA_URL)", "serviço externo", True),
+        (COLOR_EXTERNAL, "GitHub API", "serviço externo", True),
+        (COLOR_FIXED, "índice FAISS", "dados/indice_faiss\nrunbooks em\ndados/documentos", False),
+        (COLOR_SYSTEM, "memória semântica", "fato, fonte, data\ne validade", False),
+        (COLOR_EXTERNAL, "Modelo de linguagem", "API de chat\n(serviço externo)", True),
+        (COLOR_SYSTEM, "memória episódica", "causas confirmadas\n(episódios)", False),
     ]
-    for posicao, (cor, nome, nota, externa) in enumerate(destinos):
-        x0 = 4 + posicao * 22.5
-        caixa(ax, x0, 26, 21, 12, cor, nome, nota)
-        seta(ax, (x0 + 4, 50), (x0 + 4, 38), "", externa=externa, estilo="<|-|>")
+    for position, (color, name, note, external) in enumerate(destinations):
+        x0 = 4 + position * 22.5
+        box(ax, x0, 26, 21, 12, color, name, note)
+        arrow(ax, (x0 + 4, 50), (x0 + 4, 38), "", external=external, style="<|-|>")
 
 
-def _registrador_fase4(ax):
-    caixa(
+def _phase4_recorder(ax):
+    box(
         ax,
         4,
         4,
         44,
         12,
-        COR_PESSOA,
+        COLOR_PERSON,
         "Engenheiro de plantão",
         "confirma a causa ou o fato;\nresponde quando a wiki pergunta",
     )
-    caixa(
+    box(
         ax,
         72,
         2,
         66,
         14,
-        COR_LLM,
+        COLOR_LLM,
         "Registrador (única escrita)",
-        "gravar_episodio (trava: confirmar_causa) e gravar_fato (trava: confirmar_fato)\n"
+        "record_episode (trava: confirm_cause) e record_fact (trava: confirm_fact)\n"
         "só roda quando o engenheiro confirma; chama modelo de linguagem (EXTERNA)",
     )
-    seta(ax, (48, 10), (72, 10), "confirmação", pos="acima", tam=8)
-    seta(ax, (76, 16), (76, 26), "")
-    seta(ax, (130, 16), (130, 26), "")
+    arrow(ax, (48, 10), (72, 10), "confirmação", pos="acima", font_size=8)
+    arrow(ax, (76, 16), (76, 26), "")
+    arrow(ax, (130, 16), (130, 26), "")
 
 
-def componentes_fase4():
-    fig, ax = nova_figura(27, 21, 140, 109, -14)
-    titulo(ax, 70, 108.5, "incident-agent: componentes da Fase 4 (ferramentas e agentes isolados)")
-    caixa(
+def components_phase4():
+    fig, ax = new_figure(27, 21, 140, 109, -14)
+    title(ax, 70, 108.5, "incident-agent: componentes da Fase 4 (ferramentas e agentes isolados)")
+    box(
         ax,
         46,
         86,
         52,
         16,
-        COR_LLM,
+        COLOR_LLM,
         "Investigador (agente ReAct, create_agent)",
         "ciclo: raciocina, chama ferramenta, observa;\n"
         "observações mascaradas antes do modelo de linguagem\n"
         "chama modelo de linguagem (API de chat EXTERNA)",
     )
-    _agentes_isolados(ax)
-    contorno(ax, 2, 48, 136, 23, "ferramentas do Investigador: só leitura (nada é alterado fora)")
-    for posicao, (nome, detalhe, cor) in enumerate(FERRAMENTAS_FASE4):
-        caixa(ax, 4 + posicao * 22.5, 50, 21, 16, cor, nome, detalhe)
-    seta(
+    _isolated_agents(ax)
+    outline(ax, 2, 48, 136, 23, "ferramentas do Investigador: só leitura (nada é alterado fora)")
+    for position, (name, detail, color) in enumerate(PHASE4_TOOLS):
+        box(ax, 4 + position * 22.5, 50, 21, 16, color, name, detail)
+    arrow(
         ax,
         (72, 86),
         (72, 71),
@@ -1194,19 +1235,19 @@ def componentes_fase4():
         pos="meio",
         ha="left",
         dx=1,
-        estilo="<|-|>",
-        tam=8,
+        style="<|-|>",
+        font_size=8,
     )
-    _servicos_fase4(ax)
-    _registrador_fase4(ax)
-    legenda(
+    _phase4_services(ax)
+    _phase4_recorder(ax)
+    legend(
         ax,
         [
-            ("pessoa", COR_PESSOA, None),
-            ("componente nosso, sem modelo de linguagem", COR_SEM_LLM, None),
-            ("componente nosso que chama modelo de linguagem", COR_LLM, None),
-            ("serviço externo", COR_EXTERNO, None),
-            ("arquivo de dados", COR_FIXA, None),
+            ("pessoa", COLOR_PERSON, None),
+            ("componente nosso, sem modelo de linguagem", COLOR_NO_LLM, None),
+            ("componente nosso que chama modelo de linguagem", COLOR_LLM, None),
+            ("serviço externo", COLOR_EXTERNAL, None),
+            ("arquivo de dados", COLOR_FIXED, None),
             ("seta cheia: chamada interna (função, arquivo ou classe)", None, None),
             ("seta tracejada: chamada externa (rede)", None, True),
         ],
@@ -1215,70 +1256,70 @@ def componentes_fase4():
         45,
         ncol=3,
     )
-    fig.savefig(SAIDA / "componentes_fase4.png", bbox_inches="tight", facecolor="white")
+    fig.savefig(OUTPUT / "componentes_fase4.png", bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
-def _barreira(ax):
-    contorno(ax, 6, 59, 128, 19, "Barreira (antes de investigar)")
-    passos = [
-        (COR_SEM_LLM, "máscara de segredos", "regex local\nsem modelo de linguagem"),
-        (COR_SEM_LLM, "moderação", "limiar por categoria;\nchama serviço externo"),
-        (COR_LLM, "compreensão (NLU)", "entende a intenção;\nchama modelo de linguagem"),
-        (COR_SEM_LLM, "roteador", "escolhe o caminho\npela intenção"),
+def _barrier(ax):
+    outline(ax, 6, 59, 128, 19, "Barreira (antes de investigar)")
+    steps = [
+        (COLOR_NO_LLM, "máscara de segredos", "regex local\nsem modelo de linguagem"),
+        (COLOR_NO_LLM, "moderação", "limiar por categoria;\nchama serviço externo"),
+        (COLOR_LLM, "compreensão (NLU)", "entende a intenção;\nchama modelo de linguagem"),
+        (COLOR_NO_LLM, "roteador", "escolhe o caminho\npela intenção"),
     ]
-    for posicao, (cor, nome, nota) in enumerate(passos):
-        x0 = 10 + posicao * 31.5
-        caixa(ax, x0, 60.5, 25, 12, cor, nome, nota)
-        if posicao:
-            seta(ax, (x0 - 6.5, 66.5), (x0, 66.5), "")
+    for position, (color, name, note) in enumerate(steps):
+        x0 = 10 + position * 31.5
+        box(ax, x0, 60.5, 25, 12, color, name, note)
+        if position:
+            arrow(ax, (x0 - 6.5, 66.5), (x0, 66.5), "")
 
 
-def _ramos(ax):
-    caixa(
+def _branches(ax):
+    box(
         ax,
         4,
         32,
         66,
         22,
-        COR_LLM,
+        COLOR_LLM,
         "Investigador (agente ReAct)",
         "todas as ferramentas, só leitura: loja (logs, métricas, deploys,\n"
         "estatísticas do banco), GitHub, SQL (agente isolado, só SELECT),\n"
         "documentação (RAG: busca em documentos), wiki, memória\n"
-        "e sugerir_acao (ação sugerida, não executada)",
+        "e suggest_action (ação sugerida, não executada)",
     )
-    caixa(
+    box(
         ax,
         74,
         32,
         30,
         22,
-        COR_LLM,
+        COLOR_LLM,
         "Registrador",
         "pede confirmação do\nengenheiro antes de gravar:\n"
-        "gravar_episodio (causa)\ne gravar_fato (wiki)",
+        "record_episode (causa)\ne record_fact (wiki)",
     )
-    caixa(
+    box(
         ax,
         108,
         32,
         30,
         22,
-        COR_SEM_LLM,
+        COLOR_NO_LLM,
         "Post-mortem",
         "template em código gera o .md;\núnico atuador do sistema,\nsó a pedido do engenheiro",
     )
-    for x, rot in [
+    for x, caption in [
         (37, "demais intenções"),
         (89, "confirmar causa\nou fato"),
         (123, "pedido de\npost-mortem"),
     ]:
-        seta(ax, (x, 59), (x, 54), rot, pos="meio", ha="left", dx=0.8, tam=7.5)
+        arrow(ax, (x, 59), (x, 54), caption, pos="meio", ha="left", dx=0.8, font_size=7.5)
 
 
 def _auditor(ax):
-    contorno(
+    outline(
         ax,
         6,
         7,
@@ -1287,104 +1328,104 @@ def _auditor(ax):
         "Auditor (confere as análises do Investigador; confirmação e post-mortem vão direto à "
         "resposta)",
     )
-    passos = [
+    steps = [
         (
-            COR_LLM,
+            COLOR_LLM,
             "extração de afirmações",
             "separa o que a resposta\nafirma (modelo de linguagem)",
         ),
-        (COR_SEM_LLM, "checagem determinística", "confere cada afirmação\ncontra as observações"),
-        (COR_LLM, "coerência e falácias", "procura contradições e\nraciocínios falhos (modelo)"),
+        (COLOR_NO_LLM, "checagem determinística", "confere cada afirmação\ncontra as observações"),
+        (COLOR_LLM, "coerência e falácias", "procura contradições e\nraciocínios falhos (modelo)"),
     ]
-    for posicao, (cor, nome, nota) in enumerate(passos):
-        x0 = 10 + posicao * 41
-        caixa(ax, x0, 8.5, 36, 12, cor, nome, nota)
-        if posicao:
-            seta(ax, (x0 - 5, 14.5), (x0, 14.5), "")
-    seta(ax, (37, 32), (37, 27), "análise", pos="meio", ha="left", dx=0.8, tam=7.5)
+    for position, (color, name, note) in enumerate(steps):
+        x0 = 10 + position * 41
+        box(ax, x0, 8.5, 36, 12, color, name, note)
+        if position:
+            arrow(ax, (x0 - 5, 14.5), (x0, 14.5), "")
+    arrow(ax, (37, 32), (37, 27), "análise", pos="meio", ha="left", dx=0.8, font_size=7.5)
 
 
-def arquitetura_final():
-    fig, ax = nova_figura(22, 29, 140, 136, -46)
-    titulo(ax, 70, 135.5, "incident-agent: arquitetura final (fluxo de um turno)")
-    caixa(ax, 50, 118, 40, 8, COR_PESSOA, "Engenheiro de plantão", "uma sessão por incidente")
-    caixa(
+def final_architecture():
+    fig, ax = new_figure(22, 29, 140, 136, -46)
+    title(ax, 70, 135.5, "incident-agent: arquitetura final (fluxo de um turno)")
+    box(ax, 50, 118, 40, 8, COLOR_PERSON, "Engenheiro de plantão", "uma sessão por incidente")
+    box(
         ax,
         40,
         101,
         60,
         10,
-        COR_SISTEMA,
+        COLOR_SYSTEM,
         "Interface web (FastAPI + HTML/CSS/JS)",
         "chat de uso (conversa) e painel de análise (registro dos turnos)",
     )
-    caixa(
+    box(
         ax,
         40,
         83,
         60,
         12,
-        COR_SISTEMA,
+        COLOR_SYSTEM,
         "Sessão (RunnableWithMessageHistory)",
         "um histórico por session_id;\nfiltro de relevância, janela e resumo",
     )
-    seta(ax, (70, 118), (70, 111), "mensagem", pos="meio", ha="left", dx=1, tam=8)
-    seta(ax, (70, 101), (70, 95), "", pos="meio")
-    seta(ax, (70, 83), (70, 78), "pergunta + histórico", pos="meio", ha="left", dx=1, tam=8)
-    _barreira(ax)
-    _ramos(ax)
+    arrow(ax, (70, 118), (70, 111), "message", pos="meio", ha="left", dx=1, font_size=8)
+    arrow(ax, (70, 101), (70, 95), "", pos="meio")
+    arrow(ax, (70, 83), (70, 78), "pergunta + histórico", pos="meio", ha="left", dx=1, font_size=8)
+    _barrier(ax)
+    _branches(ax)
     _auditor(ax)
-    caixa(
+    box(
         ax,
         30,
         -8,
         80,
         10,
-        COR_SISTEMA,
+        COLOR_SYSTEM,
         "Resposta",
         "entregue ao engenheiro; com aviso destacado se o Auditor reprovar",
     )
-    seta(ax, (70, 7), (70, 2), "")
-    caixa(
+    arrow(ax, (70, 7), (70, 2), "")
+    box(
         ax,
         6,
         -30,
         62,
         14,
-        COR_SISTEMA,
+        COLOR_SYSTEM,
         "Registro de turnos",
         "guarda cada turno (pergunta, ferramentas, veredito);\n"
         "alimenta o painel de análise da interface web",
     )
-    caixa(
+    box(
         ax,
         72,
         -30,
         62,
         14,
-        COR_EXTERNO,
+        COLOR_EXTERNAL,
         "Avaliação no LangSmith",
         "dataset dos 8 cenários;\ncausa certa, trajetória e auditor",
     )
-    seta(ax, (40, -8), (40, -16), "INTERNA: grava", pos="meio", ha="left", dx=1, tam=8)
-    seta(
+    arrow(ax, (40, -8), (40, -16), "INTERNA: grava", pos="meio", ha="left", dx=1, font_size=8)
+    arrow(
         ax,
         (100, -8),
         (100, -16),
         "EXTERNA: execuções",
-        externa=True,
+        external=True,
         pos="meio",
         ha="left",
         dx=1,
-        tam=8,
+        font_size=8,
     )
-    legenda(
+    legend(
         ax,
         [
-            ("pessoa", COR_PESSOA, None),
-            ("componente nosso, sem modelo de linguagem", COR_SEM_LLM, None),
-            ("componente nosso que chama modelo de linguagem", COR_LLM, None),
-            ("serviço externo", COR_EXTERNO, None),
+            ("pessoa", COLOR_PERSON, None),
+            ("componente nosso, sem modelo de linguagem", COLOR_NO_LLM, None),
+            ("componente nosso que chama modelo de linguagem", COLOR_LLM, None),
+            ("serviço externo", COLOR_EXTERNAL, None),
             ("seta cheia: chamada interna", None, None),
             ("seta tracejada: chamada externa (rede)", None, True),
         ],
@@ -1393,24 +1434,24 @@ def arquitetura_final():
         65,
         ncol=2,
     )
-    fig.savefig(SAIDA / "arquitetura_final.png", bbox_inches="tight", facecolor="white")
+    fig.savefig(OUTPUT / "arquitetura_final.png", bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
 if __name__ == "__main__":
-    SAIDA.mkdir(parents=True, exist_ok=True)
-    contexto()
-    componentes()
-    componentes_fase2()
-    componentes_fase3()
-    componentes_fase4()
-    arquitetura_final()
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    context()
+    components()
+    components_phase2()
+    components_phase3()
+    components_phase4()
+    final_architecture()
     print(
         "gerados:",
-        SAIDA / "contexto.png",
-        SAIDA / "componentes.png",
-        SAIDA / "componentes_fase2.png",
-        SAIDA / "componentes_fase3.png",
-        SAIDA / "componentes_fase4.png",
-        SAIDA / "arquitetura_final.png",
+        OUTPUT / "contexto.png",
+        OUTPUT / "componentes.png",
+        OUTPUT / "componentes_fase2.png",
+        OUTPUT / "componentes_fase3.png",
+        OUTPUT / "componentes_fase4.png",
+        OUTPUT / "arquitetura_final.png",
     )

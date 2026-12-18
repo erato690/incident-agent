@@ -1,81 +1,87 @@
 from agent.schemas import (
-    AnaliseIncidente,
-    Hipotese,
-    PassoTrajetoria,
-    RespostaFixa,
-    RespostaTurno,
-    ResultadoModeracao,
+    FixedResponse,
+    Hypothesis,
+    IncidentAnalysis,
+    ModerationResult,
+    TrajectoryStep,
+    TurnResponse,
 )
-from agent.turn_log import Registro, RegistroTurno
+from agent.turn_log import TurnLog, TurnLogEntry
 
-MOD = ResultadoModeracao(status="ok")
+MODERATION_RESULT = ModerationResult(status="ok")
 
 
-def _analise() -> AnaliseIncidente:
-    return AnaliseIncidente(
-        severidade="alta",
-        categoria="banco",
-        servico="pedidos-api",
-        resumo="Timeouts no checkout.",
-        hipoteses=[
-            Hipotese(causa="Pool esgotado", confianca=0.9, evidencia="pool_max=10"),
-            Hipotese(causa="Deploy", confianca=0.3, evidencia="v3.2.0"),
+def _analysis() -> IncidentAnalysis:
+    return IncidentAnalysis(
+        severity="alta",
+        category="banco",
+        service="pedidos-api",
+        summary="Timeouts no checkout.",
+        hypotheses=[
+            Hypothesis(cause="Pool esgotado", confidence=0.9, evidence="pool_max=10"),
+            Hypothesis(cause="Deploy", confidence=0.3, evidence="v3.2.0"),
         ],
-        proximos_passos=["Subir o pool"],
+        next_steps=["Subir o pool"],
     )
 
 
-def _investigacao(**extra) -> RespostaTurno:
-    passo = PassoTrajetoria(ferramenta="buscar_logs", duracao_ms=5, tamanho=10)
-    return RespostaTurno(
-        rota="investigacao", moderacao=MOD, analise=_analise(), trajetoria=[passo], **extra
+def _investigation(**extra) -> TurnResponse:
+    step = TrajectoryStep(tool_name="search_logs", duration_ms=5, size=10)
+    return TurnResponse(
+        route="investigation",
+        moderation=MODERATION_RESULT,
+        analysis=_analysis(),
+        trajectory=[step],
+        **extra,
     )
 
 
-def test_de_resposta_investigacao_resume_e_mascara_pergunta():
-    r = RegistroTurno.de_resposta(
-        "s1", "falhou com senha=abc123", _investigacao(), 120, incidente_id="inc-1", cenario="x"
+def test_from_response_investigation_summarizes_and_masks_question():
+    r = TurnLogEntry.from_response(
+        "s1", "falhou com senha=abc123", _investigation(), 120, incident_id="inc-1", scenario="x"
     )
-    assert "abc123" not in r.pergunta
-    assert "Timeouts no checkout." in r.resposta and "Pool esgotado" in r.resposta
-    assert r.rota == "investigacao" and r.ferramentas == ["buscar_logs"]
-    assert r.incidente_id == "inc-1" and r.cenario == "x" and r.duracao_ms == 120
-    assert r.auditoria_aprovada is None and r.motivos_auditoria == [] and r.aviso is None
+    assert "abc123" not in r.question
+    assert "Timeouts no checkout." in r.response and "Pool esgotado" in r.response
+    assert r.route == "investigation" and r.tools == ["search_logs"]
+    assert r.incident_id == "inc-1" and r.scenario == "x" and r.duration_ms == 120
+    assert r.audit_approved is None and r.audit_reasons == [] and r.warning is None
 
 
-def test_de_resposta_fixa_e_erro():
-    fixa = RespostaTurno(
-        rota="fixa", moderacao=MOD, fixa=RespostaFixa(texto="Olá!", camada=1, categoria="saudacao")
+def test_from_fixed_response_and_error():
+    fixed = TurnResponse(
+        route="fixed",
+        moderation=MODERATION_RESULT,
+        fixed=FixedResponse(text="Olá!", layer=1, category="greeting"),
     )
-    assert RegistroTurno.de_resposta("s", "oi", fixa, 1).resposta == "Olá!"
-    erro = RespostaTurno(rota="erro", moderacao=MOD, erro="falhou")
-    assert RegistroTurno.de_resposta("s", "oi", erro, 1).resposta == "falhou"
+    assert TurnLogEntry.from_response("s", "oi", fixed, 1).response == "Olá!"
+    error = TurnResponse(route="error", moderation=MODERATION_RESULT, error="falhou")
+    assert TurnLogEntry.from_response("s", "oi", error, 1).response == "falhou"
 
 
-def test_de_resposta_le_auditoria_e_aviso_opcionais():
-    class Aud:
-        aprovada = False
-        motivos = ["número inventado"]
+def test_from_response_reads_optional_audit_and_warning():
+    class AuditStub:
+        approved = False
+        reasons = ["número inventado"]
 
-    resposta = _investigacao()
+    response = _investigation()
     # campos futuros ainda podem não existir no schema: simula via getattr
-    objeto = type("R", (), {})()
-    for campo in ("rota", "analise", "trajetoria", "fixa", "erro", "nlu"):
-        setattr(objeto, campo, getattr(resposta, campo))
-    objeto.auditoria, objeto.aviso = Aud(), "Resposta reprovada"
-    r = RegistroTurno.de_resposta("s", "q", objeto, 1)
-    assert r.auditoria_aprovada is False and r.motivos_auditoria == ["número inventado"]
-    assert r.aviso == "Resposta reprovada"
+    obj = type("R", (), {})()
+    for field in ("route", "analysis", "trajectory", "fixed", "error", "nlu"):
+        setattr(obj, field, getattr(response, field))
+    obj.audit, obj.warning = AuditStub(), "Resposta reprovada"
+    r = TurnLogEntry.from_response("s", "q", obj, 1)
+    assert r.audit_approved is False and r.audit_reasons == ["número inventado"]
+    assert r.warning == "Resposta reprovada"
 
 
-def test_registro_adicionar_listar_salvar_carregar(tmp_path):
-    reg = Registro()
-    reg.adicionar(RegistroTurno.de_resposta("a", "p1", _investigacao(), 1))
-    reg.adicionar(RegistroTurno.de_resposta("b", "p2", _investigacao(), 2))
-    assert len(reg.listar()) == 2
-    assert [t.pergunta for t in reg.listar("b")] == ["p2"]
-    arquivo = tmp_path / "sub" / "reg.json"
-    reg.salvar(arquivo)
-    novo = Registro.carregar(arquivo)
-    assert novo.listar() == reg.listar()
-    assert Registro.carregar(tmp_path / "nao_existe.json").listar() == []
+def test_turn_log_add_list_save_load(tmp_path):
+    log_entry = TurnLog()
+    log_entry.add(TurnLogEntry.from_response("a", "p1", _investigation(), 1))
+    log_entry.add(TurnLogEntry.from_response("b", "p2", _investigation(), 2))
+    assert len(log_entry.list_all()) == 2
+    assert [t.question for t in log_entry.list_all("b")] == ["p2"]
+    file = tmp_path / "sub" / "reg.json"
+    log_entry.save(file)
+    new_item = TurnLog.load(file)
+    assert new_item.list_all() == log_entry.list_all()
+    assert TurnLog.load(tmp_path / "nao_existe.json").list_all() == []
