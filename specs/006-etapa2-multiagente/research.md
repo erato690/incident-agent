@@ -50,6 +50,18 @@ abertos e decisões que dependem do Rafael.
 - **Recomendação**: A, porque cobre a web com pouca mudança e o vídeo pode usar qualquer uma das duas.
 - **Decisão (Rafael, 2026-12-18)**: A.
 
+### R4. Gabarito dos cenários no `consultar_sql`
+
+- **Contexto**: o especialista de Dados usa o `consultar_sql` (`agente/sql.py`), que lia a tabela
+  `incidentes` inteira. As 8 linhas com `cenario` preenchido trazem a causa exata de cada cenário de teste.
+  Com elas o agente acharia a causa lendo a resposta, e a avaliação ficaria inflada. A topologia já ignora
+  essas linhas.
+- **Opções**:
+  - A. Filtrar: o `consultar_sql` só enxerga incidentes com `cenario IS NULL`, sem a coluna `cenario`.
+  - B. Deixar como está.
+- **Recomendação**: A, porque segue a regra que a topologia já cumpre e deixa a avaliação honesta.
+- **Decisão (Rafael, 2026-12-18)**: A.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook

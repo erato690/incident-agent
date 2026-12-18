@@ -1,6 +1,7 @@
 """Testes da consulta SQL: guardrail, execução e agente com modelo falso (sem chave, sem rede)."""
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -86,10 +87,10 @@ def test_ferramenta_recusa_sem_chegar_ao_banco(caminho, banco):
 
 def test_ferramenta_executa_select_com_prefixo(banco):
     resposta = montar_ferramenta_sql(banco).invoke(
-        {"query": "SELECT causa FROM incidentes WHERE cenario='gateway_fora'"}
+        {"query": "SELECT causa FROM incidentes WHERE servico='pedidos-api' LIMIT 1"}
     )
     assert resposta.startswith(PREFIXO)
-    assert "PagaFácil" in resposta
+    assert "Erro de SQL" not in resposta
 
 
 def test_ferramenta_tem_nome_e_descricao_apenas_select(banco):
@@ -142,3 +143,63 @@ def test_prompt_do_agente_sql(banco):
     assert sistema.startswith("Persona:")
     assert "incidentes" in sistema and "SELECT" in sistema
     assert sistema.rstrip().endswith("Always answer in Brazilian Portuguese.")
+
+
+def _causas_gabarito(caminho):
+    with sqlite3.connect(caminho) as conexao:
+        return [
+            r[0] for r in conexao.execute("SELECT causa FROM incidentes WHERE cenario IS NOT NULL")
+        ]
+
+
+def test_conta_so_incidentes_sem_cenario(caminho, banco):
+    with sqlite3.connect(caminho) as conexao:
+        esperado = conexao.execute(
+            "SELECT COUNT(*) FROM incidentes WHERE cenario IS NULL"
+        ).fetchone()[0]
+        total = conexao.execute("SELECT COUNT(*) FROM incidentes").fetchone()[0]
+    assert total > esperado
+    assert f"\n{esperado}" in banco.executar("SELECT COUNT(*) FROM incidentes")
+
+
+def test_coluna_cenario_escondida(banco):
+    assert "Erro de SQL" in banco.executar("SELECT cenario FROM incidentes")
+    assert "Erro de SQL" in banco.executar("SELECT * FROM incidentes WHERE cenario IS NOT NULL")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT * FROM fonte.incidentes",
+        "SELECT causa FROM fonte.incidentes WHERE cenario IS NOT NULL",
+        "SELECT causa FROM main.incidentes",
+        "SELECT causa FROM temp.incidentes",
+        "SELECT sql FROM fonte.sqlite_master",
+        "SELECT causa FROM incidentes UNION SELECT causa FROM fonte.incidentes",
+        "SELECT * FROM pragma_table_info('incidentes')",
+    ],
+)
+def test_gabarito_nunca_aparece(caminho, banco, query):
+    resposta = banco.executar(query)
+    for causa in _causas_gabarito(caminho):
+        assert causa not in resposta
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["ATTACH DATABASE ':memory:' AS x", "DETACH DATABASE fonte", "PRAGMA table_info(servicos)"],
+)
+def test_autorizador_nega_attach_detach_pragma(banco, query):
+    assert "Erro de SQL" in banco.executar(query)
+
+
+def test_servicos_e_deploys_continuam_consultaveis(banco):
+    assert "pedidos-api" in banco.executar("SELECT nome FROM servicos")
+    assert "versao" in banco.executar("SELECT versao FROM deploys LIMIT 1")
+    juncao = "SELECT i.causa, s.time FROM incidentes i JOIN servicos s ON s.nome = i.servico"
+    assert "Erro de SQL" not in banco.executar(juncao)
+
+
+def test_base_real_tem_16_incidentes_visiveis():
+    caminho_real = Path(__file__).resolve().parent.parent / "dados" / "incidentes.db"
+    assert "\n16" in BancoSQL(caminho_real).executar("SELECT COUNT(*) FROM incidentes")

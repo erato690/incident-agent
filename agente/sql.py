@@ -15,8 +15,7 @@ MAX_LINHAS = 50
 
 ESQUEMA = """servicos(nome PK, time, linguagem, banco, dependencia_externa)
 deploys(id PK, servico FK servicos.nome, versao, horario ISO, autor, mudanca)
-incidentes(id PK, servico FK servicos.nome, inicio ISO, fim ISO, severidade, categoria, causa,
-           cenario)
+incidentes(id PK, servico FK servicos.nome, inicio ISO, fim ISO, severidade, categoria, causa)
 Servicos: pedidos-api, pagamentos-api, estoque-worker, auth-api.
 Severidade: baixa, media, alta, critica.
 Categorias: pool_conexoes, banco_lento, deploy_com_bug, configuracao, certificado,
@@ -81,19 +80,50 @@ def validar_consulta(query: str) -> str | None:
     return None
 
 
+_VISAO_INCIDENTES = (
+    "CREATE TEMP VIEW incidentes AS SELECT id, servico, inicio, fim, severidade, categoria, causa "
+    "FROM fonte.incidentes WHERE cenario IS NULL"
+)
+_ACOES_NEGADAS = (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_PRAGMA)
+
+
+def _autorizar(acao: int, _p1, _p2, banco: str | None, origem: str | None) -> int:
+    """Nega leitura direta de `fonte.*` (só passa por visão) e ATTACH/DETACH/PRAGMA."""
+    if acao in _ACOES_NEGADAS:
+        return sqlite3.SQLITE_DENY
+    if acao == sqlite3.SQLITE_READ and banco == "fonte" and origem is None:
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
 class BancoSQL:
     """Abre o arquivo SQLite e executa consultas já validadas."""
 
     def __init__(self, caminho: Path | str):
         self._caminho = Path(caminho)
 
+    def _abrir(self) -> sqlite3.Connection:
+        """Conexão em memória com o arquivo anexado só leitura e o gabarito escondido."""
+        conexao = sqlite3.connect(":memory:", uri=True)
+        conexao.execute(
+            "ATTACH DATABASE ? AS fonte", (f"{self._caminho.resolve().as_uri()}?mode=ro",)
+        )
+        for tabela in ("servicos", "deploys"):
+            conexao.execute(f"CREATE TEMP VIEW {tabela} AS SELECT * FROM fonte.{tabela}")
+        conexao.execute(_VISAO_INCIDENTES)
+        conexao.set_authorizer(_autorizar)
+        return conexao
+
     def executar(self, query: str) -> str:
         """Colunas e até 50 linhas em texto legível; erro de SQL vira texto."""
         try:
-            with sqlite3.connect(self._caminho) as conexao:
+            conexao = self._abrir()
+            try:
                 cursor = conexao.execute(query)
                 colunas = [c[0] for c in cursor.description or []]
                 linhas = cursor.fetchmany(MAX_LINHAS + 1)
+            finally:
+                conexao.close()
         except sqlite3.Error as erro:
             return f"Erro de SQL: {erro}"
         return _formatar(colunas, linhas)
