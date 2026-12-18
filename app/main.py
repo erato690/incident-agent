@@ -1,6 +1,7 @@
 """Interface web própria: FastAPI serve o front estático (app/static) e a API do chat.
 
-A API chama o mesmo agente integrado (`agente/integrado.py`), uma sessão por incidente. Os passos
+A API chama o mesmo agente integrado (`agent/integrated_agent.py`), uma sessão por incidente.
+Os passos
 do turno ("mascarando", "entendendo", "investigando", "auditando") chegam por SSE a partir dos
 callbacks do LangChain: um handler entra em todas as execuções do turno por
 `register_configure_hook`,
@@ -25,10 +26,10 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.tracers.context import register_configure_hook
 from pydantic import BaseModel, Field, field_validator
 
-from agente.conversa import abrir_sessao as abrir_sessao_local
-from agente.rastreamento import desligar_rastreamento_por_padrao
-from agente.schemas import RespostaTurno, Sessao
-from app.formatacao import (
+from agent.conversation import abrir_sessao as abrir_sessao_local
+from agent.schemas import RespostaTurno, Sessao
+from agent.tracing import desligar_rastreamento_por_padrao
+from app.formatting import (
     causa_a_confirmar,
     cenarios_disponiveis,
     dados_faltantes,
@@ -168,8 +169,8 @@ def _agente_padrao() -> Callable[[], Any]:
     def obter():
         with trava:
             if "agente" not in guardado:
-                from agente.config import escolher_llm
-                from agente.integrado import montar_agente_integrado
+                from agent.config import escolher_llm
+                from agent.integrated_agent import montar_agente_integrado
 
                 guardado["agente"] = montar_agente_integrado(escolher_llm())
             return guardado["agente"]

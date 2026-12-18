@@ -2,15 +2,15 @@
 
 from langchain_core.runnables import RunnableLambda
 
-from agente.pipeline import montar_etapas, montar_pipeline
-from agente.schemas import (
+from agent.pipeline import montar_etapas, montar_pipeline
+from agent.schemas import (
     AnaliseNLU,
     Auditoria,
     PassoTrajetoria,
     ResultadoInvestigacao,
     ResultadoModeracao,
 )
-from tests.test_roteamento import ANALISE
+from tests.test_routing import ANALISE
 
 PASSO = PassoTrajetoria(ferramenta="f", duracao_ms=1, tamanho=2, observacao="obs")
 

@@ -3,15 +3,15 @@
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from agente.auditor import CORTE_NAO_VERIFICADAS, checar_fatos, montar_auditor
-from agente.schemas import (
+from agent.auditor import CORTE_NAO_VERIFICADAS, checar_fatos, montar_auditor
+from agent.schemas import (
     Afirmacao,
     Auditoria,
     ListaAfirmacoes,
     PassoTrajetoria,
     VereditoCoerencia,
 )
-from tests.test_roteamento import ANALISE
+from tests.test_routing import ANALISE
 
 FECHO = "Always answer in Brazilian Portuguese."
 
@@ -172,7 +172,7 @@ def test_prompts_em_ingles_com_observacoes_como_dado_e_truncadas():
 
 
 # Trava determinística contra falso positivo de "deploy posterior ao sintoma" (execução real).
-from agente.schemas import AnaliseIncidente, Hipotese  # noqa: E402
+from agent.schemas import AnaliseIncidente, Hipotese  # noqa: E402
 
 DEPLOYS = PassoTrajetoria(
     ferramenta="listar_deploys",
@@ -250,7 +250,7 @@ def test_contagem_com_x_e_horario_em_formatos_diferentes(chave, valor, texto, es
 
 def test_observacoes_no_prompt_tem_orcamento_por_ferramenta():
     """Uma observação longa não empurra as outras para fora do prompt do juiz."""
-    from agente.auditor import _observacoes
+    from agent.auditor import _observacoes
 
     longa = PassoTrajetoria(
         ferramenta="buscar_logs", duracao_ms=1, tamanho=1, observacao="L" * 9000

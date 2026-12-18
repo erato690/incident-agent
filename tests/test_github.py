@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from agente.github import (
+from agent.github import (
     MARCA_RESERVA,
     ComparacaoVersoes,
     ErroComparacao,

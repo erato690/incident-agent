@@ -3,7 +3,7 @@ from datetime import datetime
 import pytest
 from pydantic import ValidationError
 
-from agente.schemas import (
+from agent.schemas import (
     AcaoSugerida,
     AnaliseIncidente,
     AnaliseNLU,

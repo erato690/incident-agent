@@ -4,8 +4,7 @@ import json
 import py_compile
 from pathlib import Path
 
-from agente.registro import RegistroTurno
-from agente.schemas import (
+from agent.schemas import (
     AcaoSugerida,
     AnaliseIncidente,
     Auditoria,
@@ -14,7 +13,8 @@ from agente.schemas import (
     RespostaFixa,
     RespostaTurno,
 )
-from app.formatacao import cenarios_disponiveis, linhas_registro, markdown_resposta
+from agent.turn_log import RegistroTurno
+from app.formatting import cenarios_disponiveis, linhas_registro, markdown_resposta
 
 RAIZ = Path(__file__).resolve().parent.parent
 

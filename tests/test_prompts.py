@@ -1,13 +1,13 @@
 """Os prompts de sistema ficam em inglês e terminam pedindo resposta em português."""
 
-from agente.agente_react import PEDIDO_JSON, SISTEMA_AGENTE, SISTEMA_REGISTRO
-from agente.prompts import (
+from agent.prompts import (
     SISTEMA_AVALIACAO,
     SISTEMA_INVESTIGACAO,
     SISTEMA_NLU,
     SISTEMA_RESOLUCAO,
     respostas_fixas,
 )
+from agent.react_agent import PEDIDO_JSON, SISTEMA_AGENTE, SISTEMA_REGISTRO
 
 FECHO = "Always answer in Brazilian Portuguese."
 

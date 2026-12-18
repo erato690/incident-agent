@@ -1,6 +1,6 @@
 """Funções puras de apoio à API do chat (sem chave)."""
 
-from agente.schemas import (
+from agent.schemas import (
     AnaliseIncidente,
     AnaliseNLU,
     Auditoria,
@@ -8,7 +8,7 @@ from agente.schemas import (
     PassoTrajetoria,
     RespostaTurno,
 )
-from app.formatacao import (
+from app.formatting import (
     dados_faltantes,
     fontes_consultadas,
     mensagem_erro,
@@ -66,7 +66,7 @@ def test_mensagem_erro_so_primeira_linha():
 
 
 def test_selo_do_texto_copiado_traz_o_veredito():
-    from app.formatacao import selo_auditoria
+    from app.formatting import selo_auditoria
 
     resposta = _resposta(auditoria=Auditoria(aprovada=False, veredito="refuta"))
     assert selo_auditoria(resposta) == "auditada: reprovada (veredito: refuta)"
@@ -92,7 +92,7 @@ def _analise_com_dado(dado, insuficiente=True):
 
 
 def test_perguntas_separam_dado_de_fato_da_wiki_e_lacunas():
-    from app.formatacao import lacunas, perguntas
+    from app.formatting import lacunas, perguntas
 
     wiki = PassoTrajetoria(
         ferramenta="consultar_wiki",
@@ -114,9 +114,9 @@ def test_perguntas_separam_dado_de_fato_da_wiki_e_lacunas():
 
 
 def test_causa_a_confirmar_so_no_pedido_de_post_mortem_sem_confirmacao():
-    from agente.integrado import CATEGORIA_SEM_CONFIRMACAO, TEXTO_SEM_CONFIRMACAO
-    from agente.schemas import RespostaFixa
-    from app.formatacao import causa_a_confirmar
+    from agent.integrated_agent import CATEGORIA_SEM_CONFIRMACAO, TEXTO_SEM_CONFIRMACAO
+    from agent.schemas import RespostaFixa
+    from app.formatting import causa_a_confirmar
 
     texto = TEXTO_SEM_CONFIRMACAO.format(
         causa="pool_max de 20 para 10", confianca=0.9, evidencia="e"
@@ -130,8 +130,8 @@ def test_causa_a_confirmar_so_no_pedido_de_post_mortem_sem_confirmacao():
 
 
 def test_texto_copiado_e_api_trazem_as_quatro_tecnicas():
-    from agente.schemas import ChecagemTrajetoria, VereditoCoerencia
-    from app.formatacao import markdown_resposta, tecnicas
+    from agent.schemas import ChecagemTrajetoria, VereditoCoerencia
+    from app.formatting import markdown_resposta, tecnicas
 
     auditoria = Auditoria(
         aprovada=True,

@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from agente.ferramentas import PREFIXO
-from agente.sql import ESQUEMA, BancoSQL, montar_agente_sql, montar_ferramenta_sql, validar_consulta
-from scripts.construir_sqlite import construir
+from agent.sql import ESQUEMA, BancoSQL, montar_agente_sql, montar_ferramenta_sql, validar_consulta
+from agent.tools import PREFIXO
+from scripts.build_sqlite import construir
 from tests.fakes import chamada, roteiro
 
 

@@ -1,6 +1,6 @@
 import pytest
 
-from agente import config
+from agent import config
 
 
 @pytest.fixture(autouse=True)

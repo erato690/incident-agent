@@ -1,13 +1,13 @@
 from datetime import datetime
 
-from agente.postmortem import (
+from agent.postmortem import (
     DadosPostMortem,
     gerar_postmortem,
     investigacao_realizada,
     linha_do_tempo_do_incidente,
     salvar_postmortem,
 )
-from agente.schemas import (
+from agent.schemas import (
     AcaoSugerida,
     AnaliseIncidente,
     Episodio,
@@ -158,7 +158,7 @@ def test_investigacao_realizada_lista_consultas_e_nota_em_portugues():
 
 
 def test_secoes_novas_rodape_com_veredito_e_preventivas_sem_repetir_correcao():
-    from agente.schemas import Auditoria
+    from agent.schemas import Auditoria
 
     analise = _analise().model_copy(
         update={
@@ -189,7 +189,7 @@ def test_sem_auditoria_o_rodape_diz_que_nao_houve():
 
 
 def test_preventiva_que_repete_a_correcao_com_outras_palavras_sai():
-    from agente.postmortem import _repete_correcao
+    from agent.postmortem import _repete_correcao
 
     acao = AcaoSugerida(acao="Restaurar pool_max para 20", motivo="m", risco="baixo")
     passo = "aumentar o pool máximo de conexões no banco de dados para pelo menos 20"
@@ -205,7 +205,7 @@ def test_licoes_sem_o_motivo_tecnico_do_registro():
 
 
 def test_rodape_traz_as_quatro_tecnicas():
-    from agente.schemas import Auditoria, ChecagemTrajetoria, VereditoCoerencia
+    from agent.schemas import Auditoria, ChecagemTrajetoria, VereditoCoerencia
 
     auditoria = Auditoria(
         aprovada=True,

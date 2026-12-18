@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402
 
-from agente.memoria import MemoriaLongoPrazo  # noqa: E402
+from agent.memory import MemoriaLongoPrazo  # noqa: E402
 
 
 def pytest_configure(config):

@@ -7,9 +7,8 @@ from fastapi.testclient import TestClient
 from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import tool
 
-from agente.conversa import abrir_sessao
-from agente.registro import Registro, RegistroTurno
-from agente.schemas import (
+from agent.conversation import abrir_sessao
+from agent.schemas import (
     AcaoSugerida,
     AnaliseIncidente,
     Auditoria,
@@ -18,6 +17,7 @@ from agente.schemas import (
     RespostaFixa,
     RespostaTurno,
 )
+from agent.turn_log import Registro, RegistroTurno
 from app.main import criar_app
 
 
