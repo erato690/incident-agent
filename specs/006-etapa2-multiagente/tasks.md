@@ -38,7 +38,7 @@ fase.
 
 **Purpose**: alinhar o código já escrito em `agente/multiagente/` com a spec e o plano.
 
-- [ ] T001 Rodar `/speckit-converge` sobre `specs/006-etapa2-multiagente/` e registrar no fim de `tasks.md` as tarefas que faltarem para a Fatia 1 já escrita (`contratos.py`, `topologia.py`, `historico.py`, `agent_tool.py`, `especialistas.py`)
+- [x] T001 Rodar `/speckit-converge` sobre `specs/006-etapa2-multiagente/` e registrar no fim de `tasks.md` as tarefas que faltarem para a Fatia 1 já escrita (`contratos.py`, `topologia.py`, `historico.py`, `agent_tool.py`, `especialistas.py`)
 - [ ] T002 Mover `EstadoMultiagente` de `agente/multiagente/contratos.py` para um novo `agente/multiagente/grafo.py` (só a definição do estado por enquanto), atualizando os imports de `agente/multiagente/__init__.py` e `tests/test_multiagente_fatia1.py`
 - [ ] T003 Criar o pacote `agente/multiagente/dominio/` com `__init__.py` vazio e os módulos `consenso.py`, `testador.py`, `parada.py`, `fidelidade.py`, `revisao.py` vazios
 - [ ] T004 [P] Escrever `tests/test_multiagente_camadas.py`: falha se algum arquivo em `agente/multiagente/dominio/` ou `agente/multiagente/contratos.py` importar `langgraph` ou `google.adk` (ler o texto dos arquivos com `ast` e conferir os imports)
@@ -296,3 +296,13 @@ Depois, juntos: T010 dominio/consenso.py, T011 dominio/testador.py, T012 dominio
 - Modo produção com Supabase só para documentos, deixando a memória (adiar a T039)
 - Testador em ADK sem rodar nos 8 cenários (só um)
 - Interface web sem os campos novos, só com a análise
+
+---
+
+## Phase 11: Convergence
+
+- [ ] T076 [US1] No nó `executar` de `agente/multiagente/investigacao.py`, montar a `Tarefa` com os argumentos da `tool_call` mais o que vem do estado: `hipoteses_atuais` (com a lacuna do Testador e a pista humana), `contexto_topologia` e `contexto_memoria`; hoje `AgentTool.as_tool()` em `agente/multiagente/agent_tool.py` só repassa `objetivo`, `servico` e `janela`. Teste em `tests/test_multiagente_investigacao.py` confere que os quatro chegam ao prompt do especialista per FR-006, FR-020, FR-023, FR-024 (partial)
+- [ ] T077 Fazer o `task_id` do `EnvelopeMensagem` ligar pedido e resposta: `AgentTool.invoke_isolated` em `agente/multiagente/agent_tool.py` recebe o `task_id` (ou o gera), devolve também o envelope de ida (`supervisor` → especialista, `pending`) e o de volta com o mesmo `task_id`; teste em `tests/test_multiagente_fatia1.py` per FR-003 (partial)
+- [ ] T078 Levar ao Rafael a decisão sobre o `consultar_sql` do especialista de Dados (`agente/sql.py`, via `montar_ferramentas_por_dominio`): hoje ele lê as linhas de `incidentes` com `cenario IS NOT NULL`, que são o gabarito dos 8 cenários. Se ele decidir filtrar, aplicar o filtro (visão ou cláusula fixa `cenario IS NULL`) com teste per Constitution IV, T059 (partial)
+- [ ] T079 Depois da T034, alinhar `REGISTRO_PAPEIS` em `agente/multiagente/contratos.py` e `EstadoMultiagente` em `agente/multiagente/grafo.py` com `data-model.md` e `contracts/grafo-topo.md`: tirar `nao_revisada` e `inconclusivo`, que repetem `analise.revisada` e `analise.status_causa`; acrescentar `pausa`; conferir que cada chave citada em `output_keys` e `memoria_compartilhada` existe no estado per FR-003 (partial)
+- [ ] T080 [P] Registrar em `specs/006-etapa2-multiagente/data-model.md` os tipos `Tabela` e `Documento` e a relação `usaTabela`, que `agente/multiagente/topologia.py` monta e o modelo de dados não lista (ou tirá-los do código) per FR-024 (unrequested)
