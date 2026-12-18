@@ -4,8 +4,12 @@ from typing import Any
 
 from langchain_core.runnables import RunnableLambda
 
+from agent.multiagent.adapters.langgraph.tester import (
+    build_local_tester,
+    build_tester_graph,
+    verify_hypothesis,
+)
 from agent.multiagent.contracts import ChecksPlan, FalsifiableCheck
-from agent.multiagent.tester import build_local_tester, build_tester_graph, verify_hypothesis
 from agent.shop import ShopSource
 
 DEPLOY_CHECK = FalsifiableCheck(

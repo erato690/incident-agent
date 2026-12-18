@@ -83,33 +83,36 @@ specs/006-etapa2-multiagente/
 ```text
 agent/
 ├── multiagent/
-│   ├── contracts.py        # existe: Task, Finding, MessageEnvelope, ROLE_REGISTRY (só Pydantic)
-│   ├── domain/             # núcleo pattern-first, Python puro, sem import de LangGraph nem ADK
-│   │   ├── consensus.py    # peso de autoridade, placar, margem, vencedora ou empate
-│   │   ├── tester.py       # runner das checagens e veredito derivado em código
+│   ├── contracts.py        # Task, Finding, MessageEnvelope, ROLE_REGISTRY (só Pydantic)
+│   ├── domain/             # núcleo pattern-first, Python puro, sem import de framework
+│   │   ├── consensus.py    # peso de autoridade, placar, margem, vencedora ou empate, has_votes
+│   │   ├── tester.py       # runner das checagens, veredito derivado em código, pick_result
 │   │   ├── stopping.py     # continuar coleta, completar votos, escalar, tetos
 │   │   ├── fidelity.py     # checagens do auditor de fidelidade
 │   │   └── review.py       # status da causa e regras da análise final
-│   ├── topology.py         # existe: grafo de topologia (Backstage)
-│   ├── history.py          # existe: filtro e corte do histórico
-│   ├── agent_tool.py       # existe: AgentTool com invoke_isolated e as_tool
-│   ├── specialists.py      # existe: Observabilidade, Dados, Código
-│   ├── entry.py            # barreiras e Agent Router como nós
-│   ├── investigation.py    # enriquecimento, memória, dispatch, execute, complete_votes, parada
-│   ├── consensus.py        # nós evaluate e debate, chamando domain/consensus.py
-│   ├── tester/
-│   │   ├── graph.py        # adaptador LangGraph, chamando domain/tester.py
-│   │   ├── adk.py          # adaptador Google ADK
-│   │   ├── server.py       # servidor A2A (Agent Card, AgentExecutor, TaskStore)
-│   │   └── client.py       # nó tester_a2a, cliente A2A
-│   ├── synthesis.py        # Sintetizador e Revisor
-│   ├── writing.py          # pausa humana, auditor de fidelidade, Registrador, Redator
-│   ├── graph.py            # MultiagentState, build_graph(use_checkpointer) e grafo da plataforma
-│   ├── execution.py        # stream, fila por thread, conversão para TurnResponse
-│   └── production.py       # Supabase e PostgresSaver no modo produção
+│   ├── infra/              # acesso a dados, sem framework de agente
+│   │   └── topology.py     # grafo de topologia (Backstage), lê sqlite e arquivos
+│   └── adapters/
+│       ├── langgraph/      # nós e subgrafos LangGraph/LangChain, finos, chamando domain/
+│       │   ├── history.py      # filtro e corte do histórico
+│       │   ├── agent_tool.py   # AgentTool com invoke_isolated e as_tool
+│       │   ├── specialists.py  # Observabilidade, Dados, Código
+│       │   ├── entry.py        # barreiras e Agent Router como nós
+│       │   ├── investigation.py # enriquecimento, memória, dispatch, execute, complete_votes, parada
+│       │   ├── consensus.py    # nós evaluate e debate, chamando domain/consensus.py
+│       │   ├── tester/
+│       │   │   ├── graph.py    # adaptador LangGraph do Testador, chamando domain/tester.py
+│       │   │   └── client.py   # nó tester_a2a, cliente A2A
+│       │   ├── synthesis.py    # Sintetizador e Revisor
+│       │   ├── writing.py      # pausa humana, auditor de fidelidade, Registrador, Redator
+│       │   ├── graph.py        # MultiagentState, build_graph(use_checkpointer) e grafo da plataforma
+│       │   ├── execution.py    # stream, fila por thread, conversão para TurnResponse
+│       │   └── production.py   # Supabase e PostgresSaver no modo produção
+│       ├── adk/            # adaptador Google ADK do Testador (tester.py)
+│       └── a2a/            # servidor A2A do Testador (server.py: Agent Card, AgentExecutor, TaskStore)
 ├── memory.py, auditor.py, postmortem.py, actions.py, tools.py, moderation.py,
 │   masking.py, sql.py, retrieval.py, evaluation.py, shop.py, github.py, schemas.py   # reaproveitados
-app/main.py                 # chama agent/multiagent/execution.py
+app/main.py                 # chama agent/multiagent/adapters/langgraph/execution.py
 scripts/converse.py         # CLI
 scripts/evaluate_multiagent.py
 langgraph.json
@@ -118,9 +121,9 @@ tests/test_multiagent_*.py
 ```
 
 **Structure Decision**: o sistema novo fica no pacote `agent/multiagent/`, reaproveitando os módulos de
-`agent/` que o desenho mantém. Pattern-first (research T8): `domain/` e `contracts.py` não importam
-LangGraph nem ADK, e um teste confere isso; os nós do grafo são adaptadores finos que leem o estado, chamam
-o domínio e escrevem o resultado. Os módulos do monólito saem na fatia 5 (research T2).
+`agent/` que o desenho mantém. Pattern-first (research T8, R6): `domain/` e `contracts.py` não importam
+framework, adaptador nem infra, e `tests/test_architecture.py` confere isso; cada framework tem a sua pasta
+em `adapters/`, com nós finos que leem o estado, chamam o domínio e escrevem o resultado. Os módulos do monólito saem na fatia 5 (research T2).
 
 ## Fatias
 

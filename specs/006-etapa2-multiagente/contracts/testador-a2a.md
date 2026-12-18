@@ -22,11 +22,11 @@ fonte dummy). Em empate, o cliente manda uma mensagem por hipótese.
 
 ## Implementações
 
-- `agent/multiagent/tester/graph.py` (LangGraph) e `agent/multiagent/tester/adk.py` (Google ADK,
-  modelo pelo `LiteLlm`) geram o `ChecksPlan`.
+- `agent/multiagent/adapters/langgraph/tester/graph.py` (LangGraph) e
+  `agent/multiagent/adapters/adk/tester.py` (Google ADK, modelo pelo `LiteLlm`) geram o `ChecksPlan`.
 - As duas chamam o mesmo núcleo `domain/tester.py` (`run_checks` e `derive_verdict`), que
   decide o veredito em código.
-- `server.build_app(implementation="langgraph" | "adk")` devolve a app Starlette.
+- `agent/multiagent/adapters/a2a/server.py`: `build_app(implementation="langgraph" | "adk")` devolve a app Starlette.
 
 ## Transporte
 

@@ -77,6 +77,26 @@ abertos e decisões que dependem do Rafael.
   para o usuário e a documentação continuam em português. A troca é feita por camadas, com a suíte verde e
   um commit por camada, e o mapa de termos fica em `docs/glossario.md`.
 
+### R6. Pastas por framework e teste de arquitetura
+
+- **Contexto**: os módulos de LangGraph ficavam soltos ao lado do domínio, e só pelo nome do arquivo dava
+  para saber o que era adaptador. A US4 acrescenta Google ADK e A2A, que entrariam na mesma pasta. As
+  regras `pick_result` (prioridade de veredito) e `has_votes` (há voto válido) estavam dentro de adaptadores.
+- **Opções**:
+  - A. Pacotes separados por framework (`adapters/langgraph/`, depois `adapters/adk/` e `adapters/a2a/`),
+    acesso a dados em `infra/`, regras no domínio.
+  - B. Adaptadores soltos na raiz de `agent/multiagent/`, com sufixo no nome.
+  - C. Conferir as camadas com `import-linter` (dependência nova) em vez de um teste próprio.
+  - D. Teste com `ast` e pytest sobre os imports de todo arquivo do pacote, sem dependência nova.
+  - E. Mover `pick_result` e `has_votes` para `domain/`, com testes próprios.
+  - F. Deixar as duas regras nos adaptadores.
+- **Decisão (Rafael, 2026-12-18)**: A, D e E. `domain/` guarda as regras puras, `contracts.py` os tipos
+  compartilhados, `infra/` o acesso a dados (`topology.py`, que lê sqlite e arquivos) e
+  `adapters/<framework>/` o que depende de framework (`history.py` entra aqui porque monta
+  mensagens do LangChain). `tests/test_architecture.py` lista `arquivo:linha` de cada import proibido.
+- **Motivo**: saber pela pasta o que é adaptador; nenhuma dependência nova; o princípio pattern-first
+  (regra no domínio, framework como camada fina) vale também para as duas regras que estavam nos nós.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook
@@ -136,8 +156,9 @@ abertos e decisões que dependem do Rafael.
 - **Decisão**: as regras de domínio (peso de autoridade, placar e margem do consenso, veredito do Testador,
   parada e tetos, checagens do auditor de fidelidade, status da causa) ficam em `agent/multiagent/domain/`,
   em Python puro. `contracts.py` fica só com Pydantic; o `MultiagentState`, que usa `add_messages` do
-  LangGraph, vai para `graph.py`. Os nós do grafo e os adaptadores do Testador (LangGraph e ADK) só chamam o
-  domínio. Um teste falha se `domain/` ou `contracts.py` importarem `langgraph` ou `google.adk`.
+  LangGraph, vai para `graph.py`. Os nós do grafo e os adaptadores do Testador (LangGraph e ADK) ficam em
+  `adapters/<framework>/` e só chamam o domínio. `tests/test_architecture.py` falha se `domain/` ou
+  `contracts.py` importarem framework, adaptador ou infra (R6).
 - **Motivo**: é o princípio pattern-first da Aula 8 §5 (núcleo puro e contratos explícitos primeiro, o
   framework como camada fina); as regras passam a ser testadas sem montar o grafo, e o Testador em dois
   frameworks reaproveita o mesmo núcleo.

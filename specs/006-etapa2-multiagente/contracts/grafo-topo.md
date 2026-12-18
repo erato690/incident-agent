@@ -3,7 +3,7 @@
 ## Montagem
 
 `build_graph(use_checkpointer: bool = True, mode: "dummy" | "production" = "dummy", llm=None, ...)` em
-`agent/multiagent/graph.py` devolve o grafo compilado.
+`agent/multiagent/adapters/langgraph/graph.py` devolve o grafo compilado.
 
 - `use_checkpointer=True`: `SqliteSaver` no modo dummy, `PostgresSaver` no modo produção.
 - `use_checkpointer=False`: sem checkpointer, para o `langgraph dev`, que traz o próprio.

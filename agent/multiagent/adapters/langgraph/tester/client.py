@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from agent.multiagent.adapters.langgraph.tester.graph import build_tester_graph, verify_hypothesis
 from agent.multiagent.contracts import FailureMode, TesterResult
-from agent.multiagent.domain.tester import DiffSource
-from agent.multiagent.tester.graph import build_tester_graph, verify_hypothesis
+from agent.multiagent.domain.tester import DiffSource, pick_result
 from agent.shop import ShopSource
 
 
@@ -18,15 +18,6 @@ def hypotheses_to_test(state: dict[str, Any]) -> list[FailureMode]:
     tied = board.get("tied") or []
     names = list(tied) if tied else ([board["winner"]] if board.get("winner") else [])
     return [name for name in names if name not in state.get("rejected_hypotheses", [])]
-
-
-def pick_result(results: list[TesterResult]) -> TesterResult:
-    """Aprovada primeiro, depois não verificável; só reprovadas: a primeira."""
-    for verdict in ("approved", "unverifiable"):
-        for item in results:
-            if item.verdict == verdict:
-                return item
-    return results[0]
 
 
 def _merge_rejected(state: dict[str, Any], rejected: list[str]) -> list[str]:

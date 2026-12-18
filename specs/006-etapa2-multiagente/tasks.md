@@ -24,9 +24,11 @@ fase.
 
 ## Regras para todas as tarefas
 
-- `agent/multiagent/domain/` e `agent/multiagent/contracts.py` MUST NOT importar `langgraph` nem
-  `google.adk` (pattern-first, research T8). Os nós do grafo só leem o estado, chamam o domínio e escrevem
-  o resultado.
+- `agent/multiagent/domain/` e `agent/multiagent/contracts.py` MUST NOT importar `langgraph`, `langchain*`,
+  `google.adk`, `a2a`, `fastapi`, `sqlite3` nem módulos de `adapters/` ou `infra/` (pattern-first, research T8);
+  `tests/test_architecture.py` confere isso para todo arquivo do pacote. Os adaptadores em
+  `agent/multiagent/adapters/<framework>/` só leem o estado, chamam o domínio e escrevem o resultado
+  (research R6).
 - Identificadores em inglês, com os termos de `docs/glossario.md`; documentação, texto mostrado ao usuário e dados continuam em português.
 - Ao fim de cada tarefa: `.venv/bin/pytest -q` verde, `.venv/bin/ruff check .` e
   `.venv/bin/ruff format --check .` sem avisos.
@@ -39,9 +41,9 @@ fase.
 **Purpose**: alinhar o código já escrito em `agent/multiagent/` com a spec e o plano.
 
 - [x] T001 Rodar `/speckit-converge` sobre `specs/006-etapa2-multiagente/` e registrar no fim de `tasks.md` as tarefas que faltarem para a Fatia 1 já escrita (`contracts.py`, `topology.py`, `history.py`, `agent_tool.py`, `specialists.py`)
-- [x] T002 Mover `MultiagentState` de `agent/multiagent/contracts.py` para um novo `agent/multiagent/graph.py` (só a definição do estado por enquanto), atualizando os imports de `agent/multiagent/__init__.py` e `tests/test_multiagent_slice1.py`
+- [x] T002 Mover `MultiagentState` de `agent/multiagent/contracts.py` para um novo `agent/multiagent/adapters/langgraph/graph.py` (só a definição do estado por enquanto), atualizando os imports de `agent/multiagent/__init__.py` e `tests/test_multiagent_slice1.py`
 - [x] T003 Criar o pacote `agent/multiagent/domain/` com `__init__.py` vazio e os módulos `consensus.py`, `tester.py`, `stopping.py`, `fidelity.py`, `review.py` vazios
-- [x] T004 [P] Escrever `tests/test_multiagent_layers.py`: falha se algum arquivo em `agent/multiagent/domain/` ou `agent/multiagent/contracts.py` importar `langgraph` ou `google.adk` (ler o texto dos arquivos com `ast` e conferir os imports)
+- [x] T004 [P] Escrever `tests/test_architecture.py`: lê com `ast` os imports de todo arquivo de `agent/multiagent/` e falha, listando `arquivo:linha`, se `domain/` ou `contracts.py` importarem framework, adaptador ou infra, ou se `infra/` importar adaptador
 
 ---
 
@@ -86,16 +88,16 @@ falsos nos cenários `gateway_fora`, `pool_esgotado` e `banco_lento_com_deploy`.
 
 ### Implementação
 
-- [x] T019 [US1] Implementar em `agent/multiagent/investigation.py` o nó `enrich` (sem LLM): vizinhança até 2 passos do serviço no `TopologyGraph` (`build_topology_graph`) e o `query_wiki` do assunto, gravando `topology_context` e `wiki_context`
-- [x] T020 [US1] Implementar em `agent/multiagent/investigation.py` o nó `query_memory` (sem LLM): depois do primeiro `Finding` da Observabilidade, consulta o `LongTermMemory` com `main_log_line` e grava `memory_context` e `memory_queried=True`
-- [x] T021 [US1] Implementar em `agent/multiagent/investigation.py` o nó `dispatch`: LLM com `bind_tools` sobre os `as_tool()` dos três `AgentTool` e `parallel_tool_calls=False`; prompt diz que ele só despacha e passa `current_hypotheses`, a lacuna do Testador e a pista humana na `Task`
-- [x] T022 [US1] Implementar em `agent/multiagent/investigation.py` o nó `execute`: roda o `AgentTool.invoke_isolated` da chamada, responde com `ToolMessage`, acrescenta envelope, `Finding`, trajetória, `round_number`, `new_fact` e `executed_specialists`
-- [x] T023 [US1] Implementar em `agent/multiagent/investigation.py` o nó `complete_votes`, que chama `missing_votes` e roda os especialistas que faltam, e as funções de aresta que chamam `continue_collection`
-- [x] T024 [US1] Implementar em `agent/multiagent/consensus.py` os nós `evaluate` (sem LLM, chama `calculate_scoreboard` e `decide_consensus`) e `debate` (uma chamada LLM por especialista com `{specialist, own_finding, peer_arguments}`, saída `ReviewedVote`, sem rodar ferramentas)
-- [x] T025 [US1] Implementar em `agent/multiagent/tester/graph.py` o adaptador LangGraph do Testador: LLM gera `ChecksPlan` com saída estruturada, `run_checks` e `derive_verdict` de `domain/tester.py` decidem
-- [x] T026 [US1] Implementar em `agent/multiagent/tester/client.py` o nó `local_tester` que chama o adaptador direto (o A2A entra na US4), uma chamada por hipótese empatada, gravando `tester_verdict` e `tester_rejections`
-- [x] T027 [US1] Implementar em `agent/multiagent/synthesis.py` o nó `synthesize` (LLM sem ferramentas, saída `IncidentAnalysis`, `cause_status` de `domain/review.py`, `suggested_actions` por `agent/actions.py`) e o nó `review` (`agent/auditor.py` como está; reprovada, volta a `synthesize` uma vez com o motivo; reprovada de novo, `reviewed=False`)
-- [x] T028 [US1] Montar o subgrafo de investigação em `agent/multiagent/graph.py` com as arestas do `contracts/grafo-topo.md` (`enrich` → `dispatch` ⇄ `execute` → `complete_votes` → `evaluate` ⇄ `debate` → `tester_a2a` → `synthesize` → `review`), as arestas chamando só `domain/stopping.py`; a pausa de escalada fica como nó de passagem até a US3
+- [x] T019 [US1] Implementar em `agent/multiagent/adapters/langgraph/investigation.py` o nó `enrich` (sem LLM): vizinhança até 2 passos do serviço no `TopologyGraph` (`build_topology_graph`) e o `query_wiki` do assunto, gravando `topology_context` e `wiki_context`
+- [x] T020 [US1] Implementar em `agent/multiagent/adapters/langgraph/investigation.py` o nó `query_memory` (sem LLM): depois do primeiro `Finding` da Observabilidade, consulta o `LongTermMemory` com `main_log_line` e grava `memory_context` e `memory_queried=True`
+- [x] T021 [US1] Implementar em `agent/multiagent/adapters/langgraph/investigation.py` o nó `dispatch`: LLM com `bind_tools` sobre os `as_tool()` dos três `AgentTool` e `parallel_tool_calls=False`; prompt diz que ele só despacha e passa `current_hypotheses`, a lacuna do Testador e a pista humana na `Task`
+- [x] T022 [US1] Implementar em `agent/multiagent/adapters/langgraph/investigation.py` o nó `execute`: roda o `AgentTool.invoke_isolated` da chamada, responde com `ToolMessage`, acrescenta envelope, `Finding`, trajetória, `round_number`, `new_fact` e `executed_specialists`
+- [x] T023 [US1] Implementar em `agent/multiagent/adapters/langgraph/investigation.py` o nó `complete_votes`, que chama `missing_votes` e roda os especialistas que faltam, e as funções de aresta que chamam `continue_collection`
+- [x] T024 [US1] Implementar em `agent/multiagent/adapters/langgraph/consensus.py` os nós `evaluate` (sem LLM, chama `calculate_scoreboard` e `decide_consensus`) e `debate` (uma chamada LLM por especialista com `{specialist, own_finding, peer_arguments}`, saída `ReviewedVote`, sem rodar ferramentas)
+- [x] T025 [US1] Implementar em `agent/multiagent/adapters/langgraph/tester/graph.py` o adaptador LangGraph do Testador: LLM gera `ChecksPlan` com saída estruturada, `run_checks` e `derive_verdict` de `domain/tester.py` decidem
+- [x] T026 [US1] Implementar em `agent/multiagent/adapters/langgraph/tester/client.py` o nó `local_tester` que chama o adaptador direto (o A2A entra na US4), uma chamada por hipótese empatada, gravando `tester_verdict` e `tester_rejections`
+- [x] T027 [US1] Implementar em `agent/multiagent/adapters/langgraph/synthesis.py` o nó `synthesize` (LLM sem ferramentas, saída `IncidentAnalysis`, `cause_status` de `domain/review.py`, `suggested_actions` por `agent/actions.py`) e o nó `review` (`agent/auditor.py` como está; reprovada, volta a `synthesize` uma vez com o motivo; reprovada de novo, `reviewed=False`)
+- [x] T028 [US1] Montar o subgrafo de investigação em `agent/multiagent/adapters/langgraph/graph.py` com as arestas do `contracts/grafo-topo.md` (`enrich` → `dispatch` ⇄ `execute` → `complete_votes` → `evaluate` ⇄ `debate` → `tester_a2a` → `synthesize` → `review`), as arestas chamando só `domain/stopping.py`; a pausa de escalada fica como nó de passagem até a US3
 
 **Checkpoint**: investigação de ponta a ponta com modelos falsos.
 
@@ -115,11 +117,11 @@ falsos nos cenários `gateway_fora`, `pool_esgotado` e `banco_lento_com_deploy`.
 
 ### Implementação
 
-- [ ] T032 [US2] Implementar em `agent/multiagent/entry.py` os nós `mask` (`agent/masking.py`), `check_empty`, `moderate` (`agent/moderation.py`, pula com aviso sem chave) e `understand` (`build_nlu` de `agent/prompts.py` + `sanitize_nlu` de `agent/quality.py`), com respostas fixas pelos textos de `agent/prompts.py`
-- [ ] T033 [US2] Implementar em `agent/multiagent/entry.py` o Agent Router: saída estruturada com rota em lista fixa (`investigate`, `record_cause`, `record_fact`, `generate_report`, `fixed_response`) e fallback para `fixed_response` quando a rota não é permitida
-- [ ] T034 [US2] Montar o grafo do topo em `agent/multiagent/graph.py`: `build_graph(use_checkpointer=True, mode="dummy", llm=None, ...)` com barreiras → Router → subgrafo de investigação ou caminhos de registro e post-mortem; `SqliteSaver` no modo dummy; nó de histórico de `agent/multiagent/history.py` antes dos nós com LLM
-- [ ] T035 [US2] Implementar em `agent/multiagent/writing.py` o nó `writer`, que chama `agent/postmortem.py` só com episódio confirmado da sessão (trazer a lógica de `_confirmed_episode` de `agent/integrated_agent.py`); sem episódio, resposta pedindo a confirmação e nenhum arquivo
-- [ ] T036 [US2] Implementar em `agent/multiagent/execution.py` `execute_turn(session_id, text)` com um `asyncio.Lock` por `thread_id` e a conversão do estado final em `TurnResponse` (research T5)
+- [ ] T032 [US2] Implementar em `agent/multiagent/adapters/langgraph/entry.py` os nós `mask` (`agent/masking.py`), `check_empty`, `moderate` (`agent/moderation.py`, pula com aviso sem chave) e `understand` (`build_nlu` de `agent/prompts.py` + `sanitize_nlu` de `agent/quality.py`), com respostas fixas pelos textos de `agent/prompts.py`
+- [ ] T033 [US2] Implementar em `agent/multiagent/adapters/langgraph/entry.py` o Agent Router: saída estruturada com rota em lista fixa (`investigate`, `record_cause`, `record_fact`, `generate_report`, `fixed_response`) e fallback para `fixed_response` quando a rota não é permitida
+- [ ] T034 [US2] Montar o grafo do topo em `agent/multiagent/adapters/langgraph/graph.py`: `build_graph(use_checkpointer=True, mode="dummy", llm=None, ...)` com barreiras → Router → subgrafo de investigação ou caminhos de registro e post-mortem; `SqliteSaver` no modo dummy; nó de histórico de `agent/multiagent/adapters/langgraph/history.py` antes dos nós com LLM
+- [ ] T035 [US2] Implementar em `agent/multiagent/adapters/langgraph/writing.py` o nó `writer`, que chama `agent/postmortem.py` só com episódio confirmado da sessão (trazer a lógica de `_confirmed_episode` de `agent/integrated_agent.py`); sem episódio, resposta pedindo a confirmação e nenhum arquivo
+- [ ] T036 [US2] Implementar em `agent/multiagent/adapters/langgraph/execution.py` `execute_turn(session_id, text)` com um `asyncio.Lock` por `thread_id` e a conversão do estado final em `TurnResponse` (research T5)
 
 **Checkpoint**: grafo do topo completo para investigar e responder, persistente entre processos.
 
@@ -140,11 +142,11 @@ com store injetável.
 ### Implementação
 
 - [ ] T039 [US3] Mudar `agent/memory.py`: o construtor recebe `store: VectorStore | None` (padrão `InMemoryVectorStore(embedding=embeddings)`); trocar as três leituras de `self._store.store` por `get_by_ids`, regravação do documento ao mudar metadado e listagem por filtro de metadado; manter indexação, resolvedor, validade e ranking (research R2)
-- [ ] T040 [US3] Implementar em `agent/multiagent/writing.py` o nó `record_pause` (`interrupt(HumanPause)` com a proposta de episódio ou fato; trata `approve`, `edit`, `reject` vindos de `Command(resume=HumanResponse)`)
-- [ ] T041 [US3] Implementar em `agent/multiagent/writing.py` o nó `fidelity_auditor` (chama `audit_fidelity`) e o nó `recorder` (grava episódio ou fato no `LongTermMemory` com `approved_by` e o veredito do auditor; trazer de `agent/tools.py` e `agent/react_agent.py` só o que a gravação precisa)
-- [ ] T042 [US3] Implementar em `agent/multiagent/investigation.py` o nó `escalation_pause` (`interrupt` com hipóteses, placar e lacunas; `hint`, `close`, `confirm`) e ligá-lo em `agent/multiagent/graph.py` no lugar do nó de passagem da T028
-- [ ] T043 [US3] Ligar os caminhos `record_cause` e `record_fact` do Router a `record_pause` → `fidelity_auditor` → `recorder` em `agent/multiagent/graph.py`
-- [ ] T044 [US3] Em `agent/multiagent/execution.py`, quando a sessão está numa pausa, transformar a próxima mensagem em `HumanResponse` e retomar com `Command(resume=...)`; texto que não casa com as opções repete a pergunta (research R3, opção A)
+- [ ] T040 [US3] Implementar em `agent/multiagent/adapters/langgraph/writing.py` o nó `record_pause` (`interrupt(HumanPause)` com a proposta de episódio ou fato; trata `approve`, `edit`, `reject` vindos de `Command(resume=HumanResponse)`)
+- [ ] T041 [US3] Implementar em `agent/multiagent/adapters/langgraph/writing.py` o nó `fidelity_auditor` (chama `audit_fidelity`) e o nó `recorder` (grava episódio ou fato no `LongTermMemory` com `approved_by` e o veredito do auditor; trazer de `agent/tools.py` e `agent/react_agent.py` só o que a gravação precisa)
+- [ ] T042 [US3] Implementar em `agent/multiagent/adapters/langgraph/investigation.py` o nó `escalation_pause` (`interrupt` com hipóteses, placar e lacunas; `hint`, `close`, `confirm`) e ligá-lo em `agent/multiagent/adapters/langgraph/graph.py` no lugar do nó de passagem da T028
+- [ ] T043 [US3] Ligar os caminhos `record_cause` e `record_fact` do Router a `record_pause` → `fidelity_auditor` → `recorder` em `agent/multiagent/adapters/langgraph/graph.py`
+- [ ] T044 [US3] Em `agent/multiagent/adapters/langgraph/execution.py`, quando a sessão está numa pausa, transformar a próxima mensagem em `HumanResponse` e retomar com `Command(resume=...)`; texto que não casa com as opções repete a pergunta (research R3, opção A)
 
 **Checkpoint**: pausa humana exercitada nas três respostas e na escalada.
 
@@ -163,9 +165,9 @@ com store injetável.
 
 ### Implementação
 
-- [ ] T047 [US4] Implementar em `agent/multiagent/tester/server.py` `build_app(implementation="langgraph" | "adk")`: Agent Card com `protocol_version="1.0"`, `AgentExecutor` que chama a implementação escolhida, `TaskStore` em memória, e `app` no nível do módulo para o `uvicorn`
-- [ ] T048 [US4] Implementar em `agent/multiagent/tester/adk.py` o adaptador Google ADK (`LlmAgent` com `LiteLlm` no provedor de `agent/config.py`), gerando `ChecksPlan` e chamando o mesmo `domain/tester.py`
-- [ ] T049 [US4] Trocar em `agent/multiagent/tester/client.py` o `local_tester` pelo nó `tester_a2a` (`A2ACardResolver`, `create_client`, `send_message`), com transporte em memória no modo dummy e HTTP no modo de demonstração; uma mensagem por hipótese empatada
+- [ ] T047 [US4] Implementar em `agent/multiagent/adapters/a2a/server.py` `build_app(implementation="langgraph" | "adk")`: Agent Card com `protocol_version="1.0"`, `AgentExecutor` que chama a implementação escolhida, `TaskStore` em memória, e `app` no nível do módulo para o `uvicorn`
+- [ ] T048 [US4] Implementar em `agent/multiagent/adapters/adk/tester.py` o adaptador Google ADK (`LlmAgent` com `LiteLlm` no provedor de `agent/config.py`), gerando `ChecksPlan` e chamando o mesmo `domain/tester.py`
+- [ ] T049 [US4] Trocar em `agent/multiagent/adapters/langgraph/tester/client.py` o `local_tester` pelo nó `tester_a2a` (`A2ACardResolver`, `create_client`, `send_message`), com transporte em memória no modo dummy e HTTP no modo de demonstração; uma mensagem por hipótese empatada
 
 **Checkpoint**: Testador por A2A nas duas implementações.
 
@@ -178,8 +180,8 @@ com store injetável.
 **Independent Test**: `tests/test_multiagent_stream.py` e os testes da interface em `tests/`.
 
 - [ ] T050 [P] [US2] Escrever `tests/test_multiagent_stream.py`: `stream_turn` gera os eventos `stage`, `delegation`, `finding`, `token`, `pause` e `response` do `contracts/interface-e-cli.md`, nessa ordem lógica, para um cenário com modelos falsos
-- [ ] T051 [US2] Implementar `stream_turn` em `agent/multiagent/execution.py` com `stream_mode=["updates", "messages"]`
-- [ ] T052 [US2] Trocar em `app/main.py` o agente da Etapa 1 por `agent/multiagent/execution.py` (SSE com os eventos novos; pausa mostrada como mensagem com as opções) e ajustar `app/formatting.py` e `app/static/` para mostrar delegações, achados, consenso, veredito do Testador e `cause_status`; atualizar os testes da interface
+- [ ] T051 [US2] Implementar `stream_turn` em `agent/multiagent/adapters/langgraph/execution.py` com `stream_mode=["updates", "messages"]`
+- [ ] T052 [US2] Trocar em `app/main.py` o agente da Etapa 1 por `agent/multiagent/adapters/langgraph/execution.py` (SSE com os eventos novos; pausa mostrada como mensagem com as opções) e ajustar `app/formatting.py` e `app/static/` para mostrar delegações, achados, consenso, veredito do Testador e `cause_status`; atualizar os testes da interface
 - [ ] T053 [P] [US2] Criar `scripts/converse.py` (`--session`, `--scenario`, `--mode dummy|production`): lê do terminal, imprime os eventos e, numa pausa, mostra as opções e lê a resposta
 
 **Checkpoint**: web e CLI no grafo novo.
@@ -199,8 +201,8 @@ com store injetável.
 
 ### Implementação
 
-- [ ] T056 [US5] Criar `langgraph.json` na raiz apontando para uma função de `agent/multiagent/graph.py` que chama `build_graph(use_checkpointer=False)`; conferir que `.venv/bin/langgraph dev` sobe e que um run numa thread devolve a análise
-- [ ] T057 [US5] Implementar `agent/multiagent/production.py`: `SupabaseVectorStore` (cliente `supabase`, tabela `documents`, função `match_documents`, como a Aula 6) para documentos e para o store do `LongTermMemory`, e `PostgresSaver` no Postgres do Supabase local; SQL de criação em `scripts/supabase/create_tables.sql`
+- [ ] T056 [US5] Criar `langgraph.json` na raiz apontando para uma função de `agent/multiagent/adapters/langgraph/graph.py` que chama `build_graph(use_checkpointer=False)`; conferir que `.venv/bin/langgraph dev` sobe e que um run numa thread devolve a análise
+- [ ] T057 [US5] Implementar `agent/multiagent/adapters/langgraph/production.py`: `SupabaseVectorStore` (cliente `supabase`, tabela `documents`, função `match_documents`, como a Aula 6) para documentos e para o store do `LongTermMemory`, e `PostgresSaver` no Postgres do Supabase local; SQL de criação em `scripts/supabase/create_tables.sql`
 - [ ] T058 [US5] Instalar o Supabase CLI (`supabase-bin` 3.7.0, pacote já montado; pedir a senha do sudo com `request_secret`), rodar `supabase start`, carregar documentos e memória no Supabase com `scripts/load_supabase.py` e rodar um cenário no modo produção
 - [ ] T059 [US5] Ampliar o dataset em `agent/evaluation.py`: para cada um dos 8 cenários, causa, especialistas esperados e veredito esperado do Testador; mais casos de barreira e de pausa humana; manter fora dos exemplos as linhas de gabarito do `incidentes.db`
 - [ ] T060 [US5] Implementar os avaliadores das três granularidades e o LLM-as-judge de fidelidade à evidência em `agent/evaluation.py`, e uma planilha de amostra humana em `saida/avaliacao/amostra_humana.csv`
@@ -303,8 +305,8 @@ Depois, juntos: T010 domain/consensus.py, T011 domain/tester.py, T012 domain/sto
 
 ## Phase 11: Convergence
 
-- [x] T076 [US1] No nó `execute` de `agent/multiagent/investigation.py`, montar a `Task` com os argumentos da `tool_call` mais o que vem do estado: `current_hypotheses` (com a lacuna do Testador e a pista humana), `topology_context` e `memory_context`; hoje `AgentTool.as_tool()` em `agent/multiagent/agent_tool.py` só repassa `goal`, `service` e `window`. Teste em `tests/test_multiagent_investigation.py` confere que os quatro chegam ao prompt do especialista per FR-006, FR-020, FR-023, FR-024 (partial)
-- [ ] T077 Fazer o `task_id` do `MessageEnvelope` ligar pedido e resposta: `AgentTool.invoke_isolated` em `agent/multiagent/agent_tool.py` recebe o `task_id` (ou o gera), devolve também o envelope de ida (`supervisor` → especialista, `pending`) e o de volta com o mesmo `task_id`; teste em `tests/test_multiagent_slice1.py` per FR-003 (partial)
+- [x] T076 [US1] No nó `execute` de `agent/multiagent/adapters/langgraph/investigation.py`, montar a `Task` com os argumentos da `tool_call` mais o que vem do estado: `current_hypotheses` (com a lacuna do Testador e a pista humana), `topology_context` e `memory_context`; hoje `AgentTool.as_tool()` em `agent/multiagent/adapters/langgraph/agent_tool.py` só repassa `goal`, `service` e `window`. Teste em `tests/test_multiagent_investigation.py` confere que os quatro chegam ao prompt do especialista per FR-006, FR-020, FR-023, FR-024 (partial)
+- [ ] T077 Fazer o `task_id` do `MessageEnvelope` ligar pedido e resposta: `AgentTool.invoke_isolated` em `agent/multiagent/adapters/langgraph/agent_tool.py` recebe o `task_id` (ou o gera), devolve também o envelope de ida (`supervisor` → especialista, `pending`) e o de volta com o mesmo `task_id`; teste em `tests/test_multiagent_slice1.py` per FR-003 (partial)
 - [x] T078 Levar ao Rafael a decisão sobre o `query_sql` do especialista de Dados (`agent/sql.py`, via `build_tools_by_domain`): hoje ele lê as linhas de `incidentes` com `cenario IS NOT NULL`, que são o gabarito dos 8 cenários. Se ele decidir filtrar, aplicar o filtro (visão ou cláusula fixa `cenario IS NULL`) com teste per Constitution IV, T059 (partial)
-- [ ] T079 Depois da T034, alinhar `ROLE_REGISTRY` em `agent/multiagent/contracts.py` e `MultiagentState` em `agent/multiagent/graph.py` com `data-model.md` e `contracts/grafo-topo.md`: tirar `unreviewed` e `inconclusive`, que repetem `analysis.reviewed` e `analysis.cause_status`; acrescentar `pause`; conferir que cada chave citada em `output_keys` e `shared_memory` existe no estado per FR-003 (partial)
-- [ ] T080 [P] Registrar em `specs/006-etapa2-multiagente/data-model.md` os tipos `Table` e `Document` e a relação `usesTable`, que `agent/multiagent/topology.py` monta e o modelo de dados não lista (ou tirá-los do código) per FR-024 (unrequested)
+- [ ] T079 Depois da T034, alinhar `ROLE_REGISTRY` em `agent/multiagent/contracts.py` e `MultiagentState` em `agent/multiagent/adapters/langgraph/graph.py` com `data-model.md` e `contracts/grafo-topo.md`: tirar `unreviewed` e `inconclusive`, que repetem `analysis.reviewed` e `analysis.cause_status`; acrescentar `pause`; conferir que cada chave citada em `output_keys` e `shared_memory` existe no estado per FR-003 (partial)
+- [ ] T080 [P] Registrar em `specs/006-etapa2-multiagente/data-model.md` os tipos `Table` e `Document` e a relação `usesTable`, que `agent/multiagent/infra/topology.py` monta e o modelo de dados não lista (ou tirá-los do código) per FR-024 (unrequested)

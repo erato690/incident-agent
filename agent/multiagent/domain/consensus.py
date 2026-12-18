@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -96,3 +96,13 @@ def decide_consensus(scoreboard: ConsensusScoreboard, round_number: int) -> Cons
     tied = [name for name in ranked if top - normalized[name] < TOLERANCE]
     board = scoreboard.model_copy(update={"winner": None, "tied": tied})
     return ConsensusDecision(outcome="tied", scoreboard=board)
+
+
+def has_votes(findings: list[dict[str, Any]], rejected: list[str] | None = None) -> bool:
+    """Há achado válido com hipótese não reprovada (senão o consenso não tem o que contar)."""
+    return any(
+        f.get("status", "ok") == "ok"
+        and f.get("hypothesis")
+        and f["hypothesis"] not in (rejected or [])
+        for f in findings
+    )

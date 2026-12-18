@@ -9,8 +9,9 @@ conferem.
 | Camada | Onde | Pode importar |
 |---|---|---|
 | Contratos | `agent/multiagent/contracts.py`, `agent/schemas.py` | só Pydantic e a biblioteca padrão |
-| Núcleo de domínio | `agent/multiagent/domain/` | contratos e a biblioteca padrão |
-| Orquestração | nós em `agent/multiagent/*.py`, `graph.py`; adaptadores do Testador | LangGraph ou ADK, contratos e domínio |
+| Núcleo de domínio | `agent/multiagent/domain/` | contratos, a biblioteca padrão e os módulos de `agent/` que ele já usa (`auditor.py`, `shop.py`) |
+| Acesso a dados | `agent/multiagent/infra/` | contratos, domínio e a biblioteca padrão (sqlite, arquivos) |
+| Orquestração | `agent/multiagent/adapters/<framework>/` (nós do grafo, adaptadores do Testador) | LangGraph ou ADK, contratos e domínio |
 
 Funções do núcleo, cada uma com teste próprio:
 

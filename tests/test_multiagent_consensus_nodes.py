@@ -1,6 +1,6 @@
 """Nós evaluate e debate do consenso (modelo falso, offline)."""
 
-from agent.multiagent.consensus import evaluate, make_debate_node
+from agent.multiagent.adapters.langgraph.consensus import evaluate, make_debate_node
 from agent.multiagent.contracts import ReviewedVote
 
 

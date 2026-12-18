@@ -1,10 +1,7 @@
 """Testes das regras de parada do domínio (princípio XI), sem framework."""
 
-from pathlib import Path
-
 import pytest
 
-from agent.multiagent.domain import stopping
 from agent.multiagent.domain.stopping import (
     MAX_HINTS,
     MAX_ROUNDS,
@@ -68,8 +65,3 @@ def test_hint_accepted_only_once():
 def test_synthesizer_redone_at_most_once():
     assert can_redo_synthesis(1) is True
     assert can_redo_synthesis(2) is False
-
-
-def test_module_has_no_framework_imports():
-    source = Path(stopping.__file__).read_text(encoding="utf-8")
-    assert "langgraph" not in source and "google.adk" not in source

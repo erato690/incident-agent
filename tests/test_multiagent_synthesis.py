@@ -4,8 +4,8 @@ import pytest
 from langchain_core.runnables import RunnableLambda
 
 from agent.actions import build_action_tool
-from agent.multiagent.consensus import evaluate
-from agent.multiagent.synthesis import (
+from agent.multiagent.adapters.langgraph.consensus import evaluate
+from agent.multiagent.adapters.langgraph.synthesis import (
     SYSTEM_SYNTHESIS,
     build_review_node,
     build_synthesize_node,

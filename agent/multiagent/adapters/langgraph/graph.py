@@ -10,8 +10,8 @@ from langchain_core.messages import BaseMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
-from agent.multiagent.consensus import evaluate as evaluate_consensus
-from agent.multiagent.investigation import (
+from agent.multiagent.adapters.langgraph.consensus import evaluate as evaluate_consensus
+from agent.multiagent.adapters.langgraph.investigation import (
     escalation_passthrough,
     route_after_collection,
     route_after_dispatch,
@@ -20,7 +20,7 @@ from agent.multiagent.investigation import (
     route_after_tester,
     route_after_votes,
 )
-from agent.multiagent.synthesis import route_after_review
+from agent.multiagent.adapters.langgraph.synthesis import route_after_review
 
 
 class MultiagentState(TypedDict, total=False):

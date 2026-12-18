@@ -163,3 +163,12 @@ def run_checks(
         checks=results,
         gap=_gap(results),
     )
+
+
+def pick_result(results: list[TesterResult]) -> TesterResult:
+    """Aprovada primeiro, depois não verificável; só reprovadas: a primeira."""
+    for verdict in ("approved", "unverifiable"):
+        for item in results:
+            if item.verdict == verdict:
+                return item
+    return results[0]

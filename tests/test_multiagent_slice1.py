@@ -26,7 +26,7 @@ from agent.multiagent import (
     build_topology_graph,
     prepare_history,
 )
-from agent.multiagent.topology import DEFAULT_DB_PATH
+from agent.multiagent.infra.topology import DEFAULT_DB_PATH
 from agent.shop import ShopSource
 from agent.sql import SqlDatabase
 

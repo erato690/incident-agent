@@ -6,8 +6,18 @@ from typing import Any
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
-from agent.multiagent.agent_tool import AgentTool
-from agent.multiagent.consensus import make_debate_node
+from agent.multiagent.adapters.langgraph.agent_tool import AgentTool
+from agent.multiagent.adapters.langgraph.consensus import make_debate_node
+from agent.multiagent.adapters.langgraph.graph import build_investigation_graph
+from agent.multiagent.adapters.langgraph.investigation import (
+    build_complete_votes_node,
+    build_dispatch_node,
+    build_enrich_node,
+    build_execute_node,
+    build_query_memory_node,
+)
+from agent.multiagent.adapters.langgraph.synthesis import build_review_node, build_synthesize_node
+from agent.multiagent.adapters.langgraph.tester import build_local_tester
 from agent.multiagent.contracts import (
     FAILURE_MODES,
     ChecksPlan,
@@ -16,17 +26,7 @@ from agent.multiagent.contracts import (
     ReviewedVote,
     Task,
 )
-from agent.multiagent.graph import build_investigation_graph
-from agent.multiagent.investigation import (
-    build_complete_votes_node,
-    build_dispatch_node,
-    build_enrich_node,
-    build_execute_node,
-    build_query_memory_node,
-)
-from agent.multiagent.synthesis import build_review_node, build_synthesize_node
-from agent.multiagent.tester import build_local_tester
-from agent.multiagent.topology import TopologyGraph
+from agent.multiagent.infra.topology import TopologyGraph
 from agent.schemas import Audit, Hypothesis, IncidentAnalysis
 from agent.shop import ShopSource
 

@@ -4,14 +4,14 @@ from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from agent.multiagent.contracts import FalsifiableCheck, ReviewedVote
-from agent.multiagent.investigation import (
+from agent.multiagent.adapters.langgraph.investigation import (
     build_enrich_node,
     build_execute_node,
     build_query_memory_node,
 )
-from agent.multiagent.specialists import _format_task_prompt
-from agent.multiagent.topology import TopologyGraph
+from agent.multiagent.adapters.langgraph.specialists import _format_task_prompt
+from agent.multiagent.contracts import FalsifiableCheck, ReviewedVote
+from agent.multiagent.infra.topology import TopologyGraph
 from tests.investigation_fakes import (
     FakeAuditor,
     FakeDebate,

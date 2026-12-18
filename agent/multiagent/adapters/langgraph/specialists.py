@@ -28,7 +28,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from agent.github import VersionComparison, summarize_comparison
 from agent.github import compare_versions as compare_on_github
-from agent.multiagent.agent_tool import AgentTool
+from agent.multiagent.adapters.langgraph.agent_tool import AgentTool
 from agent.multiagent.contracts import (
     FAILURE_MODES,
     DataPlan,

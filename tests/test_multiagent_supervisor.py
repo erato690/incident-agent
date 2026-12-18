@@ -2,14 +2,14 @@
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from agent.multiagent.contracts import FalsifiableCheck
-from agent.multiagent.domain.stopping import MAX_ROUNDS
-from agent.multiagent.investigation import (
+from agent.multiagent.adapters.langgraph.investigation import (
     SYSTEM_DISPATCH,
     build_dispatch_node,
     route_after_dispatch,
     route_after_execute,
 )
+from agent.multiagent.contracts import FalsifiableCheck
+from agent.multiagent.domain.stopping import MAX_ROUNDS
 from tests.investigation_fakes import (
     FakePlanner,
     FakeSpecialists,

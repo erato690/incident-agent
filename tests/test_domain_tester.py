@@ -2,8 +2,8 @@
 
 import pytest
 
-from agent.multiagent.contracts import CheckResult, ChecksPlan, FalsifiableCheck
-from agent.multiagent.domain.tester import derive_verdict, run_checks
+from agent.multiagent.contracts import CheckResult, ChecksPlan, FalsifiableCheck, TesterResult
+from agent.multiagent.domain.tester import derive_verdict, pick_result, run_checks
 from agent.shop import ShopSource
 
 
@@ -179,3 +179,26 @@ def test_result_unverifiable_gap_names_untestable_check(gateway: ShopSource) -> 
     result = run_checks(_plan(ok, _check("untestable")), gateway)
     assert result.verdict == "unverifiable"
     assert "check untestable" in (result.gap or "")
+
+
+def _verdict(verdict: str, hypothesis: str = "banco_lento") -> TesterResult:
+    return TesterResult(hypothesis=hypothesis, verdict=verdict)
+
+
+def test_pick_result_prefers_approved_over_unverifiable_and_rejected():
+    results = [
+        _verdict("rejected", "rate_limit"),
+        _verdict("unverifiable", "certificado"),
+        _verdict("approved", "configuracao"),
+    ]
+    assert pick_result(results).hypothesis == "configuracao"
+
+
+def test_pick_result_prefers_unverifiable_over_rejected():
+    results = [_verdict("rejected", "rate_limit"), _verdict("unverifiable", "certificado")]
+    assert pick_result(results).hypothesis == "certificado"
+
+
+def test_pick_result_all_rejected_takes_first():
+    results = [_verdict("rejected", "rate_limit"), _verdict("rejected", "certificado")]
+    assert pick_result(results).hypothesis == "rate_limit"

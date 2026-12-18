@@ -14,15 +14,16 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.tools import BaseTool
 
 from agent.memory import LongTermMemory
-from agent.multiagent.agent_tool import AgentTool
+from agent.multiagent.adapters.langgraph.agent_tool import AgentTool
 from agent.multiagent.contracts import SPECIALISTS, Finding, SpecialistName
+from agent.multiagent.domain.consensus import has_votes
 from agent.multiagent.domain.stopping import (
     MAX_ROUNDS,
     continue_collection,
     missing_votes,
     next_after_tester,
 )
-from agent.multiagent.topology import TopologyGraph
+from agent.multiagent.infra.topology import TopologyGraph
 
 State = dict[str, Any]
 Node = Callable[[State], State]
@@ -308,16 +309,6 @@ def escalation_passthrough(state: State) -> State:
 
 
 # --- arestas (T023) ------------------------------------------------------------------------
-
-
-def has_votes(findings: list[dict[str, Any]], rejected: list[str] | None = None) -> bool:
-    """Há achado válido com hipótese não reprovada (senão o consenso não tem o que contar)."""
-    return any(
-        f.get("status", "ok") == "ok"
-        and f.get("hypothesis")
-        and f["hypothesis"] not in (rejected or [])
-        for f in findings
-    )
 
 
 def route_after_dispatch(state: State) -> Literal["execute", "complete_votes"]:

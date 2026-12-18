@@ -41,7 +41,7 @@ Na mesma sessão: "confirmo a causa: gateway PagaFácil fora". Esperado: pausa c
 ## 5. Testador por A2A
 
 ```bash
-.venv/bin/uvicorn agent.multiagent.tester.server:app --port 9999
+.venv/bin/uvicorn agent.multiagent.adapters.langgraph.tester.server:app --port 9999
 curl http://127.0.0.1:9999/.well-known/agent-card.json
 ```
 

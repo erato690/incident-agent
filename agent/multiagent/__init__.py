@@ -1,6 +1,19 @@
-"""Pacote da Etapa 2 — Sistema multiagente em LangGraph."""
+"""Pacote da Etapa 2: sistema multiagente."""
 
-from agent.multiagent.agent_tool import AgentTool, AgentToolInput
+from agent.multiagent.adapters.langgraph.agent_tool import AgentTool, AgentToolInput
+from agent.multiagent.adapters.langgraph.graph import MultiagentState
+from agent.multiagent.adapters.langgraph.history import (
+    build_manage_history_node,
+    count_approximate_tokens,
+    prepare_history,
+)
+from agent.multiagent.adapters.langgraph.specialists import (
+    build_code_graph,
+    build_data_graph,
+    build_observability_graph,
+    build_specialists_agent_tools,
+    build_tools_by_domain,
+)
 from agent.multiagent.contracts import (
     FAILURE_MODES,
     ROLE_REGISTRY,
@@ -22,20 +35,7 @@ from agent.multiagent.contracts import (
     TesterResult,
 )
 from agent.multiagent.domain.consensus import DOMAIN_AUTHORITY, authority_weight
-from agent.multiagent.graph import MultiagentState
-from agent.multiagent.history import (
-    build_manage_history_node,
-    count_approximate_tokens,
-    prepare_history,
-)
-from agent.multiagent.specialists import (
-    build_code_graph,
-    build_data_graph,
-    build_observability_graph,
-    build_specialists_agent_tools,
-    build_tools_by_domain,
-)
-from agent.multiagent.topology import (
+from agent.multiagent.infra.topology import (
     TopologyGraph,
     build_topology_graph,
 )

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DB_PATH = PROJECT_ROOT / "dados" / "incidentes.db"
 DEFAULT_SCENARIOS_PATH = PROJECT_ROOT / "dados_dummy" / "cenarios"
 DEFAULT_DOCS_PATH = PROJECT_ROOT / "dados" / "documentos"

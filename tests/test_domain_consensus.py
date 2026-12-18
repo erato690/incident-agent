@@ -10,6 +10,7 @@ from agent.multiagent.domain.consensus import (
     authority_weight,
     calculate_scoreboard,
     decide_consensus,
+    has_votes,
 )
 
 
@@ -108,3 +109,25 @@ def test_all_zero_confidence_has_no_winner():
     board = calculate_scoreboard(votes)
     assert board.margin == 0.0
     assert decide_consensus(board, MAX_DEBATE_ROUNDS).outcome == "tied"
+
+
+def _finding(hypothesis, status="ok"):
+    return {"hypothesis": hypothesis, "status": status}
+
+
+def test_has_votes_true_with_valid_finding():
+    assert has_votes([_finding("banco_lento")]) is True
+
+
+def test_has_votes_false_without_findings_or_hypothesis():
+    assert has_votes([]) is False
+    assert has_votes([_finding(None)]) is False
+
+
+def test_has_votes_ignores_failed_findings():
+    assert has_votes([_finding("banco_lento", status="error")]) is False
+
+
+def test_has_votes_ignores_rejected_hypotheses():
+    assert has_votes([_finding("banco_lento")], ["banco_lento"]) is False
+    assert has_votes([_finding("banco_lento"), _finding("rate_limit")], ["banco_lento"]) is True

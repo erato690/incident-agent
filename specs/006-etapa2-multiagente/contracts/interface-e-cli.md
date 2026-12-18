@@ -1,6 +1,6 @@
 # Contrato: interface web e CLI
 
-As duas chamam `agent/multiagent/execution.py`, que roda o grafo do topo numa thread por sessão.
+As duas chamam `agent/multiagent/adapters/langgraph/execution.py`, que roda o grafo do topo numa thread por sessão.
 
 ## Execução
 
