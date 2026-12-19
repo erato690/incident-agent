@@ -384,3 +384,16 @@ def test_single_rejected_hypothesis_keeps_rejection_and_pauses() -> None:
     assert result["rejected_hypotheses"] == ["pool_conexoes"]
     assert result["tester_rejections"] == 2
     assert result["analysis"]["cause_status"] == "inconclusive"
+
+
+def test_default_investigation_enriches_with_the_project_topology() -> None:
+    """O subgrafo padrão usa a topologia montada dos dados do projeto, não um grafo vazio."""
+    from unittest.mock import MagicMock
+
+    from agent.multiagent.adapters.langgraph.graph import build_default_investigation
+
+    investigation = build_default_investigation(MagicMock(), scenario="pool_esgotado")
+    update = investigation.nodes["enrich"].invoke({"service": "pedidos-api", "messages": []})
+
+    assert "não encontrado" not in update["topology_context"]
+    assert "pedidos-api --dependsOn--> db-principal" in update["topology_context"]

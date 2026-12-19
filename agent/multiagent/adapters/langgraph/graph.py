@@ -58,7 +58,7 @@ from agent.multiagent.adapters.langgraph.writing import (
     build_writer_node,
     record_placeholder_node,
 )
-from agent.multiagent.infra.topology import TopologyGraph
+from agent.multiagent.infra.topology import build_topology_graph
 from agent.prompts import build_nlu
 from agent.shop import ShopSource
 
@@ -246,7 +246,7 @@ def build_default_investigation(
     source = ShopSource.recorded(scenario)
     tools = build_specialists_agent_tools(llm, source)
     return build_investigation_graph(
-        enrich=build_enrich_node(TopologyGraph()),
+        enrich=build_enrich_node(build_topology_graph()),
         dispatch=build_dispatch_node(llm, tools),
         execute=build_execute_node(tools),
         query_memory=build_query_memory_node(memory),
