@@ -114,9 +114,18 @@ def _as_probable(data: dict[str, Any], state: dict[str, Any]) -> None:
     data["unverified"] = data["unverified"] or _checks(state, "untestable") or [DEFAULT_GAP]
 
 
-def _enforce(analysis: IncidentAnalysis, status: CauseStatus, state: dict[str, Any]) -> dict:
+def _draft(output: IncidentAnalysis | dict[str, Any]) -> IncidentAnalysis:
+    """Rascunho do modelo validado sem as regras de status: o status é do código, não do LLM."""
+    if isinstance(output, IncidentAnalysis):
+        return output
+    return IncidentAnalysis.model_validate({**output, "cause_status": "asserted"})
+
+
+def _enforce(
+    output: IncidentAnalysis | dict[str, Any], status: CauseStatus, state: dict[str, Any]
+) -> dict:
     """Aplica o status decidido pelo código e o que o schema exige dele."""
-    data = analysis.model_dump(exclude=_EXCLUDED)
+    data = _draft(output).model_dump(exclude=_EXCLUDED)
     data.update(cause_status=status, reviewed=True, suggested_actions=[])
     if status == "inconclusive":
         _as_inconclusive(data, state)
@@ -139,7 +148,10 @@ def build_synthesize_node(llm: Any, action_tool: BaseTool | None = None) -> Node
     prompt = ChatPromptTemplate.from_messages(
         [("system", SYSTEM_SYNTHESIS), ("human", HUMAN_SYNTHESIS)]
     )
-    chain = prompt | llm.with_structured_output(IncidentAnalysis)
+    # Schema em JSON (sem validar no parse): o validador de status do IncidentAnalysis recusaria
+    # o rascunho antes de o código aplicar o status decidido.
+    draft_schema = IncidentAnalysis.model_json_schema()
+    chain = prompt | llm.with_structured_output(draft_schema, method="function_calling")
 
     def synthesize(state: dict[str, Any]) -> dict[str, Any]:
         status = _status(state)

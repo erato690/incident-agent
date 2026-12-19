@@ -27,7 +27,7 @@ class FakePlanner:
         self.checks = checks_by_hypothesis
         self.asked: list[str] = []
 
-    def with_structured_output(self, schema: Any) -> RunnableLambda:
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> RunnableLambda:
         def respond(prompt: Any) -> ChecksPlan:
             text = prompt.to_string()
             self.asked.append(text)

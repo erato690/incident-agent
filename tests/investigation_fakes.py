@@ -114,7 +114,7 @@ class FakePlanner:
     def __init__(self, checks: dict[str, list[FalsifiableCheck]]) -> None:
         self.checks = checks
 
-    def with_structured_output(self, schema: Any) -> RunnableLambda:
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> RunnableLambda:
         def respond(prompt: Any) -> ChecksPlan:
             text = prompt.to_string()
             name = next(key for key in self.checks if f"Hypothesis: {key}" in text)
@@ -129,7 +129,7 @@ class FakeDebate:
     def __init__(self, revised: dict[str, ReviewedVote]) -> None:
         self.revised = revised
 
-    def with_structured_output(self, schema: Any) -> "FakeDebate":
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> "FakeDebate":
         return self
 
     def invoke(self, messages: Any) -> ReviewedVote:
@@ -144,7 +144,7 @@ class FakeSynth:
     def __init__(self) -> None:
         self.prompts: list[str] = []
 
-    def with_structured_output(self, schema: Any) -> RunnableLambda:
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> RunnableLambda:
         def respond(value: Any) -> IncidentAnalysis:
             text = value.to_string()
             self.prompts.append(text)

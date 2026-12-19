@@ -23,7 +23,7 @@ class FakeLlm:
         ]
         self.received_items = []
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, **kwargs):
         assert schema is ActionList
 
         def answers(value):
@@ -107,7 +107,7 @@ def test_runbook_enters_prompt_as_data_and_works_without_context(index):
 
 def test_model_error_becomes_readable_text(index):
     class Broken:
-        def with_structured_output(self, schema):
+        def with_structured_output(self, schema, **kwargs):
             return RunnableLambda(lambda _: (_ for _ in ()).throw(RuntimeError("falhou")))
 
     output_value = build_action_tool(Broken(), index).invoke({"diagnosis": "d", "service": "s"})
@@ -121,7 +121,7 @@ class SequentialLlm(FakeLlm):
         super().__init__()
         self.lists = list(lists)
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, **kwargs):
         def answers(value):
             self.received_items.append(value.to_messages())
             return ActionList(actions=self.lists.pop(0))
@@ -207,7 +207,7 @@ def test_conditional_action_or_without_diagnosis_data_is_also_rejected(index):
 class FailingLlm(SequentialLlm):
     """Primeira chamada estoura (ex.: limite de tokens); a segunda devolve as ações."""
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, **kwargs):
         def answers(value):
             self.received_items.append(value.to_messages())
             current = self.lists.pop(0)

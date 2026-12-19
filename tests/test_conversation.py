@@ -346,7 +346,7 @@ def test_build_relevance_evaluation_uses_structured_output_and_english_prompt():
     received_items = []
 
     class FakeLlm:
-        def with_structured_output(self, schema):
+        def with_structured_output(self, schema, **kwargs):
             assert schema is RelevanceEvaluation
 
             def answers(value):

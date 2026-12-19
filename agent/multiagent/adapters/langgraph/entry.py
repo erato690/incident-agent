@@ -60,7 +60,7 @@ def build_router(llm: Any) -> Any:
             ("human", HUMAN_ROUTER),
         ]
     )
-    return prompt | llm.with_structured_output(RouterDecision)
+    return prompt | llm.with_structured_output(RouterDecision, method="function_calling")
 
 
 def fixed(category: str, layer: Literal[1, 2] = 2) -> dict[str, Any]:

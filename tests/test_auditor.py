@@ -75,7 +75,7 @@ class FakeLlm:
         )
         self.error, self.received_items = error, {}
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, **kwargs):
         def answers(value):
             self.received_items[schema] = value.to_messages()
             if self.error and schema is CoherenceVerdict:

@@ -101,7 +101,7 @@ def _debate_prompt(
 
 def make_debate_node(model: Any) -> Callable[[State], State]:
     """Fábrica do nó `debate`: uma chamada estruturada por especialista, sem ferramentas."""
-    structured = model.with_structured_output(ReviewedVote)
+    structured = model.with_structured_output(ReviewedVote, method="function_calling")
 
     def debate(state: State) -> State:
         board = ConsensusScoreboard.model_validate(state["consensus"]["scoreboard"])

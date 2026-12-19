@@ -39,23 +39,24 @@ def _analysis(**overrides) -> IncidentAnalysis:
 class FakeSynthLlm:
     """Devolve as análises em ordem e guarda os prompts recebidos."""
 
-    def __init__(self, *analyses: IncidentAnalysis):
+    def __init__(self, *analyses: IncidentAnalysis | dict):
         self.analyses = list(analyses)
         self.prompts: list[str] = []
 
-    def with_structured_output(self, schema):
-        assert schema is IncidentAnalysis
+    def with_structured_output(self, schema, **kwargs):
+        assert schema["title"] == "IncidentAnalysis"  # schema em JSON, como no modelo real
 
         def answer(value):
             self.prompts.append(" ".join(m.content for m in value.to_messages()))
             index = min(len(self.prompts) - 1, len(self.analyses) - 1)
-            return self.analyses[index]
+            item = self.analyses[index]
+            return item if isinstance(item, dict) else item.model_dump()
 
         return RunnableLambda(answer)
 
 
 class FakeActionLlm:
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, **kwargs):
         assert schema is ActionList
         action = SuggestedAction(
             action="Restaurar pool_max para 20", reason="diff mostra 20 para 10", risk="low"
@@ -213,3 +214,14 @@ def test_full_loop_one_redo_then_approved():
     assert state["synthesis_attempts"] == 2
     assert state["analysis"]["summary"] == "Resumo corrigido"
     assert state["unreviewed"] is False
+
+
+def test_draft_with_status_rules_broken_by_the_model_does_not_crash():
+    """O modelo real pode marcar inconclusive sem insufficient_evidence: o código corrige."""
+    draft = _analysis().model_dump()
+    draft["cause_status"] = "inconclusive"
+    node = build_synthesize_node(FakeSynthLlm(draft))
+    state = {"tester_verdict": {"verdict": "unverifiable", "gap": "sem dado"}, "findings": []}
+    result = node(state)["analysis"]
+    assert result["cause_status"] == "inconclusive"
+    assert all(h["insufficient_evidence"] for h in result["hypotheses"])

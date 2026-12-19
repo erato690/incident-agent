@@ -193,8 +193,12 @@ def build_observability_graph(
 ):
     """Constrói o subgrafo de Observabilidade: ReAct (ToolNode/tools_condition) + Reflexion."""
     model_with_tools = llm.bind_tools(tools)
-    finding_extractor = llm.with_structured_output(Finding)
-    critical = llm.with_structured_output(ReflectionCritique) if use_reflexion else None
+    finding_extractor = llm.with_structured_output(Finding, method="function_calling")
+    critical = (
+        llm.with_structured_output(ReflectionCritique, method="function_calling")
+        if use_reflexion
+        else None
+    )
 
     def react_agent(state: ObservabilityState) -> dict[str, Any]:
         messages = list(state.get("messages") or [])
@@ -368,8 +372,8 @@ def build_data_graph(
     max_steps: int = 3,
 ):
     """Constrói o subgrafo Plan-and-Execute do especialista de Dados (Aula 2 §5)."""
-    planner = llm.with_structured_output(DataPlan)
-    replanner = llm.with_structured_output(ReplanDecision)
+    planner = llm.with_structured_output(DataPlan, method="function_calling")
+    replanner = llm.with_structured_output(ReplanDecision, method="function_calling")
     sub_executor = _build_data_subexecutor(llm, tools)
 
     def make_plan(state: DataState) -> dict[str, Any]:
@@ -500,7 +504,7 @@ def build_code_graph(
     github: Callable[[str, str], VersionComparison] = compare_on_github,
 ):
     """Constrói o subgrafo Chain do especialista de Código (deploys → diff → resumo, sem laço)."""
-    finding_extractor = llm.with_structured_output(Finding)
+    finding_extractor = llm.with_structured_output(Finding, method="function_calling")
 
     def collect_deploys(state: CodeState) -> dict[str, Any]:
         task = Task.model_validate(state["task"])

@@ -47,7 +47,7 @@ class TesterState(TypedDict, total=False):
 
 def build_tester_graph(llm: Any, source: ShopSource, diff_source: DiffSource | None = None):
     """Compila `plan_checks` (LLM, saída `ChecksPlan`) seguido de `execute_checks` (domínio)."""
-    chain = CHECKS_PROMPT | llm.with_structured_output(ChecksPlan)
+    chain = CHECKS_PROMPT | llm.with_structured_output(ChecksPlan, method="function_calling")
 
     def plan_checks(state: TesterState) -> dict[str, Any]:
         plan = chain.invoke(

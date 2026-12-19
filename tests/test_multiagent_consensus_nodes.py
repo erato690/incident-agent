@@ -32,7 +32,7 @@ class StubModel:
         self.answers = answers
         self.calls = []
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, **kwargs):
         assert schema is ReviewedVote
         return self
 

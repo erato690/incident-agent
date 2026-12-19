@@ -95,7 +95,7 @@ def test_search_metrics_accepts_filter_and_invalid_metric_becomes_observation():
 
 
 class _FakeLlm:
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, **kwargs):
         return RunnableLambda(lambda x: x)
 
 
