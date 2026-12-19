@@ -53,7 +53,9 @@ _FINDING_RULES = (
     "0.9 evidência direta) e `summary` com a justificativa em 1 ou 2 frases citando a evidência; "
     "(2) se nada do seu domínio indica falha, deixe `hypothesis` nula (null, nunca o texto "
     "'None'), `confidence` 0.0 e explique em `summary`; (3) nunca devolva hipótese com "
-    "`confidence` 0.0 nem sem `summary`. Cada fato cita a fonte (`source`)."
+    "`confidence` 0.0 nem sem `summary`. Cada fato cita a fonte (`source`); (4) quando a "
+    "observação traz horário (log, deploy, pico de métrica), preencha `time_of_day` do fato com "
+    "ele (ex.: '14:00:07' ou '14:00:07 a 14:29:58')."
 )
 _RE_ERROR_LINE = re.compile(r"^\[(ERROR|WARN)\]\s+.+$", re.MULTILINE)
 
@@ -189,6 +191,11 @@ _SYS_OBS_REFLEXION = (
     "Você é um crítico rigoroso de investigação de incidentes (Reflexion, Aula 2 §4). "
     "Avalie se o `Finding` de Observabilidade distingue sintoma de causa, cita horários/valores "
     "reais dos logs/métricas e não ignorou evidências relevantes. "
+    "Cobre só o que search_logs e search_metrics conseguem entregar (contagens, horários, "
+    "mensagens de erro, mínimo/média/máximo/último de métricas do incidente); nunca peça "
+    "comparação histórica, outros períodos ou dados que essas ferramentas não têm. "
+    "search_metrics devolve só mínimo, média, máximo e último valor da janela, sem horário de "
+    "cada ponto: não peça horário de métrica. "
     "Aprove (`is_approved=True`) se estiver bem fundamentado; caso contrário, liste elementos "
     "faltantes e dê feedback acionável para nova leitura."
 )
@@ -281,7 +288,9 @@ def build_observability_graph(
                     content=(
                         f"Crítica Reflexion (iteração {state.get('iteration', 1)}): "
                         f"{critique.actionable_feedback}. "
-                        f"Elementos faltantes: {', '.join(critique.missing_elements)}."
+                        f"Elementos faltantes: {', '.join(critique.missing_elements)}. "
+                        "Corrija o achado com as observações que você já tem; só chame "
+                        "ferramenta de novo se faltar um dado que ainda não foi buscado."
                     )
                 )
             ]

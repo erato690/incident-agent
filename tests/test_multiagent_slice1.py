@@ -318,6 +318,10 @@ def test_observability_specialist_react_with_and_without_reflexion():
     finding_with = Finding.model_validate(res_with["finding"])
     assert res_with["iteration"] == 2
     assert {p.tool_name for p in finding_with.trajectory} == {"search_logs", "search_metrics"}
+    critique_msg = next(
+        m.content for m in res_with["messages"] if "Crítica Reflexion" in str(m.content)
+    )
+    assert "Corrija o achado com as observações que você já tem" in critique_msg
 
 
 def test_data_specialist_plan_and_execute_closes_in_1_step_when_healthy():
@@ -469,3 +473,10 @@ def test_specialist_finding_prompts_demand_confidence_and_justification():
         specialists._SYS_CODE_SUMMARY,
     ):
         assert "MAIOR que 0.0" in text and "`summary`" in text and "'None'" in text
+        assert "`time_of_day`" in text
+
+
+def test_reflexion_critic_only_asks_for_what_the_tools_deliver():
+    from agent.multiagent.adapters.langgraph import specialists
+
+    assert "nunca peça comparação histórica" in specialists._SYS_OBS_REFLEXION
