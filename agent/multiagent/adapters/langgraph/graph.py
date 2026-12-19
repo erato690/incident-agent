@@ -18,16 +18,20 @@ from agent.moderation import moderate as default_moderate
 from agent.multiagent.adapters.langgraph.consensus import evaluate as evaluate_consensus
 from agent.multiagent.adapters.langgraph.consensus import make_debate_node
 from agent.multiagent.adapters.langgraph.entry import (
+    build_input_guardrail,
+    build_input_guardrail_node,
     build_moderate_node,
+    build_output_guardrail,
+    build_output_guardrail_node,
     build_router,
     build_router_node,
-    build_understand_node,
     check_empty_node,
     fixed_response_node,
     mask_node,
     respond_node,
     route_after_gate,
     route_after_router,
+    screen_injection_node,
 )
 from agent.multiagent.adapters.langgraph.history import (
     DEFAULT_MAX_TOKENS,
@@ -59,7 +63,6 @@ from agent.multiagent.adapters.langgraph.writing import (
     record_placeholder_node,
 )
 from agent.multiagent.infra.topology import build_topology_graph
-from agent.prompts import build_nlu
 from agent.shop import ShopSource
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -106,7 +109,9 @@ class MultiagentState(TypedDict, total=False):
     # Entrada e barreiras / roteamento
     original_message: str
     masked_message: str
-    nlu: dict[str, Any] | None
+    input_verdict: dict[str, Any] | None
+    output_verdict: dict[str, Any] | None
+    draft_answer: str
     moderation: dict[str, Any] | None
     route: str
     service: str | None
@@ -275,9 +280,10 @@ def _checkpointer(use_checkpointer: bool, mode: str, path: Path | str) -> Any:
 def _add_entry_nodes(graph: StateGraph, parts: dict[str, Any]) -> None:
     graph.add_node("mask", mask_node)
     graph.add_node("check_empty", check_empty_node)
+    graph.add_node("screen_injection", screen_injection_node)
     graph.add_node("moderate", build_moderate_node(parts["moderate"]))
     graph.add_node("manage_history", build_manage_history_node(max_tokens=parts["max_tokens"]))
-    graph.add_node("understand", build_understand_node(parts["nlu"]))
+    graph.add_node("input_guardrail", build_input_guardrail_node(parts["input_guardrail"]))
     graph.add_node("router", build_router_node(parts["router"]))
     graph.add_node("fixed_response", fixed_response_node)
 
@@ -286,6 +292,7 @@ def _add_paths(graph: StateGraph, parts: dict[str, Any]) -> None:
     graph.add_node("begin_investigation", begin_investigation)
     graph.add_node("investigate", parts["investigation"])
     graph.add_node("respond", respond_node)
+    graph.add_node("output_guardrail", build_output_guardrail_node(parts["output_guardrail"]))
     graph.add_node("record", record_placeholder_node)
     graph.add_node("writer", build_writer_node(parts["memory"], parts["postmortem_folder"]))
 
@@ -294,16 +301,22 @@ def _add_edges(graph: StateGraph) -> None:
     gate = {"fixed_response": "fixed_response"}
     graph.add_edge(START, "mask")
     graph.add_edge("mask", "check_empty")
-    graph.add_conditional_edges("check_empty", route_after_gate, {**gate, "continue": "moderate"})
+    graph.add_conditional_edges(
+        "check_empty", route_after_gate, {**gate, "continue": "screen_injection"}
+    )
+    graph.add_conditional_edges(
+        "screen_injection", route_after_gate, {**gate, "continue": "moderate"}
+    )
     graph.add_conditional_edges(
         "moderate", route_after_gate, {**gate, "continue": "manage_history"}
     )
-    graph.add_edge("manage_history", "understand")
-    graph.add_edge("understand", "router")
+    graph.add_edge("manage_history", "input_guardrail")
+    graph.add_conditional_edges("input_guardrail", route_after_gate, {**gate, "continue": "router"})
     graph.add_conditional_edges("router", route_after_router)
     graph.add_edge("begin_investigation", "investigate")
     graph.add_edge("investigate", "respond")
-    for last in ("respond", "record", "writer", "fixed_response"):
+    graph.add_edge("respond", "output_guardrail")
+    for last in ("output_guardrail", "record", "writer", "fixed_response"):
         graph.add_edge(last, END)
 
 
@@ -312,8 +325,9 @@ def build_graph(
     mode: Literal["dummy", "production"] = "dummy",
     llm: Any = None,
     *,
-    nlu: Any = None,
+    input_guardrail: Any = None,
     router: Any = None,
+    output_guardrail: Any = None,
     moderate: Callable[[str], Any] = default_moderate,
     investigation: Any = None,
     memory: LongTermMemory | None = None,
@@ -324,16 +338,18 @@ def build_graph(
 ):
     """Grafo do topo: barreiras, Agent Router e os caminhos de investigação, registro e
     post-mortem. `use_checkpointer=True` liga o `SqliteSaver` (modo dummy); as dependências
-    (NLU, Router, moderação, investigação, memória) entram por argumento, e o `llm` monta as que
-    faltarem."""
-    if llm is None and (nlu is None or router is None or investigation is None):
+    (juízes de entrada e saída, Router, moderação, investigação, memória) entram por argumento,
+    e o `llm` monta as que faltarem."""
+    judges = (input_guardrail, router, output_guardrail, investigation)
+    if llm is None and any(part is None for part in judges):
         from agent.config import choose_llm
 
         llm = choose_llm()
     parts = {
         "moderate": moderate,
-        "nlu": nlu or build_nlu(llm),
+        "input_guardrail": input_guardrail or build_input_guardrail(llm),
         "router": router or build_router(llm),
+        "output_guardrail": output_guardrail or build_output_guardrail(llm),
         "investigation": investigation or build_default_investigation(llm, scenario, memory),
         "memory": memory,
         "postmortem_folder": postmortem_folder,

@@ -6,8 +6,8 @@
 
 ## Summary
 
-Trocar o agente único da Etapa 1 por um grafo de estado em LangGraph: barreiras como nós, Agent Router na
-entrada, Supervisor que só despacha para três especialistas em `AgentTool`, consenso ponderado, Testador
+Trocar o agente único da Etapa 1 por um grafo de estado em LangGraph: guardrails em camadas como nós (Aula 5),
+Agent Router na entrada, Supervisor que só despacha para três especialistas em `AgentTool`, consenso ponderado, Testador
 TDG atrás de um servidor A2A (em LangGraph e em Google ADK), Sintetizador, Revisor e um caminho de escrita
 com `interrupt` e auditor de fidelidade. A organização é pattern-first: as regras de domínio ficam num
 núcleo em Python puro, os contratos em Pydantic sem framework, e o LangGraph (ou o ADK, no Testador) é só a
@@ -49,7 +49,7 @@ investigação; prazo 2026-12-21 23:59.
 |---|---|---|
 | I Só leitura | Especialistas e Testador só com ferramentas de leitura; escrita só no nó Registrador | OK |
 | II Evidência | `Finding` com fato e fonte; Testador antes de afirmar; Revisor antes da resposta; `cause_status` na análise | OK |
-| III Barreira | Barreiras e Router como nós antes de qualquer agente | OK |
+| III Barreira | Barreiras determinísticas, juiz de entrada e Router como nós antes de qualquer agente; juiz de saída antes da resposta | OK |
 | IV Memória | `interrupt` + auditor de fidelidade antes de gravar; `LongTermMemory` sem reconstruir; topologia sem gabarito | OK |
 | V Padrões das aulas | Todas as peças da lista da constitution; R1 escolhe a forma da Aula 6 | OK |
 | VI Modelos | `choose_llm` existente para todos os nós; `LiteLlm` no ADK com o mesmo provedor | OK |
@@ -89,7 +89,8 @@ agent/
 │   │   ├── tester.py       # runner das checagens, veredito derivado em código, pick_result
 │   │   ├── stopping.py     # continuar coleta, completar votos, escalar, tetos
 │   │   ├── fidelity.py     # checagens do auditor de fidelidade
-│   │   └── review.py       # status da causa e regras da análise final
+│   │   ├── review.py       # status da causa e regras da análise final
+│   │   └── guardrails.py   # padrões fixos de injeção, veredito do juiz para texto fixo, checagem da saída
 │   ├── infra/              # acesso a dados, sem framework de agente
 │   │   └── topology.py     # grafo de topologia (Backstage), lê sqlite e arquivos
 │   └── adapters/
@@ -97,7 +98,7 @@ agent/
 │       │   ├── history.py      # filtro e corte do histórico
 │       │   ├── agent_tool.py   # AgentTool com invoke_isolated e as_tool
 │       │   ├── specialists.py  # Observabilidade, Dados, Código
-│       │   ├── entry.py        # barreiras e Agent Router como nós
+│       │   ├── entry.py        # guardrails de entrada e saída e Agent Router como nós
 │       │   ├── investigation.py # enriquecimento, memória, dispatch, execute, complete_votes, parada
 │       │   ├── consensus.py    # nós evaluate e debate, chamando domain/consensus.py
 │       │   ├── tester/
@@ -132,7 +133,7 @@ Cada fatia termina com os testes passando e o `ruff` limpo.
 | Fatia | Entrega | Itens da rubrica | Depende de |
 |---|---|---|---|
 | 1. Base | Contratos, topologia, histórico, `AgentTool`, especialistas: já escritos; conciliar com a spec (`/speckit-converge`); tirar o `MultiagentState` de `contracts.py`; criar `domain/` com as regras e os testes delas | 1.3, 1.5, 2.4, 5.5 (parte), 5.6 (núcleo) | — |
-| 2. Grafo e investigação | Barreiras e Router como nós; enriquecimento e memória; Supervisor, executor, completar votos e parada; consenso; Testador local (núcleo + LangGraph); Sintetizador e Revisor; escrita com `interrupt` e auditor; Redator; `build_graph` com `SqliteSaver` | 1.1, 1.2, 1.4, 2.1, 2.2, 2.5, 3.4, 5.2, 5.3, 5.4 | 1 |
+| 2. Grafo e investigação | Guardrails de entrada e saída e Router como nós; enriquecimento e memória; Supervisor, executor, completar votos e parada; consenso; Testador local (núcleo + LangGraph); Sintetizador e Revisor; escrita com `interrupt` e auditor; Redator; `build_graph` com `SqliteSaver` | 1.1, 1.2, 1.4, 2.1, 2.2, 2.5, 3.4, 5.2, 5.3, 5.4 | 1 |
 | 3. Interoperabilidade e uso | Servidor e cliente A2A; Testador em ADK; streaming; fila por thread; interface web e CLI no grafo novo | 3.1, 3.3, 3.5, 5.6 | 2 |
 | 4. Produção e avaliação | `langgraph.json` e `langgraph dev`; LangSmith; modo produção com Supabase (`SupabaseVectorStore` para documentos e memória; `LongTermMemory` recebendo o store pelo construtor, research R2); dataset e avaliadores nas três granularidades; Reflexion com e sem; V1 contra V2; erro real corrigido | 1.6, 4.1 a 4.6, 5.5 | 3 |
 | 5. Entrega | Remover o monólito da `main`; notebook com seção 0; README; relatório PDF; vídeo | todos, 2.3, 3.2, 3.6, 5.1 | 4 |

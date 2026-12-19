@@ -116,6 +116,25 @@ abertos e decisões que dependem do Rafael.
 - **Decisão (Rafael, 2026-12-18)**: C.
 - **Motivo**: o LangSmith já atende a rubrica e o prazo é 21/12; trocar de ferramenta fica fora desta etapa.
 
+### R8. Guardrails da entrada e da saída
+
+- **Contexto**: o NLU fazia duas coisas, monitor de segurança (categorias de guardrail) e extração de
+  slots, e o Router só confirmava a intenção que o NLU já tinha dado: cada intenção aceitava uma única rota
+  real. A Aula 5 separa as duas funções em camadas (restrição preemptiva determinística, monitor de entrada
+  com LLM-as-a-Judge sobre o histórico inteiro, monitor de saída e recusa neutra ou encaminhamento humano),
+  e o item 3.6 da rubrica pede guardrails concretos do sistema.
+- **Opções**:
+  - A. Tirar o NLU e montar as camadas da Aula 5: barreiras determinísticas, `input_guardrail`, Router que
+    escolhe a rota e extrai os slots, e `output_guardrail` antes da resposta.
+  - B. Manter o NLU e só acrescentar o monitor de saída.
+  - C. Manter a entrada como está.
+- **Recomendação**: A, por seguir o material da aula, pegar ataque espalhado em vários turnos e dar ao
+  Router uma decisão de verdade.
+- **Decisão (Rafael, 2026-12-19)**: A, com a moderação da OpenAI mantida como barreira determinística antes
+  do juiz, o monitor de saída nesta etapa e a mudança feita antes da Phase 5.
+- **Motivo**: a entrada é a base das fases seguintes e mexer nela depois custa mais; a moderação é de graça e
+  já está testada; o monitor de saída dá a evidência de guardrail acionado que o enunciado pede.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook
@@ -144,9 +163,10 @@ abertos e decisões que dependem do Rafael.
 
 ### T3. Barreiras dentro do grafo
 
-- **Decisão**: máscara, mensagem vazia, moderação e NLU viram nós do grafo do topo, chamando as funções que
-  já existem (`agent/masking.py`, `agent/moderation.py`, prompts de NLU de `agent/prompts.py`,
-  `agent/quality.py`).
+- **Decisão**: as camadas de guardrail (R8) são nós do grafo do topo. As barreiras determinísticas
+  (máscara, mensagem vazia, padrões fixos de injeção e moderação) chamam `agent/masking.py`,
+  `agent/moderation.py` e `domain/guardrails.py`; o `input_guardrail`, o Router e o `output_guardrail`
+  recebem o modelo por injeção.
 - **Motivo**: o 1.1 pede que o grafo reproduza os passos do agente anterior, e o checkpointer passa a
   guardar o estado da entrada também.
 

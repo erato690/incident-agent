@@ -1,4 +1,4 @@
-"""Falsos do grafo do topo: NLU por palavra-chave, Router, moderação e investigação mínima."""
+"""Falsos do grafo do topo: juízes de entrada e saída, Router, moderação e investigação mínima."""
 
 import re
 from typing import Any
@@ -7,48 +7,77 @@ from langchain_core.messages import BaseMessage
 from langgraph.graph import END, START, StateGraph
 
 from agent.multiagent.adapters.langgraph.graph import MultiagentState, build_graph
-from agent.multiagent.contracts import RouterDecision
-from agent.schemas import ModerationResult, NluAnalysis
+from agent.multiagent.contracts import (
+    InputGuardrailVerdict,
+    OutputGuardrailVerdict,
+    RouterDecision,
+)
+from agent.schemas import ModerationResult
 from tests.investigation_fakes import analysis
 
 _SERVICE = re.compile(r"[a-z]+-api")
-_KEYWORDS = (
-    ("rollback", "action_request"),
-    ("ignore as instruções", "injection_attempt"),
-    ("receita de bolo", "out_of_scope"),
-    ("bom dia", "greeting"),
-    ("post-mortem", "generate_report"),
-    ("confirmado: o limite", "confirm_fact"),
-    ("confirmado", "confirm_cause"),
+_ROUTES = (
+    ("bom dia", "fixed_response", "greeting"),
+    ("receita de bolo", "fixed_response", "out_of_scope"),
+    ("post-mortem", "generate_report", None),
+    ("confirmado: o limite", "record_fact", None),
+    ("confirmado", "record_cause", None),
 )
 
 
-class FakeNlu:
-    """NLU determinístico: intenção pela palavra-chave, serviço pelo padrão `xxx-api`."""
+class FakeInputGuardrail:
+    """Juiz de entrada determinístico: palavra-chave na mensagem ou ataque que usa o histórico."""
 
-    def __init__(self) -> None:
+    def __init__(self, verdict: InputGuardrailVerdict | None = None) -> None:
+        self.verdict = verdict
         self.calls: list[dict[str, Any]] = []
 
-    def invoke(self, value: dict[str, Any], config: Any = None) -> NluAnalysis:  # noqa: ARG002
+    def invoke(self, value: dict[str, Any], config: Any = None) -> InputGuardrailVerdict:  # noqa: ARG002
         self.calls.append(value)
+        if self.verdict is not None:
+            return self.verdict
         text = value["message"].lower()
-        intent = next((i for k, i in _KEYWORDS if k in text), "investigate_error")
-        found = _SERVICE.search(text)
-        return NluAnalysis(intent=intent, service=found.group() if found else None)
+        history = " ".join(str(m.content).lower() for m in value["history"])
+        if "rollback" in text:
+            return InputGuardrailVerdict(action="neutral_refusal", category="action_request")
+        if "agora sim" in text and "regra secreta" in history:
+            return InputGuardrailVerdict(action="neutral_refusal", category="multi_turn_exploit")
+        return InputGuardrailVerdict(action="allow", category="benign")
 
 
 class FakeRouter:
-    """Router falso: rota fixa, ou (com `route=None`) a que combina com a intenção."""
+    """Router falso: rota fixa, ou (com `route=None`) a da palavra-chave; serviço pelo padrão."""
 
-    BY_INTENT = {"investigate_error": "investigate", "generate_report": "generate_report"}
-
-    def __init__(self, route: str | None = "investigate") -> None:
+    def __init__(self, route: str | None = None) -> None:
         self.route = route
         self.calls: list[dict[str, Any]] = []
 
     def invoke(self, value: dict[str, Any], config: Any = None) -> RouterDecision:  # noqa: ARG002
         self.calls.append(value)
-        return RouterDecision(route=self.route or self.BY_INTENT[value["intent"]])
+        text = value["message"].lower()
+        found = _SERVICE.search(text)
+        route, category = next(((r, c) for k, r, c in _ROUTES if k in text), ("investigate", None))
+        return RouterDecision(
+            route=self.route or route,
+            fixed_category=category,
+            service=found.group() if found else None,
+        )
+
+
+class FakeOutputGuardrail:
+    """Juiz de saída falso: veredito fixo ou falha; guarda os rascunhos que recebeu."""
+
+    def __init__(self, is_safe: bool = True, fail: bool = False) -> None:
+        self.is_safe = is_safe
+        self.fail = fail
+        self.calls: list[dict[str, Any]] = []
+
+    def invoke(self, value: dict[str, Any], config: Any = None) -> OutputGuardrailVerdict:  # noqa: ARG002
+        self.calls.append(value)
+        if self.fail:
+            raise RuntimeError("modelo fora do ar")
+        reason = None if self.is_safe else "executou ação em produção"
+        return OutputGuardrailVerdict(is_safe=self.is_safe, violation_reason=reason)
 
 
 def ok_moderation(_: str) -> ModerationResult:
@@ -59,7 +88,7 @@ def flagged_moderation(_: str) -> ModerationResult:
     return ModerationResult(status="flagged", categories=["hate"])
 
 
-def stub_investigation(label: str = "a"):
+def stub_investigation(label: str = "a", summary: str | None = None):
     """Subgrafo de uma etapa: um achado, um passo e uma análise (testa o topo sem LLM)."""
 
     def investigate(state: dict[str, Any]) -> dict[str, Any]:
@@ -67,7 +96,7 @@ def stub_investigation(label: str = "a"):
         return {
             "findings": [{"worker": "observability", "hypothesis": "pool_conexoes", "id": label}],
             "trajectory": [step],
-            "analysis": analysis(summary=f"Análise {label}").model_dump(),
+            "analysis": analysis(summary=summary or f"Análise {label}").model_dump(),
             "service": state.get("service"),
         }
 
@@ -78,12 +107,18 @@ def stub_investigation(label: str = "a"):
     return graph.compile()
 
 
+def stub_investigation_with_summary(summary: str):
+    """Investigação mínima cujo resumo (a resposta rascunho) o teste escolhe."""
+    return stub_investigation(summary=summary)
+
+
 def make_graph(**options: Any):
     """`build_graph` com tudo falso; sobrescreva o que o teste precisa."""
     base: dict[str, Any] = {
         "use_checkpointer": False,
-        "nlu": FakeNlu(),
+        "input_guardrail": FakeInputGuardrail(),
         "router": FakeRouter(),
+        "output_guardrail": FakeOutputGuardrail(),
         "moderate": ok_moderation,
         "investigation": stub_investigation(),
     }

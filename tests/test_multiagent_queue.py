@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.multiagent.adapters.langgraph.execution import TurnRunner
-from tests.entry_fakes import FakeNlu, make_graph
+from tests.entry_fakes import FakeRouter, make_graph
 
 DELAY = 0.15
 
@@ -65,8 +65,8 @@ def test_different_sessions_run_in_parallel() -> None:
 
 
 def test_states_of_queued_messages_do_not_mix(tmp_path: Path) -> None:
-    nlu = FakeNlu()
-    graph = make_graph(nlu=nlu, use_checkpointer=True, checkpoint_path=tmp_path / "c.sqlite")
+    router = FakeRouter()
+    graph = make_graph(router=router, use_checkpointer=True, checkpoint_path=tmp_path / "c.sqlite")
     runner = TurnRunner(graph)
 
     async def go() -> list:
@@ -76,11 +76,15 @@ def test_states_of_queued_messages_do_not_mix(tmp_path: Path) -> None:
             runner.execute_turn("outra", "erro na pagamentos-api"),
         )
 
-    first, second, other = asyncio.run(go())
-    assert first.nlu.service == "pedidos-api"
-    assert second.nlu.service == "pedidos-api"  # herdou o serviço do turno anterior da fila
-    assert other.nlu.service == "pagamentos-api"
-    history_of_second = [c for c in nlu.calls if c["message"].startswith("e agora")][0]["history"]
+    asyncio.run(go())
+    services = {c["message"]: c["service"] for c in router.calls}
+    assert services["erro na pedidos-api"] is None
+    # o Router recebe o serviço do turno anterior da fila e o histórico dele
+    assert services["e agora, o que mais?"] == "pedidos-api"
+    assert services["erro na pagamentos-api"] is None
+    history_of_second = [c for c in router.calls if c["message"].startswith("e agora")][0][
+        "history"
+    ]
     assert any("pedidos-api" in str(m.content) for m in history_of_second)
     assert all("pagamentos-api" not in str(m.content) for m in history_of_second)
 

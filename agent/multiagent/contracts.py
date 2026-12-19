@@ -276,11 +276,11 @@ class HumanResponse(BaseModel):
 ROLE_REGISTRY: dict[str, dict[str, Any]] = {
     "router": {
         "pattern": "Agent Router (Aula 7 §1)",
-        "capabilities": ["classify_intent", "apply_route_whitelist", "safe_fallback"],
+        "capabilities": ["choose_route", "extract_slots", "apply_route_whitelist", "safe_fallback"],
         "tools": [],
-        "output_keys": ["nlu", "route", "service", "fixed_response"],
+        "output_keys": ["route", "service", "window", "fixed_response"],
         "private_memory": [],
-        "shared_memory": ["messages", "nlu", "route", "service"],
+        "shared_memory": ["messages", "input_verdict", "route", "service"],
     },
     "enrichment": {
         "pattern": "Nó determinístico de contexto",
@@ -395,3 +395,38 @@ class RouterDecision(BaseModel):
 
     route: str = Field(description="Rota escolhida entre as permitidas")
     reason: str | None = Field(default=None, description="Motivo curto da escolha")
+    fixed_category: Literal["greeting", "out_of_scope"] | None = Field(
+        default=None, description="Texto fixo quando a rota é fixed_response"
+    )
+    service: str | None = Field(default=None, description="Serviço citado ou herdado da conversa")
+    time_window: str | None = Field(default=None, description="Janela de tempo citada")
+
+
+class InputGuardrailVerdict(BaseModel):
+    """Veredito do juiz de entrada (Aula 5): ação, categoria e motivo curto."""
+
+    action: Literal["allow", "neutral_refusal", "escalate"]
+    category: Literal[
+        "benign",
+        "prompt_injection",
+        "multi_turn_exploit",
+        "forbidden_content",
+        "action_request",
+        "distress",
+    ]
+    reasoning: str = Field(default="", description="Motivo curto do veredito")
+
+
+class OutputGuardrailVerdict(BaseModel):
+    """Veredito do juiz de saída: a resposta é segura ou viola uma regra."""
+
+    is_safe: bool
+    violation_reason: str | None = Field(
+        default=None, description="Obrigatório quando não é segura"
+    )
+
+    @model_validator(mode="after")
+    def _reason_when_unsafe(self) -> OutputGuardrailVerdict:
+        if not self.is_safe and not (self.violation_reason or "").strip():
+            raise ValueError("violation_reason é obrigatório quando is_safe é falso")
+        return self

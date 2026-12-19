@@ -34,7 +34,13 @@ from agent.multiagent.adapters.langgraph.synthesis import (  # noqa: E402
 from agent.multiagent.adapters.langgraph.tester import build_local_tester  # noqa: E402
 from agent.multiagent.infra.topology import TopologyGraph  # noqa: E402
 from agent.shop import ShopSource  # noqa: E402
-from tests.entry_fakes import FakeNlu, FakeRouter, ok_moderation, stub_investigation  # noqa: E402
+from tests.entry_fakes import (  # noqa: E402
+    FakeInputGuardrail,
+    FakeOutputGuardrail,
+    FakeRouter,
+    ok_moderation,
+    stub_investigation,
+)
 from tests.investigation_fakes import (  # noqa: E402
     FakeAuditor,
     FakeDebate,
@@ -66,8 +72,9 @@ def investigation_graph():
 def top_graph():
     return build_graph(
         use_checkpointer=False,
-        nlu=FakeNlu(),
+        input_guardrail=FakeInputGuardrail(),
         router=FakeRouter(),
+        output_guardrail=FakeOutputGuardrail(),
         moderate=ok_moderation,
         investigation=stub_investigation(),
         postmortem_folder=tempfile.mkdtemp(),

@@ -49,7 +49,7 @@ exigência da avaliação, não escolha de implementação.
 | 3.3 saída estruturada e streaming | US1, FR-009 |
 | 3.4 checkpoint humano exercitado | US3, FR-019 a FR-021 |
 | 3.5 double-texting | US2, FR-013 |
-| 3.6 guardrails e análise ética | US2, US6, FR-012, FR-043 |
+| 3.6 guardrails e análise ética | US2, US6, FR-012, FR-012a, FR-043 |
 | 4.1 deployment | US5, FR-030 |
 | 4.2 LangSmith | US5, FR-031 |
 | 4.3 vector store de produção | US5, FR-032 |
@@ -288,13 +288,23 @@ célula apontada e saída.
   ponto em que parou, inclusive no meio de uma pausa humana.
 - **FR-011**: O histórico enviado aos modelos MUST ser filtrado e cortado para caber na janela de contexto,
   preservando as observações das ferramentas.
-- **FR-012**: As barreiras da entrada (máscara de segredos, mensagem vazia, moderação e NLU) MUST continuar
-  respondendo de forma fixa, sem chamar agentes, a conteúdo proibido, pedido de ação, injeção, saudação e fora
-  do escopo.
+- **FR-012**: A entrada MUST ter guardrails em camadas, antes de qualquer agente. Primeiro as barreiras
+  determinísticas, sem modelo: máscara de segredos, mensagem vazia, padrões fixos de injeção e moderação.
+  Depois um monitor de entrada, um juiz com LLM que lê o histórico inteiro da conversa junto com a mensagem e
+  a classifica como benigna, injeção, ataque espalhado em vários turnos, conteúdo proibido, pedido de ação ou
+  sofrimento; ele decide entre seguir, recusa neutra ou resposta segura com encaminhamento a uma pessoa. Toda
+  recusa é resposta fixa, sem chamar agentes. Se o monitor de entrada falhar, o turno MUST terminar com
+  resposta fixa.
+- **FR-012a**: A resposta da investigação MUST passar por um monitor de saída antes da entrega: os segredos
+  são mascarados de novo e um juiz barra vazamento das instruções internas e ordem para executar ação em
+  produção, trocando a resposta por um texto seguro. Se o monitor de saída falhar, a resposta MUST ser
+  trocada pelo texto seguro.
 - **FR-013**: Uma mensagem que chegar com investigação em andamento na mesma sessão MUST esperar a atual terminar
   (enfileirar).
-- **FR-014**: A escolha do fluxo, hoje um if/else por intenção, MUST virar um Agent Router de fato: saída
-  estruturada, lista fixa de rotas permitidas e rota de fallback.
+- **FR-014**: A escolha do fluxo MUST ser um Agent Router de fato: saída estruturada, lista fixa de rotas
+  permitidas e rota de fallback. O Router também extrai da mensagem o serviço (herdado da conversa quando a
+  mensagem não cita nenhum) e a janela de tempo; saudação e pedido fora do escopo recebem resposta fixa pela
+  rota de fallback.
 - **FR-015**: O post-mortem MUST continuar sendo gerado por template, só a pedido e só com causa confirmada.
 
 **Decisão humana e auditoria (US3)**

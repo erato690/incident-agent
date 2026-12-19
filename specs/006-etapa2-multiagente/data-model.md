@@ -133,6 +133,41 @@ Regra: com `inconclusive`, nenhuma hipótese aparece como causa.
 `TurnResponse` tem os campos opcionais `pause: HumanPause | None`, `consensus`, `tester_verdict` e
 `findings`.
 
+## Guardrails (em `contracts.py`, regras em `domain/guardrails.py`)
+
+### InputGuardrailVerdict (juiz de entrada)
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| `action` | `allow`, `neutral_refusal`, `escalate` | `escalate` só com `distress` |
+| `category` | `benign`, `prompt_injection`, `multi_turn_exploit`, `forbidden_content`, `action_request`, `distress` | `allow` só com `benign` |
+| `reasoning` | texto | motivo curto |
+
+Categoria e ação viram o texto fixo: injeção e ataque em vários turnos dão `injection_attempt`; conteúdo
+proibido, `forbidden_content`; pedido de ação, `action_request`; sofrimento, `distress` (resposta segura que
+indica procurar uma pessoa). Combinação incoerente, como `allow` com categoria diferente de `benign`, vira
+recusa neutra.
+
+### RouterDecision
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| `route` | texto | vale só se estiver na lista fixa; senão `fixed_response` |
+| `fixed_category` | `greeting`, `out_of_scope` ou nulo | texto fixo quando a rota é `fixed_response`; nulo dá `out_of_scope` |
+| `service` | texto ou nulo | sem serviço na mensagem, herda o da conversa |
+| `time_window` | texto ou nulo | janela citada |
+| `reason` | texto ou nulo | motivo curto |
+
+### OutputGuardrailVerdict (juiz de saída)
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| `is_safe` | booleano | falso troca a resposta pelo texto seguro `output_blocked` |
+| `violation_reason` | texto ou nulo | obrigatório quando `is_safe` é falso |
+
+Antes do juiz, a resposta passa de novo pela máscara de segredos, e uma checagem fixa barra trechos das
+instruções internas dos prompts.
+
 ## Estado do grafo do topo
 
 `MultiagentState` em `graph.py`. Contadores e tetos usados pelas arestas (que só chamam as funções de

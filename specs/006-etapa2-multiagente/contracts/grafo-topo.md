@@ -35,7 +35,8 @@ Regras conferidas por teste:
 ## Nós e arestas
 
 ```text
-START → mask → empty? → moderation → nlu → router
+START → mask → empty? → injection? → moderation → history → input_guardrail
+input_guardrail → [allow] router | [neutral_refusal, escalate ou falha] fixed_response
 router → fixed_response → END
 router → investigate: enrich → dispatch ⇄ execute (→ memory após 1º achado da Observabilidade)
          execute → [new_fact e round_number < 8] dispatch | [senão] complete_votes → consensus
@@ -43,7 +44,8 @@ router → investigate: enrich → dispatch ⇄ execute (→ memory após 1º ac
          tester_a2a → [approved] synthesize | [rejected, < 2] dispatch
                     | [2ª reprovação, unverifiable, round_number ≥ 8] escalation_pause
          escalation_pause → [hint] dispatch | [close/confirm] synthesize
-         synthesize → review → [approved ou 2ª tentativa] END | [rejected, 1ª] synthesize
+         synthesize → review → [approved ou 2ª tentativa] respond | [rejected, 1ª] synthesize
+         respond → output_guardrail → END
 router → record: record_pause → fidelity_auditor → [PASS] recorder | [FAIL] END
 router → postmortem: writer → END
 ```

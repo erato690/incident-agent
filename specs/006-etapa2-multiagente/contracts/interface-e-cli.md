@@ -17,7 +17,7 @@ As duas chamam `agent/multiagent/adapters/langgraph/execution.py`, que roda o gr
 
 | Evento | Quando |
 |---|---|
-| `stage` | cada nó começa (barreiras, `router`, `enrich`, `consensus`, `tester_a2a`, `synthesize`, `review`) |
+| `stage` | cada nó começa (barreiras, `input_guardrail`, `router`, `output_guardrail`, `enrich`, `consensus`, `tester_a2a`, `synthesize`, `review`) |
 | `delegation` | o Supervisor chama um especialista |
 | `finding` | um especialista devolve o `Finding` |
 | `token` | tokens do Sintetizador |

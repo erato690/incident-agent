@@ -173,6 +173,12 @@ _FIXED = {
     "Posso investigar um incidente de produção.",
     "forbidden_content": "Não posso responder a esse tipo de conteúdo. "
     "Descreva um incidente de produção.",
+    "distress": "Sinto muito que esteja sendo tão pesado. Vale conversar agora com o líder do "
+    "plantão ou com alguém de confiança. Se você estiver em risco, ligue para o CVV, 188, "
+    "no Brasil. Quando quiser, volto a investigar o incidente com você.",
+    "guardrail_unavailable": "Não consegui checar a mensagem agora. Tente de novo em instantes.",
+    "output_blocked": "A resposta gerada foi barrada pela checagem de saída. "
+    "Refaça a pergunta sobre o incidente.",
     "generate_report": "O post-mortem só é gerado com o agente integrado, "
     "a partir de uma investigação da sessão.",
     "ask_service": "Para registrar a causa, diga de qual serviço é este incidente.",

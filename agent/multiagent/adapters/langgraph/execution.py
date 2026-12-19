@@ -15,7 +15,6 @@ from agent.schemas import (
     FixedResponse,
     IncidentAnalysis,
     ModerationResult,
-    NluAnalysis,
     TrajectoryStep,
     TurnResponse,
 )
@@ -57,7 +56,6 @@ def state_to_response(state: dict[str, Any]) -> TurnResponse:
     base: dict[str, Any] = {
         "moderation": _optional(ModerationResult, state.get("moderation"))
         or ModerationResult(status="skipped"),
-        "nlu": _optional(NluAnalysis, state.get("nlu")),
         "pause": _pause(state),
     }
     if state.get("fixed_response"):

@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from agent.multiagent.adapters.langgraph.execution import state_to_response
 from agent.multiagent.adapters.langgraph.graph import RESET, accumulate, append_unique
 from agent.multiagent.contracts import FalsifiableCheck
-from tests.entry_fakes import FakeNlu, config, make_graph, stub_investigation
+from tests.entry_fakes import FakeRouter, config, make_graph, stub_investigation
 from tests.investigation_fakes import (
     FakePlanner,
     FakeSpecialists,
@@ -34,12 +34,12 @@ def test_second_turn_in_a_new_graph_uses_the_service_of_the_first(tmp_path: Path
     first.checkpointer.conn.close()
     assert state["service"] == "pedidos-api"
 
-    nlu = FakeNlu()
-    second = _graph(file, nlu=nlu)  # grafo montado do zero, outro "processo"
+    router = FakeRouter()
+    second = _graph(file, router=router)  # grafo montado do zero, outro "processo"
     result = _turn(second, "e agora, o que mais olho?")
-    assert nlu.calls[0]["history"], "o histórico da primeira conversa foi restaurado"
+    assert router.calls[0]["history"], "o histórico da primeira conversa foi restaurado"
     assert result["service"] == "pedidos-api"
-    assert state_to_response(result).nlu.service == "pedidos-api"
+    assert router.calls[0]["service"] == "pedidos-api"
     assert len(result["messages"]) == 4  # duas perguntas e duas respostas
 
 
