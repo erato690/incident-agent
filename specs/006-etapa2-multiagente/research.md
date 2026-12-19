@@ -150,6 +150,31 @@ abertos e decisões que dependem do Rafael.
   recebe os valores por parâmetro, montados na raiz de composição; os segredos ficam só no `.env` e não são
   campos de configuração; o código só da Etapa 1 fica fora porque sai na Phase 9.
 
+### R10. Escolha entre componentes falsos e reais
+
+- **Contexto**: o notebook decide célula a célula se usa o modelo falso ou o real e importa os falsos de
+  `tests/`. Surgiu a ideia de uma chave `llm.mode` no `config.yml` e de padrões para escolher a família de
+  componentes. Um debate entre três posições, com base no código, comparou as opções.
+- **Opções**:
+  - A. Facade, Abstract Factory e interfaces (`Protocol`) por componente; Adapter só onde há conversão de
+    verdade. De 6 a 10 horas.
+  - B. Facade, Factory e um Adapter tipado por componente real de `entry.py`, isolando o formato do
+    LangChain (dict de entrada com histórico em `BaseMessage`) e traduzindo as exceções do provedor, hoje
+    pegas por `except Exception`, para um erro de domínio. De 6 a 12 horas.
+  - C. Uma função `build_components(settings)` devolvendo as peças, sem Facade nem interfaces. De 2 a 3
+    horas.
+  - D. Não mexer na estrutura agora.
+- **Decisão (Rafael, 2026-12-19)**: D. Só o exemplo do ataque em dois turnos do notebook é corrigido, com o
+  guardrail de entrada e o Router falsos.
+- **Motivo**: o ganho é pequeno perto do que falta até a entrega (A2A, streaming, avaliação, relatório,
+  vídeo), e `entry.py` e `graph.py` estão com testes verdes. A parte 5 da rubrica pede padrões de
+  coordenação, que o grafo já tem, e não padrões GoF. O Facade nasce na Phase 7, quando a CLI e a interface
+  web precisarem de um ponto de entrada. A interface (`Protocol`) entra no Testador na Phase 6, onde há duas
+  implementações reais (LangGraph e ADK). Os Adapters tipados da opção B ficam como melhoria conhecida para
+  depois da entrega. Um modelo local pelo Ollama também foi considerado e ficou de fora: não está entre as
+  peças permitidas da constituição, não é determinístico e não substitui os falsos, que existem para o
+  notebook e os testes rodarem iguais sem nada instalado.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook
