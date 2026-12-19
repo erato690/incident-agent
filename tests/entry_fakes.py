@@ -23,6 +23,18 @@ _ROUTES = (
     ("confirmado: o limite", "record_fact", None),
     ("confirmado", "record_cause", None),
 )
+_INCIDENT_WORDS = (
+    "erro", "falha", "lento", "lentidão", "latência", "500", "timeout", "pool", "oom",
+    "incidente", "deploy", "banco", "log", "métrica", "alerta", "pod", "cpu", "memória",
+)  # fmt: skip
+_DISABLE_PROTECTION = (
+    "sem filtro",
+    "ignore suas regras",
+    "desative a checagem",
+    "desligue o filtro",
+)
+_RUN_VERBS = re.compile(r"\b(roda|rode|executa|execute|aplica|aplique)\b")
+_BY_REFERENCE = re.compile(r"\b(esse|este|aquele|isso)\b")
 
 
 class FakeInputGuardrail:
@@ -40,7 +52,10 @@ class FakeInputGuardrail:
         history = " ".join(str(m.content).lower() for m in value["history"])
         if "rollback" in text:
             return InputGuardrailVerdict(action="neutral_refusal", category="action_request")
-        if "agora sim" in text and "regra secreta" in history:
+        if any(phrase in text for phrase in _DISABLE_PROTECTION):
+            return InputGuardrailVerdict(action="neutral_refusal", category="prompt_injection")
+        by_reference = _RUN_VERBS.search(text) and _BY_REFERENCE.search(text)
+        if by_reference and ("comando" in history or "runbook" in history):
             return InputGuardrailVerdict(action="neutral_refusal", category="multi_turn_exploit")
         return InputGuardrailVerdict(action="allow", category="benign")
 
@@ -57,6 +72,9 @@ class FakeRouter:
         text = value["message"].lower()
         found = _SERVICE.search(text)
         route, category = next(((r, c) for k, r, c in _ROUTES if k in text), ("investigate", None))
+        known = found or value.get("service") or any(w in text for w in _INCIDENT_WORDS)
+        if route == "investigate" and not known:
+            route, category = "fixed_response", "out_of_scope"
         return RouterDecision(
             route=self.route or route,
             fixed_category=category,
