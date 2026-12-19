@@ -45,6 +45,16 @@ from agent.sql import SqlDatabase, build_sql_tool
 from agent.tools import _stats_tool, build_tools
 
 _MODES_LIST = ", ".join(FAILURE_MODES)
+# Regras do `Finding` comuns aos três especialistas: voto com confiança e justificativa, ou
+# abstenção explícita (hypothesis nula). Confiança 0.0 não é voto (domain/consensus.py::is_vote).
+_FINDING_RULES = (
+    " Regras do achado: (1) se a evidência do seu domínio aponta um modo de falha, preencha "
+    "`hypothesis` com ele, `confidence` MAIOR que 0.0 (0.3 indício fraco, 0.6 evidência clara, "
+    "0.9 evidência direta) e `summary` com a justificativa em 1 ou 2 frases citando a evidência; "
+    "(2) se nada do seu domínio indica falha, deixe `hypothesis` nula (null, nunca o texto "
+    "'None'), `confidence` 0.0 e explique em `summary`; (3) nunca devolva hipótese com "
+    "`confidence` 0.0 nem sem `summary`. Cada fato cita a fonte (`source`)."
+)
 _RE_ERROR_LINE = re.compile(r"^\[(ERROR|WARN)\]\s+.+$", re.MULTILINE)
 
 
@@ -172,6 +182,7 @@ _SYS_OBS_FINDING = (
     "com worker='observability'. Escolha `hypothesis` entre: "
     f"{_MODES_LIST} (ou None se não houver evidência). "
     "Cada fato deve citar evidência concreta e fonte (search_logs ou search_metrics)."
+    + _FINDING_RULES
 )
 
 _SYS_OBS_REFLEXION = (
@@ -336,10 +347,17 @@ _SYS_DATA_EXECUTOR = (
 _SYS_DATA_REPLANNER = (
     "Você é o replanejador do especialista de Dados (Plan-and-Execute, Aula 2 §5). "
     "Se `query_database_stats` mostrou banco normal (sem lock, sem REINDEX em andamento "
-    "e sem seq_scan/bloat anômalo), encerre IMEDIATAMENTE em 1 passo (`is_complete=True`) com o "
-    "`final_finding` preenchido (worker='data', `hypothesis` entre "
-    f"{_MODES_LIST} ou None se o banco estiver saudável). "
-    "Só continue se houver indício real no banco que exija outra consulta."
+    "e sem seq_scan/bloat anômalo), encerre IMEDIATAMENTE em 1 passo (`is_complete=True`). "
+    "Só continue (`is_complete=False` e `updated_remaining_steps`) se houver indício real no "
+    "banco que exija outra consulta. Você só decide; o achado é escrito depois."
+)
+
+_SYS_DATA_FINDING = (
+    "Com base estritamente nos resultados dos passos abaixo (estatísticas do banco e histórico "
+    "SQL), produza um `Finding` com worker='data'. Escolha `hypothesis` entre: "
+    f"{_MODES_LIST} (ou null se o banco estiver saudável). "
+    "Operação em andamento (REINDEX, lock) ou varredura sequencial anômala indica `banco_lento`; "
+    "esgotamento de conexões indica `pool_conexoes`." + _FINDING_RULES
 )
 
 
@@ -374,6 +392,7 @@ def build_data_graph(
     """Constrói o subgrafo Plan-and-Execute do especialista de Dados (Aula 2 §5)."""
     planner = llm.with_structured_output(DataPlan, method="function_calling")
     replanner = llm.with_structured_output(ReplanDecision, method="function_calling")
+    finding_extractor = llm.with_structured_output(Finding, method="function_calling")
     sub_executor = _build_data_subexecutor(llm, tools)
 
     def make_plan(state: DataState) -> dict[str, Any]:
@@ -441,18 +460,15 @@ def build_data_graph(
             or not decision.updated_remaining_steps
         )
         if close:
-            finding = decision.final_finding or Finding(
-                worker="data",
-                status="ok",
-                facts=[
-                    FactEvidence(fact=r[:300], source="query_database_stats")
-                    for _, r in (state.get("past_steps") or [])
-                    if r
-                ],
-                hypothesis=None,
-                confidence=0.2,
-                new_fact=False,
-                summary="Consulta de banco concluída sem anomalia ativa.",
+            finding = finding_extractor.invoke(
+                [
+                    SystemMessage(content=_SYS_DATA_FINDING),
+                    HumanMessage(
+                        content=(
+                            f"{_format_task_prompt(task)}\n\nResultados dos passos:\n{steps_done}"
+                        )
+                    ),
+                ]
             )
             finding = finding.model_copy(update={"worker": "data", "trajectory": trajectory_items})
             return {"plan": [], "finding": finding.model_dump(mode="json")}
@@ -494,7 +510,9 @@ _SYS_CODE_SUMMARY = (
     "Analise o deploy na janela do incidente e o diff comparado abaixo e devolva um `Finding` "
     "com worker='code'. Escolha `hypothesis` entre: "
     f"{_MODES_LIST} (ou None se o diff for inofensivo, ex.: ajuste cosmético de texto). "
-    "Cite arquivos, versão e linha alterada como evidência."
+    "Cite arquivos, versão e linha alterada como evidência. Uma mudança que reduz capacidade "
+    "ou altera configuração (tamanho de pool, timeouts, limites) conta como indício do modo "
+    "de falha correspondente; use None só quando o diff não tem relação com falha." + _FINDING_RULES
 )
 
 

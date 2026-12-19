@@ -98,11 +98,19 @@ def decide_consensus(scoreboard: ConsensusScoreboard, round_number: int) -> Cons
     return ConsensusDecision(outcome="tied", scoreboard=board)
 
 
-def has_votes(findings: list[dict[str, Any]], rejected: list[str] | None = None) -> bool:
-    """Há achado válido com hipótese não reprovada (senão o consenso não tem o que contar)."""
-    return any(
-        f.get("status", "ok") == "ok"
-        and f.get("hypothesis")
-        and f["hypothesis"] not in (rejected or [])
-        for f in findings
+def is_vote(finding: dict[str, Any], rejected: list[str] | None = None) -> bool:
+    """Achado que conta como voto: válido, com hipótese não reprovada e confiança acima de zero.
+
+    Confiança 0.0 é abstenção: o especialista não sustenta a hipótese que citou.
+    """
+    return bool(
+        finding.get("status", "ok") == "ok"
+        and finding.get("hypothesis")
+        and finding["hypothesis"] not in (rejected or [])
+        and finding.get("confidence", 0.0) > 0
     )
+
+
+def has_votes(findings: list[dict[str, Any]], rejected: list[str] | None = None) -> bool:
+    """Há achado que conta como voto (senão o consenso não tem o que contar)."""
+    return any(is_vote(f, rejected) for f in findings)

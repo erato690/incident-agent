@@ -329,7 +329,7 @@ def test_only_rejected_votes_left_goes_inconclusive() -> None:
         synth=synth,
     )
     result = graph.invoke(initial_state("pedidos-api"))
-    assert result["tester_verdict"]["verdict"] == "unverifiable"
+    assert result["tester_verdict"]["verdict"] == "rejected"
     assert result["analysis"]["cause_status"] == "inconclusive"
 
 
@@ -360,3 +360,27 @@ def test_execute_runs_only_the_first_tool_call() -> None:
     assert update["round_number"] == 3
     assert update["executed_specialists"] == ["data"]
     assert specialists.tasks["code"] == []
+
+
+def test_single_rejected_hypothesis_keeps_rejection_and_pauses() -> None:
+    """Única hipótese reprovada: o veredito segue `rejected`, não vira "sem hipótese"."""
+    specialists = FakeSpecialists(
+        {name: [finding(name, "pool_conexoes", 0.8)] for name in ("observability", "data", "code")}
+    )
+    wrong = FalsifiableCheck(
+        description_text="no such log",
+        kind="log_contains",
+        service="pedidos-api",
+        target="texto que não existe",
+    )
+    planner = FakePlanner({"pool_conexoes": [wrong]})
+    graph = build_graph(
+        "pool_esgotado", specialists, FakeSupervisor(OBS, None, DATA, None), planner
+    )
+    result = graph.invoke(initial_state("pedidos-api"))
+    verdict = result["tester_verdict"]
+    assert verdict["verdict"] == "rejected"
+    assert "pool_conexoes" in verdict["gap"]
+    assert result["rejected_hypotheses"] == ["pool_conexoes"]
+    assert result["tester_rejections"] == 2
+    assert result["analysis"]["cause_status"] == "inconclusive"

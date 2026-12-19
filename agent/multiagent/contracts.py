@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from agent.schemas import TrajectoryStep
 
@@ -128,6 +128,14 @@ class Finding(BaseModel):
         description="Passos de ferramentas internas preservados para auditoria e post-mortem.",
     )
 
+    @field_validator("hypothesis", mode="before")
+    @classmethod
+    def _no_hypothesis_text_is_none(cls, value: Any) -> Any:
+        """Modelos pequenos escrevem 'None'/'null' como texto; isso é abstenção, não um modo."""
+        if isinstance(value, str) and value.strip().lower() in {"", "none", "null"}:
+            return None
+        return value
+
 
 class MessageEnvelope(BaseModel):
     """Envelope explícito de cooperação entre agentes (Aula 3 §4.1 / Rubrica 2.4)."""
@@ -162,7 +170,6 @@ class ReplanDecision(BaseModel):
         description="True para encerrar (inclusive em 1 passo quando o banco estiver normal)."
     )
     updated_remaining_steps: list[str] = Field(default_factory=list)
-    final_finding: Finding | None = None
 
 
 class ReviewedVote(BaseModel):

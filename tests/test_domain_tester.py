@@ -3,7 +3,14 @@
 import pytest
 
 from agent.multiagent.contracts import CheckResult, ChecksPlan, FalsifiableCheck, TesterResult
-from agent.multiagent.domain.tester import derive_verdict, pick_result, run_checks
+from agent.multiagent.domain.tester import (
+    derive_verdict,
+    no_hypothesis_result,
+    pick_result,
+    prune_plan,
+    run_checks,
+    run_pruned_checks,
+)
 from agent.shop import ShopSource
 
 
@@ -202,3 +209,88 @@ def test_pick_result_prefers_unverifiable_over_rejected():
 def test_pick_result_all_rejected_takes_first():
     results = [_verdict("rejected", "rate_limit"), _verdict("rejected", "certificado")]
     assert pick_result(results).hypothesis == "rate_limit"
+
+
+# --- prune_plan e resultado sem hipótese ----------------------------------------------------
+
+
+def test_prune_drops_unknown_metric_and_database_check_of_service_without_tables(
+    gateway: ShopSource,
+) -> None:
+    invented = _check("metric_above", service="pagamentos-api", target="latencia_media")
+    no_db = _check("anomalous_database", service="pagamentos-api")
+    real = _check("log_contains", service="pagamentos-api", target="HTTP 503")
+    kept, dropped = prune_plan(_plan(invented, no_db, real), gateway)
+    assert kept == [real]
+    assert dropped == [invented.description_text, no_db.description_text]
+
+
+def test_prune_keeps_real_metric_untestable_and_code_checks(slow_db: ShopSource) -> None:
+    checks = [
+        _check("metric_above", service="pedidos-api", target="latencia_p95", threshold=1),
+        _check("deploy_before_symptom", service="pedidos-api"),
+        _check("diff_contains", service="pedidos-api", target="x"),
+        _check("untestable"),
+    ]
+    kept, dropped = prune_plan(_plan(*checks, hypothesis="deploy_com_bug"), slow_db)
+    assert kept == checks
+    assert dropped == []
+
+
+def test_database_anomaly_check_only_judges_banco_lento(slow_db: ShopSource) -> None:
+    check = _check("anomalous_database", service="pedidos-api")
+    assert prune_plan(_plan(check, hypothesis="banco_lento"), slow_db)[0] == [check]
+    assert prune_plan(_plan(check, hypothesis="pool_conexoes"), slow_db)[0] == []
+
+
+def test_prune_drops_metric_check_without_target(gateway: ShopSource) -> None:
+    nameless = _check("metric_above", service="pagamentos-api", threshold=5000)
+    kept, dropped = prune_plan(_plan(nameless, hypothesis="dependencia_externa"), gateway)
+    assert kept == [] and dropped == [nameless.description_text]
+
+
+def test_deploy_and_diff_checks_do_not_judge_non_code_hypotheses(slow_db: ShopSource) -> None:
+    deploy = _check("deploy_before_symptom", service="pedidos-api")
+    diff = _check("diff_contains", service="pedidos-api", target="x")
+    real = _check("anomalous_database", service="pedidos-api")
+    result = run_pruned_checks(_plan(deploy, diff, real, hypothesis="banco_lento"), slow_db)
+    assert [c.kind for c in result.checks] == ["anomalous_database"]
+    assert result.verdict == "approved"
+
+
+def test_pruned_run_ignores_invented_checks_and_approves(gateway: ShopSource) -> None:
+    invented = _check("metric_above", service="pagamentos-api", target="latencia_media")
+    real = _check("log_contains", service="pagamentos-api", target="HTTP 503")
+    result = run_pruned_checks(_plan(invented, real, hypothesis="dependencia_externa"), gateway)
+    assert result.verdict == "approved"
+    assert len(result.checks) == 1
+
+
+def test_pruned_run_with_nothing_left_is_unverifiable_with_gap(gateway: ShopSource) -> None:
+    invented = _check("anomalous_database", service="pagamentos-api")
+    result = run_pruned_checks(_plan(invented), gateway)
+    assert result.verdict == "unverifiable"
+    assert result.checks == []
+    assert invented.description_text in (result.gap or "")
+
+
+def test_no_hypothesis_without_rejections_is_unverifiable() -> None:
+    result = no_hypothesis_result([])
+    assert result.verdict == "unverifiable"
+    assert result.hypothesis is None
+
+
+def test_no_hypothesis_after_rejections_stays_rejected() -> None:
+    result = no_hypothesis_result(["pool_conexoes"])
+    assert result.verdict == "rejected"
+    assert "pool_conexoes" in (result.gap or "")
+
+
+def test_no_hypothesis_keeps_checks_and_gap_of_previous_rejection() -> None:
+    previous = TesterResult(
+        hypothesis="pool_conexoes", verdict="rejected", checks=[_result("failed")], gap="falhou x"
+    )
+    result = no_hypothesis_result(["pool_conexoes"], previous)
+    assert result.verdict == "rejected"
+    assert result.checks == previous.checks
+    assert "falhou x" in (result.gap or "") and "pool_conexoes" in (result.gap or "")

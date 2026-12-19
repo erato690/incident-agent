@@ -356,13 +356,8 @@ def test_data_specialist_plan_and_execute_closes_in_1_step_when_healthy():
                     ]
                 )
             ],
-            ReplanDecision: [
-                ReplanDecision(
-                    is_complete=True,
-                    updated_remaining_steps=[],
-                    final_finding=healthy_finding,
-                )
-            ],
+            ReplanDecision: [ReplanDecision(is_complete=True, updated_remaining_steps=[])],
+            Finding: [healthy_finding],
         },
     )
 
@@ -428,3 +423,49 @@ def test_build_specialists_agent_tools_integrates_all_three():
     assert env.status == "done"
     assert found_finding.status == "ok"
     assert found_finding.hypothesis is None
+
+
+def test_finding_text_none_hypothesis_is_abstention():
+    for text in ("None", "none", "null", ""):
+        assert Finding(worker="data", hypothesis=text).hypothesis is None
+
+
+def test_data_specialist_extracts_vote_with_justification_after_plan():
+    source = ShopSource.recorded("pool_esgotado")
+    tools = build_tools_by_domain(source, sql_database=SqlDatabase(DEFAULT_DB_PATH))["data"]
+    voted = Finding(
+        worker="data",
+        facts=[FactEvidence(fact="conexoes_db no limite", source="query_database_stats")],
+        hypothesis="pool_conexoes",
+        confidence=0.7,
+        new_fact=True,
+        summary="Conexões do banco no teto.",
+    )
+    llm = _FakeLLM(
+        tool_responses=[AIMessage(content="Conexões no teto.")],
+        structured_responses={
+            DataPlan: [DataPlan(steps=["Consultar estatísticas do banco"])],
+            ReplanDecision: [ReplanDecision(is_complete=True)],
+            Finding: [voted],
+        },
+    )
+    graph = build_data_graph(llm, tools, max_steps=3)
+    res = graph.invoke(
+        {"task": Task(worker="data", goal="Checar banco", service="pedidos-api").model_dump()}
+    )
+    found = Finding.model_validate(res["finding"])
+    assert (found.hypothesis, found.confidence) == ("pool_conexoes", 0.7)
+    assert found.summary
+    prompt = llm._structured[Finding].calls[0][-1].content
+    assert "Conexões no teto." in prompt
+
+
+def test_specialist_finding_prompts_demand_confidence_and_justification():
+    from agent.multiagent.adapters.langgraph import specialists
+
+    for text in (
+        specialists._SYS_OBS_FINDING,
+        specialists._SYS_DATA_FINDING,
+        specialists._SYS_CODE_SUMMARY,
+    ):
+        assert "MAIOR que 0.0" in text and "`summary`" in text and "'None'" in text

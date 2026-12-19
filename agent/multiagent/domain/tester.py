@@ -14,7 +14,8 @@ from agent.multiagent.contracts import (
     TesterResult,
     TesterVerdict,
 )
-from agent.shop import ShopError, ShopSource
+from agent.multiagent.domain.consensus import DOMAIN_AUTHORITY
+from agent.shop import METRICS, ShopError, ShopSource
 
 # Devolve o diff do serviço (texto) ou None quando não há diff disponível.
 DiffSource = Callable[[str | None], str | None]
@@ -172,3 +173,68 @@ def pick_result(results: list[TesterResult]) -> TesterResult:
             if item.verdict == verdict:
                 return item
     return results[0]
+
+
+def no_hypothesis_result(rejected: list[str], previous: TesterResult | None = None) -> TesterResult:
+    """Resultado quando não sobrou hipótese para testar.
+
+    Com hipóteses já reprovadas, a reprovação continua valendo (`rejected`), com as checagens e a
+    lacuna do veredito anterior; sem nenhuma, não há o que verificar (`unverifiable`).
+    """
+    if not rejected:
+        return TesterResult(verdict="unverifiable", gap="Testador sem hipótese para verificar.")
+    gap = f"Todas as hipóteses votadas foram reprovadas pelo Testador: {', '.join(rejected)}."
+    if previous is not None and previous.verdict == "rejected":
+        return TesterResult(
+            verdict="rejected", checks=previous.checks, gap=f"{gap} {previous.gap or ''}".strip()
+        )
+    return TesterResult(verdict="rejected", gap=gap)
+
+
+CODE_HYPOTHESES = DOMAIN_AUTHORITY["code"]
+
+
+def _answerable(check: FalsifiableCheck, source: ShopSource, hypothesis: str) -> bool:
+    """Falso só para erro do plano: métrica que não existe, serviço sem banco, ou checagem de
+    deploy/diff para uma hipótese que não é de código (um deploy não a confirma nem a refuta)."""
+    if check.kind in ("deploy_before_symptom", "diff_contains"):
+        return hypothesis in CODE_HYPOTHESES
+    if check.kind == "metric_above":
+        return check.target in METRICS
+    if check.kind == "anomalous_database":
+        if hypothesis != "banco_lento":
+            return False
+        try:
+            return bool(check.service and source.database_stats(check.service)["tabelas"])
+        except ShopError:
+            return True
+    return True
+
+
+def prune_plan(plan: ChecksPlan, source: ShopSource) -> tuple[list[FalsifiableCheck], list[str]]:
+    """Separa as checagens que os dados podem responder das que o Testador inventou.
+
+    Métrica fora do catálogo, `anomalous_database` (só vale para `banco_lento`, e para serviço com
+    tabelas) e checagem de deploy ou diff para hipótese que não é de código não dizem nada sobre
+    a hipótese: um banco saudável é o esperado quando o pool da aplicação esgota; descartá-las evita
+    reprovar ou deixar não verificável só por erro do plano (um deploy que apenas coincide com o
+    sintoma não refuta `banco_lento`). Devolve as mantidas e as descrições das descartadas.
+    `untestable` fica: é a lacuna real.
+    """
+    answerable = [_answerable(check, source, plan.hypothesis) for check in plan.checks]
+    kept = [check for check, ok in zip(plan.checks, answerable, strict=True) if ok]
+    dropped = [
+        check.description_text for check, ok in zip(plan.checks, answerable, strict=True) if not ok
+    ]
+    return kept, dropped
+
+
+def run_pruned_checks(
+    plan: ChecksPlan, source: ShopSource, diff_source: DiffSource | None = None
+) -> TesterResult:
+    """`run_checks` depois de `prune_plan`; sem checagem restante, não verificável com a lacuna."""
+    kept, dropped = prune_plan(plan, source)
+    if not kept:
+        gap = "Nenhuma checagem do plano pôde ser respondida com os dados: " + "; ".join(dropped)
+        return TesterResult(hypothesis=plan.hypothesis, verdict="unverifiable", gap=gap)
+    return run_checks(plan.model_copy(update={"checks": kept}), source, diff_source)

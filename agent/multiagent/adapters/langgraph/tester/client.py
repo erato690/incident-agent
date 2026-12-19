@@ -7,7 +7,7 @@ from typing import Any
 
 from agent.multiagent.adapters.langgraph.tester.graph import build_tester_graph, verify_hypothesis
 from agent.multiagent.contracts import FailureMode, TesterResult
-from agent.multiagent.domain.tester import DiffSource, pick_result
+from agent.multiagent.domain.tester import DiffSource, no_hypothesis_result, pick_result
 from agent.shop import ShopSource
 
 
@@ -24,6 +24,17 @@ def _merge_rejected(state: dict[str, Any], rejected: list[str]) -> list[str]:
     return list(dict.fromkeys([*state.get("rejected_hypotheses", []), *rejected]))
 
 
+def _without_hypothesis(state: dict[str, Any]) -> dict[str, Any]:
+    """Nada a testar: mantém a reprovação anterior (e a conta) em vez de fingir `unverifiable`."""
+    rejected = list(state.get("rejected_hypotheses", []))
+    previous = state.get("tester_verdict")
+    chosen = no_hypothesis_result(rejected, TesterResult(**previous) if previous else None)
+    update: dict[str, Any] = {"tester_verdict": chosen.model_dump()}
+    if chosen.verdict == "rejected":
+        update["tester_rejections"] = state.get("tester_rejections", 0) + 1
+    return update
+
+
 def build_local_tester(
     llm: Any, source: ShopSource, diff_source: DiffSource | None = None
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
@@ -33,9 +44,7 @@ def build_local_tester(
     def local_tester(state: dict[str, Any]) -> dict[str, Any]:
         hypotheses = hypotheses_to_test(state)
         if not hypotheses:
-            gap = "Testador sem hipótese para verificar."
-            chosen = TesterResult(verdict="unverifiable", checks=[], gap=gap)
-            return {"tester_verdict": chosen.model_dump()}
+            return _without_hypothesis(state)
         results = [
             verify_hypothesis(
                 graph, name, state.get("service"), state.get("window"), state.get("findings")

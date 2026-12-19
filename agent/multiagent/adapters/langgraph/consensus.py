@@ -12,6 +12,7 @@ from agent.multiagent.domain.consensus import (
     ConsensusScoreboard,
     calculate_scoreboard,
     decide_consensus,
+    is_vote,
 )
 
 SYSTEM_DEBATE = """You are the {specialist} specialist in an incident investigation.
@@ -28,12 +29,8 @@ State = dict[str, Any]
 def _initial_votes(
     findings: list[dict[str, Any]], rejected: list[str] | None = None
 ) -> list[ReviewedVote]:
-    """Último achado válido de cada especialista vira um voto, sem as hipóteses reprovadas."""
-    latest: dict[str, dict[str, Any]] = {}
-    for finding in findings:
-        if finding.get("status", "ok") == "ok" and finding.get("hypothesis"):
-            latest[finding["worker"]] = finding
-    latest = {w: f for w, f in latest.items() if f["hypothesis"] not in (rejected or [])}
+    """Último achado que conta como voto de cada especialista (ver `is_vote`)."""
+    latest = {f["worker"]: f for f in findings if is_vote(f, rejected)}
     return [
         ReviewedVote(
             worker=f["worker"],

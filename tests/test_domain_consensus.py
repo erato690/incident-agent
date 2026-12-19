@@ -11,6 +11,7 @@ from agent.multiagent.domain.consensus import (
     calculate_scoreboard,
     decide_consensus,
     has_votes,
+    is_vote,
 )
 
 
@@ -111,8 +112,8 @@ def test_all_zero_confidence_has_no_winner():
     assert decide_consensus(board, MAX_DEBATE_ROUNDS).outcome == "tied"
 
 
-def _finding(hypothesis, status="ok"):
-    return {"hypothesis": hypothesis, "status": status}
+def _finding(hypothesis, status="ok", confidence=0.8):
+    return {"hypothesis": hypothesis, "status": status, "confidence": confidence}
 
 
 def test_has_votes_true_with_valid_finding():
@@ -131,3 +132,9 @@ def test_has_votes_ignores_failed_findings():
 def test_has_votes_ignores_rejected_hypotheses():
     assert has_votes([_finding("banco_lento")], ["banco_lento"]) is False
     assert has_votes([_finding("banco_lento"), _finding("rate_limit")], ["banco_lento"]) is True
+
+
+def test_zero_confidence_is_abstention_not_a_vote():
+    assert is_vote(_finding("pool_conexoes", confidence=0.0)) is False
+    assert has_votes([_finding("pool_conexoes", confidence=0.0)]) is False
+    assert has_votes([_finding("pool_conexoes", confidence=0.0), _finding("rate_limit")]) is True

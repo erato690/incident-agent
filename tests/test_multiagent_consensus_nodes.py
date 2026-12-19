@@ -134,3 +134,13 @@ def test_evaluate_ties_after_five_rounds():
         state |= evaluate(state)
     assert state["consensus"]["outcome"] == "tied"
     assert set(state["consensus"]["scoreboard"]["tied"]) == {"pool_conexoes", "deploy_com_bug"}
+
+
+def test_evaluate_ignores_zero_confidence_findings():
+    findings = [
+        {"worker": "data", "hypothesis": "banco_lento", "confidence": 0.0, "summary": ""},
+        {"worker": "code", "hypothesis": "pool_conexoes", "confidence": 0.6, "summary": "diff"},
+    ]
+    out = evaluate({"findings": findings})
+    votes = out["consensus"]["scoreboard"]["rounds"][0]["votes"]
+    assert [v["worker"] for v in votes] == ["code"]

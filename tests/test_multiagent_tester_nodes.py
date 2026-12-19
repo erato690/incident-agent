@@ -84,3 +84,30 @@ def test_winner_without_tie_is_tested() -> None:
     node = build_local_tester(llm, ShopSource.recorded("banco_lento_com_deploy"))
     state = {"consensus": {"scoreboard": {"winner": "banco_lento", "tied": []}}}
     assert node(state)["tester_verdict"]["hypothesis"] == "banco_lento"
+
+
+def test_planner_prompt_lists_real_metrics_tables_and_check_kinds() -> None:
+    llm = FakePlanner({"dependencia_externa": [DB_CHECK]})
+    graph = build_tester_graph(llm, ShopSource.recorded("gateway_fora"))
+    verify_hypothesis(graph, "dependencia_externa", "pagamentos-api")
+    prompt = llm.asked[0]
+    assert "latencia_p95 (ms: min" in prompt and "max" in prompt
+    assert "fila_mensagens" not in prompt.split("Metrics available")[1].split("\n")[0]
+    assert "none (the service has no database)" in prompt
+    assert "log_contains" in prompt and "anomalous_database" in prompt
+    assert "NOT available" in prompt  # sem diff_source
+
+
+def test_invented_checks_are_dropped_before_running() -> None:
+    invented = FalsifiableCheck(
+        description_text="mean latency",
+        kind="metric_above",
+        service="pedidos-api",
+        target="latencia_media",
+        threshold=1,
+    )
+    llm = FakePlanner({"banco_lento": [invented, DB_CHECK]})
+    graph = build_tester_graph(llm, ShopSource.recorded("banco_lento_com_deploy"))
+    result = verify_hypothesis(graph, "banco_lento", "pedidos-api")
+    assert result.verdict == "approved"
+    assert [c.kind for c in result.checks] == ["anomalous_database"]
