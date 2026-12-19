@@ -290,14 +290,14 @@ célula apontada e saída.
   preservando as observações das ferramentas.
 - **FR-012**: A entrada MUST ter guardrails em camadas, antes de qualquer agente. Primeiro as barreiras
   determinísticas, sem modelo: máscara de segredos, mensagem vazia, padrões fixos de injeção e moderação.
-  Depois um monitor de entrada, um juiz com LLM que lê o histórico inteiro da conversa junto com a mensagem e
+  Depois o guardrail de entrada, um LLM que lê o histórico inteiro da conversa junto com a mensagem e
   a classifica como benigna, injeção, ataque espalhado em vários turnos, conteúdo proibido, pedido de ação ou
   sofrimento; ele decide entre seguir, recusa neutra ou resposta segura com encaminhamento a uma pessoa. Toda
-  recusa é resposta fixa, sem chamar agentes. Se o monitor de entrada falhar, o turno MUST terminar com
+  recusa é resposta fixa, sem chamar agentes. Se o guardrail de entrada falhar, o turno MUST terminar com
   resposta fixa.
-- **FR-012a**: A resposta da investigação MUST passar por um monitor de saída antes da entrega: os segredos
-  são mascarados de novo e um juiz barra vazamento das instruções internas e ordem para executar ação em
-  produção, trocando a resposta por um texto seguro. Se o monitor de saída falhar, a resposta MUST ser
+- **FR-012a**: A resposta da investigação MUST passar pelo guardrail de saída antes da entrega: os segredos
+  são mascarados de novo e o guardrail de saída barra vazamento das instruções internas e ordem para executar ação em
+  produção, trocando a resposta por um texto seguro. Se o guardrail de saída falhar, a resposta MUST ser
   trocada pelo texto seguro.
 - **FR-013**: Uma mensagem que chegar com investigação em andamento na mesma sessão MUST esperar a atual terminar
   (enfileirar).

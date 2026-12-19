@@ -1,5 +1,5 @@
 """Regras dos guardrails (domínio, Python puro): padrões fixos de injeção, texto fixo do veredito
-do juiz de entrada e checagem fixa de vazamento das instruções internas na saída."""
+do guardrail de entrada e checagem fixa de vazamento das instruções internas na saída."""
 
 import re
 import unicodedata
@@ -67,7 +67,7 @@ def matches_injection(text: str) -> bool:
 
 
 def input_fixed_category(action: str, category: str) -> str | None:
-    """Texto fixo do veredito do juiz de entrada; `None` só para `allow` com `benign`.
+    """Texto fixo do veredito do guardrail de entrada; `None` só para `allow` com `benign`.
 
     Qualquer outra combinação barra: a categoria dá o texto, e `benign` com recusa ou escalada
     (combinação incoerente) vira a recusa neutra `out_of_scope`.

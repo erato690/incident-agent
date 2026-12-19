@@ -385,10 +385,10 @@ def build_graph(
 ):
     """Grafo do topo: barreiras, Agent Router e os caminhos de investigação, registro e
     post-mortem. `use_checkpointer=True` liga o `SqliteSaver` (modo dummy); as dependências
-    (juízes de entrada e saída, Router, moderação, investigação, memória) entram por argumento,
+    (guardrails de entrada e saída, Router, moderação, investigação, memória) entram por argumento,
     e o `llm` monta as que faltarem."""
-    judges = (input_guardrail, router, output_guardrail, investigation)
-    if llm is None and any(part is None for part in judges):
+    guardrail_parts = (input_guardrail, router, output_guardrail, investigation)
+    if llm is None and any(part is None for part in guardrail_parts):
         from agent.config import choose_llm
 
         llm = choose_llm()

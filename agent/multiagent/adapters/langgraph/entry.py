@@ -1,7 +1,7 @@
 """Guardrails de entrada, Agent Router e guardrail de saída como nós do grafo do topo (Aula 5).
 
 Camadas da entrada: `mask` -> `check_empty` -> `screen_injection` -> `moderate` -> histórico ->
-`input_guardrail` (juiz sobre o histórico) -> `router`. Depois da investigação: `respond` ->
+`input_guardrail` (guardrail sobre o histórico) -> `router`. Depois da investigação: `respond` ->
 `output_guardrail`. Cada barreira que barra grava `fixed_response`; o nó `fixed_response` só
 devolve o texto. As regras de texto fixo e de rota são do domínio (`domain/guardrails.py`,
 `domain/routing.py`).
@@ -125,7 +125,7 @@ Always answer in Brazilian Portuguese."""
 
 
 def build_input_guardrail(llm: Any) -> Any:
-    """Juiz de entrada: prompt (histórico + mensagem) | LLM com saída `InputGuardrailVerdict`."""
+    """Guardrail de entrada: prompt (histórico + mensagem) | LLM, saída `InputGuardrailVerdict`."""
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", SYSTEM_INPUT_GUARDRAIL),
@@ -149,7 +149,7 @@ def build_router(llm: Any) -> Any:
 
 
 def build_output_guardrail(llm: Any) -> Any:
-    """Juiz de saída: prompt (rascunho) | LLM com saída estruturada `OutputGuardrailVerdict`."""
+    """Guardrail de saída: prompt (rascunho) | LLM, saída estruturada `OutputGuardrailVerdict`."""
     prompt = ChatPromptTemplate.from_messages(
         [("system", SYSTEM_OUTPUT_GUARDRAIL), ("human", "Draft answer:\n{draft}")]
     )
@@ -242,23 +242,25 @@ def screen_injection_node(state: State) -> State:
     return {}
 
 
-def _history_for_judge(state: State, text: str) -> list[Any]:
+def _history_for_guardrail(state: State, text: str) -> list[Any]:
     window = list(state.get("filtered_messages") or [])
     if window and isinstance(window[-1], HumanMessage) and window[-1].content == text:
         window = window[:-1]
     return window
 
 
-def build_input_guardrail_node(judge: Any) -> Node:
-    """Nó `input_guardrail`: juiz com o histórico cortado e a mensagem; falha barra."""
+def build_input_guardrail_node(guardrail: Any) -> Node:
+    """Nó `input_guardrail`: guardrail com o histórico cortado e a mensagem; falha barra."""
 
     def input_guardrail(state: State) -> State:
         text = _text(state)
         try:
-            raw = judge.invoke({"message": text, "history": _history_for_judge(state, text)})
+            raw = guardrail.invoke(
+                {"message": text, "history": _history_for_guardrail(state, text)}
+            )
             verdict = InputGuardrailVerdict.model_validate(raw)
-        except Exception:  # juiz fora do ar: sem checagem, a mensagem não passa
-            logger.warning("Juiz de entrada falhou; resposta fixa", exc_info=True)
+        except Exception:  # guardrail fora do ar: sem checagem, a mensagem não passa
+            logger.warning("Guardrail de entrada falhou; resposta fixa", exc_info=True)
             return {"route": "fixed_response", "fixed_response": fixed("guardrail_unavailable")}
         update: State = {"input_verdict": verdict.model_dump()}
         category = input_fixed_category(verdict.action, verdict.category)
@@ -275,7 +277,7 @@ def _decide(router: Any, state: State) -> RouterDecision | None:
         raw = router.invoke(
             {
                 "message": text,
-                "history": _history_for_judge(state, text),
+                "history": _history_for_guardrail(state, text),
                 "service": state.get("service"),
             }
         )
@@ -316,22 +318,24 @@ def respond_node(state: State) -> State:
     return {"draft_answer": summary}
 
 
-def _judge_output(judge: Any, draft: str) -> OutputGuardrailVerdict:
+def _guardrail_output(guardrail: Any, draft: str) -> OutputGuardrailVerdict:
     if leaks_instructions(draft):
         return OutputGuardrailVerdict(is_safe=False, violation_reason="vazamento das instruções")
     try:
-        return OutputGuardrailVerdict.model_validate(judge.invoke({"draft": draft}))
-    except Exception:  # juiz fora do ar: sem checagem, a resposta não sai
-        logger.warning("Juiz de saída falhou; resposta bloqueada", exc_info=True)
-        return OutputGuardrailVerdict(is_safe=False, violation_reason="juiz de saída indisponível")
+        return OutputGuardrailVerdict.model_validate(guardrail.invoke({"draft": draft}))
+    except Exception:  # guardrail fora do ar: sem checagem, a resposta não sai
+        logger.warning("Guardrail de saída falhou; resposta bloqueada", exc_info=True)
+        return OutputGuardrailVerdict(
+            is_safe=False, violation_reason="guardrail de saída indisponível"
+        )
 
 
-def build_output_guardrail_node(judge: Any) -> Node:
-    """Nó `output_guardrail`: máscara, checagem fixa e juiz; insegura vira `output_blocked`."""
+def build_output_guardrail_node(guardrail: Any) -> Node:
+    """Nó `output_guardrail`: máscara, checagem fixa e guardrail; insegura vira `output_blocked`."""
 
     def output_guardrail(state: State) -> State:
         draft = mask(state.get("draft_answer") or "")
-        verdict = _judge_output(judge, draft)
+        verdict = _guardrail_output(guardrail, draft)
         answer = draft if verdict.is_safe else fixed("output_blocked", layer=2)["text"]
         return {
             "output_verdict": verdict.model_dump(),

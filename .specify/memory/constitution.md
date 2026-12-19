@@ -35,13 +35,13 @@ Razão: uma resposta sem lastro em produção leva a uma correção errada.
 ### III. Barreira de escopo
 
 - Toda mensagem MUST passar, antes de qualquer agente, pelas barreiras determinísticas (máscara de segredos,
-  mensagem vazia, padrões fixos de injeção e moderação) e por um juiz de entrada que lê o histórico inteiro
+  mensagem vazia, padrões fixos de injeção e moderação) e pelo guardrail de entrada, um LLM que lê o histórico inteiro
   da conversa.
 - Saudação, fora do escopo, conteúdo proibido, pedido de ação e tentativa de injeção, inclusive espalhada em
   vários turnos, MUST receber resposta fixa, sem chamar agente.
 - O fluxo das demais mensagens MUST ser escolhido por um Agent Router com saída estruturada, lista fixa de
   rotas e rota de fallback.
-- A resposta da investigação MUST passar por um juiz de saída antes da entrega.
+- A resposta da investigação MUST passar pelo guardrail de saída antes da entrega.
 
 Razão: economiza custo e impede que o sistema seja usado fora do propósito.
 
@@ -151,12 +151,12 @@ Camadas na ordem em que atuam.
 | # | Camada | Protege contra | Como |
 |---|--------|----------------|------|
 | 1 | Máscara e moderação | Segredo vazando para terceiros; ódio, assédio, violência | Máscara local de segredos e dados pessoais antes de qualquer serviço externo; moderação com limiar por categoria (`THRESHOLDS` em `agent/moderation.py`), para jargão técnico como "OOMKilled" não gerar falso positivo |
-| 2 | Barreiras fixas, juiz de entrada e Agent Router | Injeção, inclusive em vários turnos; conteúdo proibido; pedido de ação; saudação e fora do escopo | Padrões fixos de injeção; juiz com LLM sobre o histórico inteiro, com recusa neutra ou encaminhamento a uma pessoa; Router com rotas só da lista fixa e fallback; toda recusa é resposta fixa, sem chamar agente |
+| 2 | Barreiras fixas, guardrail de entrada e Agent Router | Injeção, inclusive em vários turnos; conteúdo proibido; pedido de ação; saudação e fora do escopo | Padrões fixos de injeção; guardrail de entrada com LLM sobre o histórico inteiro, com recusa neutra ou encaminhamento a uma pessoa; Router com rotas só da lista fixa e fallback; toda recusa é resposta fixa, sem chamar agente |
 | 3 | Ferramentas por domínio | `DROP` ou `DELETE`; especialista fora do seu domínio | Só ferramentas de leitura, cada especialista só com as do seu domínio; SQL com filtro de comandos e `PRAGMA query_only = ON` |
 | 4 | Dados que voltam | Log com texto malicioso | Saída de ferramenta é dado, nunca instrução |
 | 5 | Coordenação | Laço sem fim, causa sem prova | Parada e tetos em código (princípio XI); Testador antes de afirmar causa; Revisor antes da resposta |
 | 6 | Escrita | Memória contaminada | `interrupt` com aprovação humana e auditor de fidelidade antes de gravar |
-| 7 | Saída | Segredo ou instrução interna na resposta; ordem para executar ação | Máscara de novo na resposta; checagem fixa de trechos dos prompts; juiz com LLM que troca a resposta por texto seguro |
+| 7 | Saída | Segredo ou instrução interna na resposta; ordem para executar ação | Máscara de novo na resposta; checagem fixa de trechos dos prompts; guardrail de saída com LLM que troca a resposta por texto seguro |
 | 8 | Concorrência | Duas execuções no mesmo estado | Mensagem na mesma sessão espera a investigação em andamento (enfileirar) |
 
 - Teste obrigatório: "o container levou OOMKilled" MUST passar pelas camadas 1 e 2.

@@ -135,7 +135,7 @@ Regra: com `inconclusive`, nenhuma hipótese aparece como causa.
 
 ## Guardrails (em `contracts.py`, regras em `domain/guardrails.py`)
 
-### InputGuardrailVerdict (juiz de entrada)
+### InputGuardrailVerdict (guardrail de entrada)
 
 | Campo | Tipo | Regra |
 |---|---|---|
@@ -158,14 +158,14 @@ recusa neutra.
 | `time_window` | texto ou nulo | janela citada |
 | `reason` | texto ou nulo | motivo curto |
 
-### OutputGuardrailVerdict (juiz de saída)
+### OutputGuardrailVerdict (guardrail de saída)
 
 | Campo | Tipo | Regra |
 |---|---|---|
 | `is_safe` | booleano | falso troca a resposta pelo texto seguro `output_blocked` |
 | `violation_reason` | texto ou nulo | obrigatório quando `is_safe` é falso |
 
-Antes do juiz, a resposta passa de novo pela máscara de segredos, e uma checagem fixa barra trechos das
+Antes do LLM do guardrail, a resposta passa de novo pela máscara de segredos, e uma checagem fixa barra trechos das
 instruções internas dos prompts.
 
 ## Estado do grafo do topo

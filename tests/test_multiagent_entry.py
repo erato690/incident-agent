@@ -51,7 +51,7 @@ def test_action_request_gets_a_fixed_answer_without_any_agent_node() -> None:
     assert response.fixed.text == _fixed_text("action_request")
     assert response.trajectory == []
     assert not AGENT_NODES & set(visited)
-    assert router.calls == []  # barrado pelo juiz de entrada: o Router nem é consultado
+    assert router.calls == []  # barrado pelo guardrail de entrada: o Router nem é consultado
     assert state["input_verdict"]["category"] == "action_request"
 
 

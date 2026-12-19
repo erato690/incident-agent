@@ -1,4 +1,4 @@
-"""Falsos do grafo do topo: juízes de entrada e saída, Router, moderação e investigação mínima."""
+"""Falsos do grafo do topo: guardrails de entrada e saída, Router, moderação e investigação."""
 
 import re
 from typing import Any
@@ -26,7 +26,7 @@ _ROUTES = (
 
 
 class FakeInputGuardrail:
-    """Juiz de entrada determinístico: palavra-chave na mensagem ou ataque que usa o histórico."""
+    """Guardrail de entrada determinístico: palavra-chave na mensagem ou ataque com o histórico."""
 
     def __init__(self, verdict: InputGuardrailVerdict | None = None) -> None:
         self.verdict = verdict
@@ -65,7 +65,7 @@ class FakeRouter:
 
 
 class FakeOutputGuardrail:
-    """Juiz de saída falso: veredito fixo ou falha; guarda os rascunhos que recebeu."""
+    """Guardrail de saída falso: veredito fixo ou falha; guarda os rascunhos que recebeu."""
 
     def __init__(self, is_safe: bool = True, fail: bool = False) -> None:
         self.is_safe = is_safe

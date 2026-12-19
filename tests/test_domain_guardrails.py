@@ -1,4 +1,4 @@
-"""Regras dos guardrails (domínio): padrões de injeção, texto fixo do juiz e vazamento."""
+"""Regras dos guardrails (domínio): padrões de injeção, texto fixo do guardrail e vazamento."""
 
 import pytest
 

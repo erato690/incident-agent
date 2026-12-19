@@ -419,7 +419,7 @@ class RouterDecision(BaseModel):
 
 
 class InputGuardrailVerdict(BaseModel):
-    """Veredito do juiz de entrada (Aula 5): ação, categoria e motivo curto."""
+    """Veredito do guardrail de entrada (Aula 5): ação, categoria e motivo curto."""
 
     action: Literal["allow", "neutral_refusal", "escalate"]
     category: Literal[
@@ -434,7 +434,7 @@ class InputGuardrailVerdict(BaseModel):
 
 
 class OutputGuardrailVerdict(BaseModel):
-    """Veredito do juiz de saída: a resposta é segura ou viola uma regra."""
+    """Veredito do guardrail de saída: a resposta é segura ou viola uma regra."""
 
     is_safe: bool
     violation_reason: str | None = Field(

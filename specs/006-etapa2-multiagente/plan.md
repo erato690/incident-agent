@@ -49,7 +49,7 @@ investigação; prazo 2026-12-21 23:59.
 |---|---|---|
 | I Só leitura | Especialistas e Testador só com ferramentas de leitura; escrita só no nó Registrador | OK |
 | II Evidência | `Finding` com fato e fonte; Testador antes de afirmar; Revisor antes da resposta; `cause_status` na análise | OK |
-| III Barreira | Barreiras determinísticas, juiz de entrada e Router como nós antes de qualquer agente; juiz de saída antes da resposta | OK |
+| III Barreira | Barreiras determinísticas, guardrail de entrada e Router como nós antes de qualquer agente; guardrail de saída antes da resposta | OK |
 | IV Memória | `interrupt` + auditor de fidelidade antes de gravar; `LongTermMemory` sem reconstruir; topologia sem gabarito | OK |
 | V Padrões das aulas | Todas as peças da lista da constitution; R1 escolhe a forma da Aula 6 | OK |
 | VI Modelos | `choose_llm` existente para todos os nós; `LiteLlm` no ADK com o mesmo provedor | OK |
@@ -90,7 +90,7 @@ agent/
 │   │   ├── stopping.py     # continuar coleta, completar votos, escalar, tetos
 │   │   ├── fidelity.py     # checagens do auditor de fidelidade
 │   │   ├── review.py       # status da causa e regras da análise final
-│   │   └── guardrails.py   # padrões fixos de injeção, veredito do juiz para texto fixo, checagem da saída
+│   │   └── guardrails.py   # padrões fixos de injeção, veredito do guardrail de entrada para texto fixo, checagem da saída
 │   ├── infra/              # acesso a dados, sem framework de agente
 │   │   └── topology.py     # grafo de topologia (Backstage), lê sqlite e arquivos
 │   └── adapters/
