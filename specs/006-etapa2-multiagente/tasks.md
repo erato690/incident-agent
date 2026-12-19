@@ -334,3 +334,18 @@ resposta da investigação (FR-012, FR-012a, FR-014).
 - [x] T086 [US2] Em `agent/multiagent/adapters/langgraph/entry.py`, tirar o nó `understand` e criar os nós `screen_injection` (camada 1, `matches_injection`), `input_guardrail` (guardrail com o histórico cortado e a mensagem; falha dá `guardrail_unavailable`), o Router com histórico e slots (herda o serviço da conversa) e `output_guardrail` (máscara de novo, `leaks_instructions` e guardrail; falha ou resposta insegura dá `output_blocked`); prompts em inglês terminando com "Always answer in Brazilian Portuguese", trazendo as regras de rota do prompt do NLU de `agent/prompts.py`
 - [x] T087 [US2] Em `agent/multiagent/adapters/langgraph/graph.py`, ligar `mask → check_empty → screen_injection → moderate → manage_history → input_guardrail → router` e `respond → output_guardrail → END`; no `MultiagentState`, trocar `nlu` por `input_verdict` e `output_verdict`; `build_graph` recebe `input_guardrail` e `output_guardrail` no lugar de `nlu`; em `agent/multiagent/adapters/langgraph/execution.py`, parar de preencher `nlu` no `TurnResponse`; atualizar `scripts/diagrams/draw_graphs.py` e os diagramas gerados
 - [x] T088 [US2] Atualizar as células 13 a 29 de `projeto.ipynb` (grafo do topo, rollback barrado, máscara, persistência e fila), com a voz do Rafael, para os guardrails em camadas, e acrescentar uma célula que mostra um ataque em dois turnos barrado pelo guardrail de entrada e uma resposta trocada pelo guardrail de saída
+
+---
+
+## Phase 13: Configuração em config.yml
+
+**Goal**: mover limites, modelos e caminhos para um `config.yml` versionado, lido com pydantic-settings
+(prioridade variável de ambiente, `.env`, `config.yml`, padrão do código; segredos só no `.env`), conforme
+research R9.
+
+**Independent Test**: `tests/test_settings.py` e a suíte inteira passam sem mudar nenhum comportamento.
+
+- [x] T089 Criar `agent/settings.py` (`Settings`, `load_settings`, `get_settings`, `reset_settings_cache`), `config.yml`, `tests/test_settings.py`, a fixture de isolamento em `tests/conftest.py`, as dependências `pydantic-settings` e `PyYAML` e o `.env.example` só com segredos
+- [x] T090 Ligar o domínio e a investigação: parâmetros de parada (`stopping.py`) e consenso (`consensus.py`) recebidos por parâmetro, raiz de composição em `agent/multiagent/adapters/langgraph/graph.py`, especialistas (`specialists.py`), histórico (`history.py`), gravação (`writing.py`), texto da pausa com `max_rounds`, caminhos da topologia (`infra/topology.py`) e execução (`execution.py`), com testes
+- [x] T091 [P] Ligar os módulos compartilhados: `agent/config.py` (`choose_llm`), `memory.py`, `retrieval.py`, `actions.py`, `tools.py`, `moderation.py`, `shop.py`, `github.py` e `tracing.py`, com testes
+- [x] T092 Atualizar notebook, README e docs para descrever o `config.yml` e as sobrescritas por `GRUPO__CHAVE`

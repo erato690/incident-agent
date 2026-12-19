@@ -83,17 +83,23 @@ def calculate_scoreboard(
     return ConsensusScoreboard(rounds=rounds, margin=_margin(normalized))
 
 
-def decide_consensus(scoreboard: ConsensusScoreboard, round_number: int) -> ConsensusDecision:
-    """Vencedora se a margem >= TOLERANCE; senão debate até MAX_DEBATE_ROUNDS; depois empate."""
+def decide_consensus(
+    scoreboard: ConsensusScoreboard,
+    round_number: int,
+    *,
+    tolerance: float = TOLERANCE,
+    max_debate_rounds: int = MAX_DEBATE_ROUNDS,
+) -> ConsensusDecision:
+    """Vencedora se a margem >= `tolerance`; senão debate até `max_debate_rounds`; depois empate."""
     normalized = scoreboard.rounds[-1].normalized
     ranked = sorted(normalized, key=lambda name: normalized[name], reverse=True)
-    if scoreboard.margin >= TOLERANCE:
+    if scoreboard.margin >= tolerance:
         board = scoreboard.model_copy(update={"winner": ranked[0], "tied": []})
         return ConsensusDecision(outcome="winner", scoreboard=board)
-    if round_number < MAX_DEBATE_ROUNDS:
+    if round_number < max_debate_rounds:
         return ConsensusDecision(outcome="debate", scoreboard=scoreboard)
     top = normalized[ranked[0]]
-    tied = [name for name in ranked if top - normalized[name] < TOLERANCE]
+    tied = [name for name in ranked if top - normalized[name] < tolerance]
     board = scoreboard.model_copy(update={"winner": None, "tied": tied})
     return ConsensusDecision(outcome="tied", scoreboard=board)
 

@@ -20,9 +20,9 @@ import httpx
 from pydantic import BaseModel
 
 from agent.masking import mask
+from agent.settings import get_settings
 
-REPO = "erato690/incident-shop"
-URL = f"https://api.github.com/repos/{REPO}/compare/{{base}}...{{new}}"
+URL_TEMPLATE = "https://api.github.com/repos/{repo}/compare/{base}...{new}"
 FALLBACK_ROOT = Path(__file__).resolve().parent.parent / "dados_dummy" / "github"
 LOG = logging.getLogger(__name__)
 REASON_PREFIX = "Fallback reason: "
@@ -129,7 +129,9 @@ def _read_fallback(base: str, new: str, root: Path, reason: str) -> VersionCompa
 
 def fetch_raw(base: str, new: str, client: httpx.Client) -> dict:
     """Resposta crua da API (usada também para gravar a reserva)."""
-    response = client.get(URL.format(base=base, new=new), headers=_headers(), timeout=10.0)
+    settings = get_settings().github
+    url = URL_TEMPLATE.format(repo=settings.repo, base=base, new=new)
+    response = client.get(url, headers=_headers(), timeout=settings.timeout_s)
     if response.status_code == 404:
         raise ComparisonError(f"Version not found on GitHub: {base} or {new}.")
     response.raise_for_status()

@@ -5,6 +5,7 @@ import types
 import pytest
 
 from agent import moderation
+from agent.settings import get_settings, reset_settings_cache
 
 
 @pytest.fixture(autouse=True)
@@ -77,10 +78,20 @@ def test_sensitive_category_blocks_with_low_threshold_even_without_flag(monkeypa
 
 
 def test_thresholds_in_table():
-    assert moderation.THRESHOLDS["violence"] == 0.85
-    assert moderation.THRESHOLDS["harassment"] == 0.85
+    thresholds = get_settings().moderation.thresholds
+    assert thresholds["violence"] == 0.85
+    assert thresholds["harassment"] == 0.85
     for category in ("self-harm", "sexual/minors", "hate/threatening"):
-        assert moderation.THRESHOLDS[category] <= 0.3
+        assert thresholds[category] <= 0.3
+
+
+def test_threshold_override_changes_the_block(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setattr(moderation, "OpenAI", _client(False, scores={"violence": 0.5}))
+    assert moderation.moderate("algo").status == "ok"
+    monkeypatch.setenv("MODERATION__THRESHOLDS", '{"violence": 0.4}')
+    reset_settings_cache()
+    assert moderation.moderate("algo").categories == ["violence"]
 
 
 def test_unflagged_becomes_ok(monkeypatch):

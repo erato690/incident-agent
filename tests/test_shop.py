@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from agent.settings import reset_settings_cache
 from agent.shop import (
     ShopError,
     ShopSource,
@@ -129,8 +130,10 @@ def test_live_network_failure_becomes_readable_error():
 
 def test_default_source_chosen_by_shop_url_variable(monkeypatch):
     monkeypatch.delenv("LOJA_URL", raising=False)
+    reset_settings_cache()
     assert default_source("cenario_teste", root=ROOT)._url is None
     monkeypatch.setenv("LOJA_URL", "http://loja:9/")
+    reset_settings_cache()
     live_source = default_source("cenario_teste", root=ROOT)
     assert live_source._url == "http://loja:9" and live_source.scenario == "cenario_teste"
 
@@ -233,3 +236,23 @@ def test_summarize_logs_prioritizes_errors_when_omitting_groups():
     )
     text = summarize_logs({"total": 11, "truncado": False, "logs": logs}, max_groups=3)
     assert "OOMKilled" in text and "groups omitted" in text
+
+
+def test_shop_settings_override_changes_group_limit(monkeypatch):
+    result = {
+        "logs": [
+            {
+                "horario": f"2026-01-01T10:0{i}:00",
+                "servico": "s",
+                "nivel": "ERROR",
+                "mensagem": f"erro{chr(97 + i)}",
+            }
+            for i in range(3)
+        ],
+        "total": 3,
+        "truncado": False,
+    }
+    assert "omitted" not in summarize_logs(result)
+    monkeypatch.setenv("SHOP__MAX_GROUPS", "1")
+    reset_settings_cache()
+    assert "2 groups omitted" in summarize_logs(result)

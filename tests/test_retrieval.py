@@ -17,6 +17,7 @@ from agent.retrieval import (
     search_with_score,
     split,
 )
+from agent.settings import get_settings
 from agent.tools import PREFIX
 from tests.fakes import call, script
 
@@ -103,7 +104,7 @@ def test_tool_filters_by_kind(index):
 
 
 def test_default_threshold_is_the_course_one():
-    assert retrieval.NO_COVERAGE_THRESHOLD == 1.15
+    assert get_settings().retrieval.no_coverage_threshold == 1.15
 
 
 def test_agent_calls_search_documentation(index):

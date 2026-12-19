@@ -9,6 +9,8 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from agent.multiagent.contracts import ReviewedVote, SpecialistName
 from agent.multiagent.domain.consensus import (
+    MAX_DEBATE_ROUNDS,
+    TOLERANCE,
     ConsensusScoreboard,
     calculate_scoreboard,
     decide_consensus,
@@ -49,7 +51,20 @@ def _previous_board(state: State) -> ConsensusScoreboard | None:
     return ConsensusScoreboard.model_validate(consensus["scoreboard"])
 
 
-def evaluate(state: State) -> State:
+def build_evaluate_node(
+    *, tolerance: float = TOLERANCE, max_debate_rounds: int = MAX_DEBATE_ROUNDS
+) -> Callable[[State], State]:
+    """Fábrica do nó `evaluate` com a tolerância e o teto de debate da configuração."""
+
+    def node(state: State) -> State:
+        return evaluate(state, tolerance=tolerance, max_debate_rounds=max_debate_rounds)
+
+    return node
+
+
+def evaluate(
+    state: State, *, tolerance: float = TOLERANCE, max_debate_rounds: int = MAX_DEBATE_ROUNDS
+) -> State:
     """Calcula o placar (sem LLM) e grava a decisão em `consensus`."""
     previous = _previous_board(state)
     rejected = state.get("rejected_hypotheses", [])
@@ -62,7 +77,9 @@ def evaluate(state: State) -> State:
         votes = _initial_votes(state.get("findings", []), rejected)
         previous = None
     board = calculate_scoreboard(votes, previous)
-    decision = decide_consensus(board, len(board.rounds))
+    decision = decide_consensus(
+        board, len(board.rounds), tolerance=tolerance, max_debate_rounds=max_debate_rounds
+    )
     return {"consensus": decision.model_dump(mode="json"), "debate_votes": []}
 
 

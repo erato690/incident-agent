@@ -37,6 +37,7 @@ from agent.postmortem import (
     save_postmortem,
 )
 from agent.schemas import Audit, Episode, IncidentAnalysis, SemanticFact, TrajectoryStep
+from agent.settings import get_settings
 
 State = dict[str, Any]
 Node = Callable[..., State]
@@ -137,8 +138,6 @@ def build_writer_node(memory: LongTermMemory | None, folder: Path | str) -> Node
 
 # --- gravação protegida (T040, T041, T043) -------------------------------------------------
 
-FACT_VALIDITY_DAYS = 90  # prazo de um fato na wiki antes de ser refeito pela documentação
-HISTORY_TURNS = 10
 MEMORY_OFF_TEXT = "A memória de longo prazo está desligada nesta execução; nada foi gravado."
 DRAFT_FAILED_TEXT = "Não consegui montar o registro a partir da conversa; nada foi gravado."
 NO_SERVICE_TEXT = (
@@ -202,8 +201,8 @@ _DRAFTS = {
 LlmGetter = Callable[[], Any]
 
 
-def _history_text(state: State) -> str:
-    window = list(state.get("filtered_messages") or state.get("messages") or [])[-HISTORY_TURNS:]
+def _history_text(state: State, turns: int) -> str:
+    window = list(state.get("filtered_messages") or state.get("messages") or [])[-turns:]
 
     def line(message: BaseMessage) -> str:
         who = "Engineer" if isinstance(message, HumanMessage) else "Assistant"
@@ -212,14 +211,14 @@ def _history_text(state: State) -> str:
     return "\n".join(line(m) for m in window if isinstance(m, HumanMessage | AIMessage))
 
 
-def _draft_input(state: State) -> dict[str, str]:
+def _draft_input(state: State, history_turns: int) -> dict[str, str]:
     analysis = state.get("analysis") or {}
     brief = {k: analysis.get(k) for k in ("summary", "hypotheses", "cause_status") if k in analysis}
     return {
         "message": state.get("masked_message") or "",
         "service": state.get("service") or "unknown",
         "analysis": str(brief) if brief else "none",
-        "history": _history_text(state) or "none",
+        "history": _history_text(state, history_turns) or "none",
     }
 
 
@@ -241,19 +240,24 @@ def _proposal(route: str, draft: Any, state: State) -> dict[str, Any]:
     }
 
 
-def build_record_draft_node(memory: LongTermMemory | None, llm: LlmGetter) -> Node:
+def build_record_draft_node(
+    memory: LongTermMemory | None, llm: LlmGetter, *, history_turns: int | None = None
+) -> Node:
     """Nó `record_draft` (Registrador): rascunha a proposta de gravação com saída estruturada.
 
     Sem memória configurada, ou sem serviço para uma causa, responde e encerra sem pausar.
     `llm` é uma função que devolve o modelo, para só montá-lo quando houver o que registrar.
+    `history_turns` (padrão: `Settings.history.record_turns`) é quantas mensagens recentes
+    entram no rascunho.
     """
+    turns = history_turns or get_settings().history.record_turns
 
     def record_draft(state: State) -> State:
         route = state.get("route", "record_cause")
         if memory is None:
             return _answer(MEMORY_OFF_TEXT, "record_memory_off")
         try:
-            draft = _draft_chain(route, llm()).invoke(_draft_input(state))
+            draft = _draft_chain(route, llm()).invoke(_draft_input(state, turns))
         except Exception:  # noqa: BLE001 - falha do modelo: nada é gravado
             return _answer(DRAFT_FAILED_TEXT, "record_failed")
         proposal = _proposal(route, draft, state)
@@ -360,14 +364,14 @@ def _record_cause(memory: LongTermMemory, resolver: Any, state: State, session_i
     return _answer(text + (REPLACED_TEXT if result.archived else ""), "record_done")
 
 
-def _record_fact(memory: LongTermMemory, state: State) -> State:
+def _record_fact(memory: LongTermMemory, state: State, validity_days: int) -> State:
     proposal, now = state["record_proposal"], memory.now()
     fact = SemanticFact(
         subject=proposal["subject"],
         fact=mask(proposal["fact"]),
         source="user",
         verified_at=now,
-        valid_until=now + timedelta(days=FACT_VALIDITY_DAYS),
+        valid_until=now + timedelta(days=validity_days),
         **_audit_fields(state),
     )
     memory.record_semantic_fact(fact)
@@ -375,8 +379,15 @@ def _record_fact(memory: LongTermMemory, state: State) -> State:
     return _answer(text, "record_done")
 
 
-def build_recorder_node(memory: LongTermMemory | None, resolver: LlmGetter) -> Node:
-    """Nó `recorder`: grava o episódio (com o resolvedor) ou o fato, já aprovado e auditado."""
+def build_recorder_node(
+    memory: LongTermMemory | None, resolver: LlmGetter, *, fact_validity_days: int | None = None
+) -> Node:
+    """Nó `recorder`: grava o episódio (com o resolvedor) ou o fato, já aprovado e auditado.
+
+    `fact_validity_days` (padrão: `Settings.memory.fact_validity_days`) é o prazo de um fato
+    da wiki antes de ser refeito pela documentação.
+    """
+    validity = fact_validity_days or get_settings().memory.fact_validity_days
 
     def recorder(state: State, config: RunnableConfig) -> State:
         if memory is None:  # o `record_draft` já encerra sem memória; defesa de quem monta à mão
@@ -384,7 +395,7 @@ def build_recorder_node(memory: LongTermMemory | None, resolver: LlmGetter) -> N
         session_id = config["configurable"]["thread_id"]
         try:
             if state.get("route") == "record_fact":
-                return _record_fact(memory, state)
+                return _record_fact(memory, state, validity)
             return _record_cause(memory, resolver(), state, session_id)
         except Exception:  # noqa: BLE001 - nada é gravado pela metade
             return _answer(WRITE_FAILED_TEXT, "record_failed")

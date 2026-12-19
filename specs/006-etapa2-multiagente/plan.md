@@ -19,7 +19,7 @@ camada de orquestração. O trabalho vai em cinco fatias testáveis; a primeira 
 **Language/Version**: Python 3.12 (`.venv`; o Dockerfile usa `python:3.12-slim`)
 
 **Primary Dependencies**: `langgraph`, `langgraph-checkpoint-sqlite`, `langgraph-checkpoint-postgres`,
-`langgraph-cli[inmem]`, `langsmith`, `a2a-sdk[http-server]`, `google-adk[extensions,a2a]`, mais o que já
+`pydantic-settings` e `PyYAML` (`config.yml`, research R9), `langgraph-cli[inmem]`, `langsmith`, `a2a-sdk[http-server]`, `google-adk[extensions,a2a]`, mais o que já
 existia (`langchain`, `langchain-openai`, `langchain-deepseek`, `langchain-community`, `faiss-cpu`,
 FastAPI) e `supabase` (cliente do `SupabaseVectorStore`, research R1).
 

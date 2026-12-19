@@ -40,6 +40,7 @@ from agent.multiagent.contracts import (
     Task,
 )
 from agent.schemas import TrajectoryStep
+from agent.settings import Settings, get_settings
 from agent.shop import ShopSource, _previous, summarize_deploys
 from agent.sql import SqlDatabase, build_sql_tool
 from agent.tools import _stats_tool, build_tools
@@ -57,6 +58,10 @@ _FINDING_RULES = (
     "observação traz horário (log, deploy, pico de métrica), preencha `time_of_day` do fato com "
     "ele (ex.: '14:00:07' ou '14:00:07 a 14:29:58')."
 )
+# Cortes padrão (a spec); `Settings.investigation` os sobrescreve pela raiz de composição.
+OBSERVATION_CHARS = 2000
+ERROR_CHARS = 200
+
 _RE_ERROR_LINE = re.compile(r"^\[(ERROR|WARN)\]\s+.+$", re.MULTILINE)
 
 
@@ -80,8 +85,16 @@ def build_tools_by_domain(
     return {"observability": obs, "data": data, "code": code}
 
 
-def extract_trajectory(messages: list[BaseMessage]) -> list[TrajectoryStep]:
-    """Reconstrói `TrajectoryStep` das `AIMessage(tool_calls)` e `ToolMessage` privadas."""
+def extract_trajectory(
+    messages: list[BaseMessage],
+    *,
+    observation_chars: int = OBSERVATION_CHARS,
+    error_chars: int = ERROR_CHARS,
+) -> list[TrajectoryStep]:
+    """Reconstrói `TrajectoryStep` das `AIMessage(tool_calls)` e `ToolMessage` privadas.
+
+    A observação é cortada em `observation_chars` e a mensagem de erro em `error_chars`.
+    """
     calls_by_id: dict[str, dict[str, Any]] = {}
     steps: list[TrajectoryStep] = []
     for msg in messages:
@@ -102,8 +115,8 @@ def extract_trajectory(messages: list[BaseMessage]) -> list[TrajectoryStep]:
                     arguments=meta.get("args", {}),
                     duration_ms=0,
                     size=len(content),
-                    error=content[:200] if "Tool error:" in content else None,
-                    observation=content[:2000],
+                    error=content[:error_chars] if "Tool error:" in content else None,
+                    observation=content[:observation_chars],
                 )
             )
     return steps
@@ -208,6 +221,8 @@ def build_observability_graph(
     use_reflexion: bool = True,
     max_iterations: int = 3,
     max_react_steps: int = 6,
+    observation_chars: int = OBSERVATION_CHARS,
+    error_chars: int = ERROR_CHARS,
 ):
     """Constrói o subgrafo de Observabilidade: ReAct (ToolNode/tools_condition) + Reflexion."""
     model_with_tools = llm.bind_tools(tools)
@@ -261,7 +276,9 @@ def build_observability_graph(
             update={
                 "worker": "observability",
                 "main_log_line": finding.main_log_line or extract_main_log_line(messages),
-                "trajectory": extract_trajectory(messages),
+                "trajectory": extract_trajectory(
+                    messages, observation_chars=observation_chars, error_chars=error_chars
+                ),
             }
         )
         return {
@@ -397,12 +414,15 @@ def build_data_graph(
     tools: list[BaseTool],
     *,
     max_steps: int = 3,
+    subexecutor_max_steps: int = 4,
+    observation_chars: int = OBSERVATION_CHARS,
+    error_chars: int = ERROR_CHARS,
 ):
     """Constrói o subgrafo Plan-and-Execute do especialista de Dados (Aula 2 §5)."""
     planner = llm.with_structured_output(DataPlan, method="function_calling")
     replanner = llm.with_structured_output(ReplanDecision, method="function_calling")
     finding_extractor = llm.with_structured_output(Finding, method="function_calling")
-    sub_executor = _build_data_subexecutor(llm, tools)
+    sub_executor = _build_data_subexecutor(llm, tools, subexecutor_max_steps)
 
     def make_plan(state: DataState) -> dict[str, Any]:
         task = Task.model_validate(state["task"])
@@ -434,7 +454,12 @@ def build_data_graph(
         msgs = list(output_value["messages"])
         last_item = msgs[-1].content if msgs else ""
         summary = last_item if isinstance(last_item, str) else str(last_item)
-        trajectory_steps = [p.model_dump(mode="json") for p in extract_trajectory(msgs)]
+        trajectory_steps = [
+            p.model_dump(mode="json")
+            for p in extract_trajectory(
+                msgs, observation_chars=observation_chars, error_chars=error_chars
+            )
+        ]
         return {
             "past_steps": [(step, summary)],
             "trajectory": trajectory_steps,
@@ -529,6 +554,7 @@ def build_code_graph(
     llm: Any,
     source: ShopSource,
     github: Callable[[str, str], VersionComparison] = compare_on_github,
+    observation_chars: int = OBSERVATION_CHARS,
 ):
     """Constrói o subgrafo Chain do especialista de Código (deploys → diff → resumo, sem laço)."""
     finding_extractor = llm.with_structured_output(Finding, method="function_calling")
@@ -548,7 +574,7 @@ def build_code_graph(
             arguments={"service": task.service},
             duration_ms=duration,
             size=len(text),
-            observation=text[:2000],
+            observation=text[:observation_chars],
         )
         return {
             "deploys": deploys,
@@ -578,7 +604,7 @@ def build_code_graph(
             arguments={"base_tag": base_tag, "new_tag": new_tag},
             duration_ms=duration,
             size=len(text),
-            observation=text[:2000],
+            observation=text[:observation_chars],
         )
         return {
             "diff_text": text,
@@ -648,10 +674,21 @@ def build_specialists_agent_tools(
     *,
     github: Callable[[str, str], VersionComparison] = compare_on_github,
     use_reflexion: bool = True,
-    max_iterations_obs: int = 3,
-    max_steps_data: int = 3,
+    max_iterations_obs: int | None = None,
+    max_steps_data: int | None = None,
+    settings: Settings | None = None,
 ) -> dict[SpecialistName, AgentTool]:
-    """Constrói os 3 especialistas e os encapsula como `AgentTool` prontos para o Supervisor."""
+    """Constrói os 3 especialistas e os encapsula como `AgentTool` prontos para o Supervisor.
+
+    Limites de passos e cortes de observação vêm de `settings` (None = `get_settings()`);
+    `max_iterations_obs` e `max_steps_data` sobrescrevem os da configuração.
+    """
+    cfg = settings or get_settings()
+    spec, inv = cfg.specialists, cfg.investigation
+    if max_iterations_obs is None:
+        max_iterations_obs = spec.observability_max_iterations
+    if max_steps_data is None:
+        max_steps_data = spec.data_planner_max_steps
     by_domain = build_tools_by_domain(source, sql_database=sql_database, github=github)
 
     observation_graph = build_observability_graph(
@@ -659,13 +696,21 @@ def build_specialists_agent_tools(
         by_domain["observability"],
         use_reflexion=use_reflexion,
         max_iterations=max_iterations_obs,
+        max_react_steps=spec.observability_max_react_steps,
+        observation_chars=inv.observation_chars,
+        error_chars=inv.error_chars,
     )
     data_graph = build_data_graph(
         llm,
         by_domain["data"],
         max_steps=max_steps_data,
+        subexecutor_max_steps=spec.data_subexecutor_max_steps,
+        observation_chars=inv.observation_chars,
+        error_chars=inv.error_chars,
     )
-    code_graph = build_code_graph(llm, source, github=github)
+    code_graph = build_code_graph(
+        llm, source, github=github, observation_chars=inv.observation_chars
+    )
 
     def _run_obs(task: Task) -> Finding:
         output_value = observation_graph.invoke(

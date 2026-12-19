@@ -26,3 +26,5 @@ google-adk[extensions,a2a]
 pgvector
 psycopg[binary]
 supabase
+pydantic-settings>=2.2
+PyYAML>=6

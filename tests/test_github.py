@@ -154,3 +154,16 @@ def test_summary_brings_commits_files_and_snippet(tmp_path):
         "feat: cupom" in text and "src/Pagamento.java" in text and "+desconto(c.getValor())" in text
     )
     assert FALLBACK_MARK not in text
+
+
+def test_repo_and_timeout_come_from_settings(tmp_path, monkeypatch):
+    from agent.settings import reset_settings_cache
+
+    seen_requests = []
+    client = http_client(
+        lambda http_request: (seen_requests.append(http_request), response_json(API))[1]
+    )
+    monkeypatch.setenv("GITHUB__REPO", "org/outro-repo")
+    reset_settings_cache()
+    compare_versions(BASE, NEW, client, fallback_root=tmp_path)
+    assert "/repos/org/outro-repo/compare/" in str(seen_requests[0].url)

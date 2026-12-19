@@ -13,6 +13,7 @@ from typing import Any
 from agent.masking import mask
 from agent.multiagent.contracts import HumanPause, HumanResponse
 from agent.multiagent.domain.guardrails import matches_injection
+from agent.multiagent.domain.stopping import MAX_ROUNDS
 
 _WITH_TEXT = re.compile(r"^\s*(editar|edit|pista|pista do engenheiro)\s*:\s*(.+?)\s*$", re.S | re.I)
 _KEYWORDS: dict[str, str] = {
@@ -37,7 +38,9 @@ _TEXT_OPTIONS = {"editar": "edit", "edit": "edit", "pista": "hint", "pista do en
 REASON_TEXT = {
     "tester_rejected": "O Testador reprovou a hipótese duas vezes.",
     "unverifiable": "O Testador não conseguiu verificar a hipótese com os dados disponíveis.",
-    "round_limit": "A investigação chegou ao limite de 8 rodadas sem aprovação do Testador.",
+    "round_limit": (
+        "A investigação chegou ao limite de {max_rounds} rodadas sem aprovação do Testador."
+    ),
 }
 OPTION_HELP = {
     "approve": '"aprovar" grava como está',
@@ -119,7 +122,10 @@ def render_pause(pause: dict[str, Any] | HumanPause) -> str:
             _record_lines(model.proposal),
         )
     else:
-        head = f"{REASON_TEXT[model.reason]} Preciso de uma decisão sua."
+        reason = REASON_TEXT[model.reason].format(
+            max_rounds=model.proposal.get("max_rounds", MAX_ROUNDS)
+        )
+        head = f"{reason} Preciso de uma decisão sua."
         body = _escalation_lines(model.proposal)
     options = [f"- {OPTION_HELP[option]}" for option in model.options]
     return "\n".join([head, *body, "", "Como responder:", *options])

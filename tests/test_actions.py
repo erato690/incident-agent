@@ -247,9 +247,13 @@ def test_two_failures_with_internal_cause_keep_undo_action(index):
 def test_actions_output_has_token_limit():
     from langchain_openai import ChatOpenAI
 
-    from agent.actions import ACTION_TOKEN_LIMIT, _with_limit
+    from agent.actions import _with_limit
+    from agent.settings import get_settings
 
     llm = ChatOpenAI(model="gpt-4o-mini", api_key="sk-teste")
-    assert _with_limit(llm).max_tokens == ACTION_TOKEN_LIMIT and llm.max_tokens is None
+    assert (
+        _with_limit(llm).max_tokens == get_settings().retrieval.action_token_limit
+        and llm.max_tokens is None
+    )
     fake = FakeLlm()
     assert _with_limit(fake) is fake

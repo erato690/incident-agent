@@ -463,3 +463,13 @@ def test_archived_stays_in_store_but_not_in_search():
     assert docs[new_item.memory_id].metadata["replaces"] == old.memory_id
     findings = memory.query_episodes("pedidos-api", "deploy v3.2.0")
     assert [a.episode.memory_id for a in findings] == [new_item.memory_id]
+
+
+def test_default_threshold_of_the_tool_follows_settings(monkeypatch):
+    from agent.settings import reset_settings_cache
+    from agent.tools import _threshold
+
+    assert _threshold(None) == 0.55
+    monkeypatch.setenv("MEMORY__MIN_SIMILARITY", "0.9")
+    reset_settings_cache()
+    assert _threshold(None) == 0.9

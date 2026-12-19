@@ -29,18 +29,12 @@ from agent.schemas import (
     RecordResult,
     SemanticFact,
 )
+from agent.settings import get_settings
 
-__all__ = ["MIN_SIMILARITY", "LongTermMemory", "default_embeddings"]
+__all__ = ["LongTermMemory", "default_embeddings"]
 
-SEARCH_LIMIT = 50
-LIST_LIMIT = 10_000  # listagem completa: o teto só protege um store grande demais
-CANDIDATES = 3
 SIMILARITY_WEIGHT, RECENCY_WEIGHT = 0.7, 0.2
 BONUS_PER_ACCESS, BONUS_CAP = 0.01, 0.15
-DECAY_PER_DAY = 0.05
-# Calibração D8 (specs/003-fase3-memoria/research.md), consulta com a linha de log principal:
-# mesmo incidente 0,61; outros cenários <= 0,49.
-MIN_SIMILARITY = 0.55
 NO_CANDIDATES = "Nenhum episódio ativo parecido no serviço; é um incidente novo."
 
 logger = logging.getLogger(__name__)
@@ -48,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 def default_embeddings() -> Embeddings:
     """Embeddings da OpenAI (o padrão da biblioteca é o ada-002, por isso o modelo explícito)."""
-    return OpenAIEmbeddings(model="text-embedding-3-small")
+    return OpenAIEmbeddings(model=get_settings().llm.embeddings_model)
 
 
 class _CachedEmbeddings(Embeddings):
@@ -99,7 +93,7 @@ def _describe(episode: Episode) -> str:
 
 
 def _score(similarity: float, days: int, accesses: int) -> float:
-    recency = 1.0 / (1.0 + DECAY_PER_DAY * days)
+    recency = 1.0 / (1.0 + get_settings().memory.decay_per_day * days)
     bonus = min(BONUS_CAP, accesses * BONUS_PER_ACCESS)
     return SIMILARITY_WEIGHT * similarity + RECENCY_WEIGHT * recency + bonus
 
@@ -159,7 +153,7 @@ class LongTermMemory:
     def _list(self, query: str, **equals: str) -> list[Document]:
         """Documentos com o metadado pedido, por busca com filtro (um embedding da `query`)."""
         found = self._store.similarity_search_with_score(
-            query, k=LIST_LIMIT, filter=self._filter(**equals)
+            query, k=get_settings().memory.list_limit, filter=self._filter(**equals)
         )
         return [document for document, _ in found]
 
@@ -204,7 +198,9 @@ class LongTermMemory:
 
     def _candidates(self, episode: Episode) -> list[Episode]:
         """Episódios ativos parecidos do mesmo serviço (a busca do 'apêndice do cérebro')."""
-        findings = self._fetch_active(episode.service, _indexed_text(episode), CANDIDATES)
+        findings = self._fetch_active(
+            episode.service, _indexed_text(episode), get_settings().memory.candidates
+        )
         return [self._document_episode(document) for document, _ in findings]
 
     def _resolve(self, episode: Episode, resolver: Runnable) -> MemoryResolution:
@@ -259,12 +255,18 @@ class LongTermMemory:
         self,
         service: str,
         text: str,
-        k: int = 3,
-        min_similarity: float = MIN_SIMILARITY,
+        k: int | None = None,
+        min_similarity: float | None = None,
     ) -> list[FoundEpisode]:
         """Ativos do serviço por relevância (similaridade, recência e acessos); soma um acesso.
         Quem tem similaridade abaixo do limiar é descartado antes de ordenar e de contar acesso."""
-        results_list = self._fetch_active(service, text, SEARCH_LIMIT)
+        settings = get_settings().memory
+        # Limiar D8 (specs/003-fase3-memoria/research.md): `memory.min_similarity` quando None.
+        if min_similarity is None:
+            min_similarity = settings.min_similarity
+        if k is None:  # `memory.episodes_per_query`
+            k = settings.episodes_per_query
+        results_list = self._fetch_active(service, text, settings.search_limit)
         findings = [self._found(document, score) for document, score in results_list]
         findings = [a for a in findings if a.similarity >= min_similarity]
         findings.sort(key=lambda finding: finding.score, reverse=True)
@@ -319,10 +321,14 @@ class LongTermMemory:
         self._record_facts([fact])
         self.save()
 
-    def query_semantic_facts(self, subject: str, text: str, k: int = 3) -> list[FoundSemanticFact]:
+    def query_semantic_facts(
+        self, subject: str, text: str, k: int | None = None
+    ) -> list[FoundSemanticFact]:
+        if k is None:  # `memory.facts_per_query`
+            k = get_settings().memory.facts_per_query
         key = subject.strip().casefold()  # o assunto gravado fica como veio
         results_list = self._store.similarity_search_with_score(
-            text, k=LIST_LIMIT, filter=self._filter(kind="semantica")
+            text, k=get_settings().memory.list_limit, filter=self._filter(kind="semantica")
         )
         same_subject = [
             (document, score)

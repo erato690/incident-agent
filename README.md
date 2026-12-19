@@ -34,7 +34,7 @@ os serviços e os incidentes) e o agente já conectados. Precisa de Docker e de 
 ```bash
 git clone https://github.com/erato690/incident-agent.git
 cd incident-agent
-echo "OPENAI_API_KEY=sk-..." > .env      # ou exporte OPENAI_API_KEY no shell
+echo "OPENAI_API_KEY=sk-..." > .env      # só o segredo; o resto está em config.yml
 docker compose -f docker-compose.completo.yml up --build
 ```
 
@@ -64,17 +64,20 @@ source .venv/bin/activate          # no Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Variáveis (no ambiente ou num arquivo `.env` na raiz; o `.env` não vai para o Git):
+A configuração fica em `config.yml` (provedor do modelo, modelos, limites de histórico, investigação, consenso, memória, busca e moderação). Prioridade: variável de ambiente, depois `.env`, depois `config.yml`, depois o padrão do código. Qualquer chave do `config.yml` pode ser sobrescrita por variável de ambiente no formato `GRUPO__CHAVE`, por exemplo `HISTORY__MAX_TOKENS=6000` ou `LLM__PROVIDER=deepseek`. O provedor fica em `llm.provider` (`openai` padrão | `deepseek`).
+
+Segredos ficam só no `.env` na raiz (ou no ambiente); o `.env` não vai para o Git. Use `.env.example` como modelo:
 
 ```
-LLM_PROVEDOR=openai       # openai (padrão) | deepseek
 OPENAI_API_KEY=sk-...     # modelo de linguagem da OpenAI, moderação e embeddings da memória
-DEEPSEEK_API_KEY=...      # só se LLM_PROVEDOR=deepseek
-LOJA_URL=http://localhost:8000   # opcional: incident-shop ao vivo; sem ela, dados_dummy/cenarios/
+DEEPSEEK_API_KEY=...      # só se llm.provider for deepseek
+LANGSMITH_API_KEY=...     # opcional: rastreamento no LangSmith
 GITHUB_TOKEN=...          # opcional: sobe o limite da API do GitHub (sem token: 60 por hora)
 ```
 
-Cada provedor exige a sua chave; não há troca automática. Sem chave, o notebook roda até o fim e pula as células que chamam o modelo de linguagem; sem `OPENAI_API_KEY`, a moderação é pulada com aviso. A busca na memória de longo prazo usa embeddings da OpenAI (`text-embedding-3-small`), então as seções 3 e 4 com modelo real exigem `OPENAI_API_KEY` mesmo com `LLM_PROVEDOR=deepseek`. O índice FAISS já vem no repositório; para reconstruí-lo, `python scripts/build_index.py` (com a chave). A base SQLite sai de `python scripts/build_sqlite.py` (sem chave).
+Os nomes antigos `LLM_PROVEDOR`, `LOJA_URL` (incident-shop ao vivo; sem ela, `dados_dummy/cenarios/`), `LANGSMITH_TRACING`, `LANGSMITH_PROJECT` e `CENARIO` continuam aceitos como variáveis de ambiente.
+
+Cada provedor exige a sua chave; não há troca automática. Sem chave, o notebook roda até o fim e pula as células que chamam o modelo de linguagem; sem `OPENAI_API_KEY`, a moderação é pulada com aviso. A busca na memória de longo prazo usa embeddings da OpenAI (`text-embedding-3-small`), então as seções 3 e 4 com modelo real exigem `OPENAI_API_KEY` mesmo com `llm.provider: deepseek`. O índice FAISS já vem no repositório; para reconstruí-lo, `python scripts/build_index.py` (com a chave). A base SQLite sai de `python scripts/build_sqlite.py` (sem chave).
 
 - **Notebook**: abra `projeto.ipynb` no VS Code (extensão Jupyter) ou no Jupyter e rode todas as células. Para executar pela linha de comando: `jupyter nbconvert --to notebook --execute --inplace projeto.ipynb`.
 - **Loja e agente juntos (Docker)**: veja a seção "Subir tudo com Docker" acima.
@@ -97,8 +100,8 @@ Cada provedor exige a sua chave; não há troca automática. Sem chave, o notebo
 - **Auditor de verificação cognitiva**: valida se as conclusões do agente são consistentes com as evidências, com as técnicas vistas na disciplina: extração das afirmações com Pydantic (`with_structured_output`), checagem de fatos determinística (`check_facts`, métrica `deterministic_fact`), inferência lógica (NLI) com veredito explícito `supports`, `refutes` ou `neutral` e falácias do domínio (métrica `nli_verdict`), e avaliação da trajetória (`tool_trajectory`, em código, sem modelo). Duas técnicas rodam em código e duas usam o modelo; a numeração não é a ordem de execução. Uma trava final em código (`final_verdict`) rebaixa o veredito do juiz quando ele contradiz a checagem de fatos.
 - **Relatório**: gerado em `.md` só quando o engenheiro pede; internamente tudo é JSON (formato de dados em texto).
 - **Sem execução de ações**: o agente não executa correções, apenas as sugere.
-- **Modelo de linguagem (LLM) de chat**: escolha explícita entre DeepSeek (`ChatDeepSeek`) e OpenAI (`ChatOpenAI("gpt-4o-mini")`) por `LLM_PROVEDOR` (padrão `openai`), sem troca automática. Embeddings: OpenAI `text-embedding-3-small`.
-- **Fonte de dados**: lê a variável `LOJA_URL` (API do repositório irmão `incident-shop`, ao vivo); sem ela, lê respostas gravadas em `dados_dummy/cenarios/`.
+- **Modelo de linguagem (LLM) de chat**: escolha explícita entre DeepSeek (`ChatDeepSeek`) e OpenAI (`ChatOpenAI("gpt-4o-mini")`) por `llm.provider` do `config.yml` (padrão `openai`), sem troca automática. Embeddings: OpenAI `text-embedding-3-small`.
+- **Fonte de dados**: lê a URL da loja (`LOJA_URL`; API do repositório irmão `incident-shop`, ao vivo); sem ela, lê respostas gravadas em `dados_dummy/cenarios/`.
 - **Ferramenta real de API externa**: GitHub, função `compare_versions` (compara duas tags/commits do repositório `incident-shop` via API REST real do GitHub, funciona sem token).
 - **Telas (interface web própria, FastAPI com HTML, CSS e JavaScript sem build)**: uso (conversa por incidente, com barra lateral de sessões) e análise (trajetória + auditor).
 - **Guardrails**: seis camadas (máscara local e moderação, compreensão, ferramentas, dados que voltam, saída, análise); sem tool de escrita; SQL somente leitura.

@@ -17,7 +17,7 @@ from langchain_core.tools import BaseTool
 
 from agent.auditor import build_auditor
 from agent.multiagent.domain.review import CauseStatus, derive_cause_status
-from agent.multiagent.domain.stopping import can_redo_synthesis
+from agent.multiagent.domain.stopping import MAX_SYNTHESES, can_redo_synthesis
 from agent.schemas import IncidentAnalysis, TrajectoryStep, TurnContext
 from agent.tools import CONTEXT_KEY
 
@@ -166,6 +166,11 @@ def build_synthesize_node(llm: Any, action_tool: BaseTool | None = None) -> Node
     return synthesize
 
 
+def _max_syntheses(state: dict[str, Any]) -> int:
+    """Teto de sínteses da investigação, gravado no estado pelo `enrich`."""
+    return state.get("max_syntheses", MAX_SYNTHESES)
+
+
 def build_review_node(llm: Any = None, auditor: Runnable | None = None) -> Node:
     """Nó `review`: Auditor como está; grava `audit_review`, `unreviewed` e `analysis.reviewed`."""
     audit_chain = auditor or build_auditor(llm)
@@ -177,7 +182,9 @@ def build_review_node(llm: Any = None, auditor: Runnable | None = None) -> Node:
             {"analysis": analysis, "trajectory": trajectory, "message": _message(state)}
         )
         attempts = state.get("synthesis_attempts", 0)
-        final_rejection = not audit.approved and not can_redo_synthesis(attempts)
+        final_rejection = not audit.approved and not can_redo_synthesis(
+            attempts, max_syntheses=_max_syntheses(state)
+        )
         result: dict[str, Any] = {"audit_review": audit.model_dump(), "unreviewed": final_rejection}
         if final_rejection:
             result["analysis"] = {**state["analysis"], "reviewed": False}
@@ -189,6 +196,8 @@ def build_review_node(llm: Any = None, auditor: Runnable | None = None) -> Node:
 def route_after_review(state: dict[str, Any]) -> Literal["synthesize", "end"]:
     """Aresta depois do `review`: reprovada volta ao `synthesize` enquanto houver tentativa."""
     approved = (state.get("audit_review") or {}).get("approved", False)
-    if approved or not can_redo_synthesis(state.get("synthesis_attempts", 0)):
+    if approved or not can_redo_synthesis(
+        state.get("synthesis_attempts", 0), max_syntheses=_max_syntheses(state)
+    ):
         return "end"
     return "synthesize"

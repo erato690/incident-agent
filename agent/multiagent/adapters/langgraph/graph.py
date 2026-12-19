@@ -15,8 +15,8 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES, add_messages
 
 from agent.memory import LongTermMemory
 from agent.moderation import moderate as default_moderate
+from agent.multiagent.adapters.langgraph.consensus import build_evaluate_node, make_debate_node
 from agent.multiagent.adapters.langgraph.consensus import evaluate as evaluate_consensus
-from agent.multiagent.adapters.langgraph.consensus import make_debate_node
 from agent.multiagent.adapters.langgraph.entry import (
     build_input_guardrail,
     build_input_guardrail_node,
@@ -33,10 +33,7 @@ from agent.multiagent.adapters.langgraph.entry import (
     route_after_router,
     screen_injection_node,
 )
-from agent.multiagent.adapters.langgraph.history import (
-    DEFAULT_MAX_TOKENS,
-    build_manage_history_node,
-)
+from agent.multiagent.adapters.langgraph.history import build_manage_history_node
 from agent.multiagent.adapters.langgraph.investigation import (
     build_complete_votes_node,
     build_dispatch_node,
@@ -70,13 +67,8 @@ from agent.multiagent.adapters.langgraph.writing import (
 )
 from agent.multiagent.infra.topology import build_topology_graph
 from agent.prompts import build_memory_resolution
+from agent.settings import Settings, get_settings
 from agent.shop import ShopSource
-
-ROOT = Path(__file__).resolve().parents[4]
-CHECKPOINT_FILE = ROOT / "saida" / "checkpoints.sqlite"
-POSTMORTEM_DIR = ROOT / "saida" / "postmortem"
-DEFAULT_SCENARIO = "pool_esgotado"
-
 
 RESET = "__reset__"
 
@@ -138,6 +130,9 @@ class MultiagentState(TypedDict, total=False):
     trajectory: Annotated[list[dict[str, Any]], accumulate]
     round_number: int
     max_rounds: int
+    max_tester_rejections: int
+    max_hints: int
+    max_syntheses: int
     executed_specialists: list[str]
     new_fact: bool
     current_hypotheses: list[str]
@@ -253,13 +248,37 @@ def begin_investigation(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_default_investigation(
-    llm: Any, scenario: str = DEFAULT_SCENARIO, memory: LongTermMemory | None = None
+    llm: Any,
+    scenario: str | None = None,
+    memory: LongTermMemory | None = None,
+    *,
+    settings: Settings | None = None,
 ):
-    """Subgrafo de investigação sobre o cenário gravado, com o `llm` em todos os papéis."""
-    source = ShopSource.recorded(scenario)
-    tools = build_specialists_agent_tools(llm, source)
+    """Subgrafo de investigação sobre o cenário gravado, com o `llm` em todos os papéis.
+
+    Cenário, limites de parada, consenso e passos dos especialistas vêm de `settings`
+    (None = `get_settings()`); `scenario` sobrescreve o cenário da configuração.
+    """
+    cfg = settings or get_settings()
+    inv = cfg.investigation
+    source = ShopSource.recorded(scenario or inv.scenario)
+    tools = build_specialists_agent_tools(llm, source, settings=cfg)
+    topology = build_topology_graph(
+        cfg.paths.database, cfg.paths.scenarios_dir, cfg.paths.documents_dir
+    )
+    enrich = build_enrich_node(
+        topology,
+        neighborhood_steps=inv.neighborhood_steps,
+        max_rounds=inv.max_rounds,
+        max_tester_rejections=inv.max_tester_rejections,
+        max_hints=inv.max_hints,
+        max_syntheses=inv.max_syntheses,
+    )
     return build_investigation_graph(
-        enrich=build_enrich_node(build_topology_graph()),
+        enrich=enrich,
+        evaluate=build_evaluate_node(
+            tolerance=cfg.consensus.tolerance, max_debate_rounds=cfg.consensus.max_debate_rounds
+        ),
         dispatch=build_dispatch_node(llm, tools),
         execute=build_execute_node(tools),
         query_memory=build_query_memory_node(memory),
@@ -320,10 +339,20 @@ def _add_paths(graph: StateGraph, parts: dict[str, Any]) -> None:
     graph.add_node("investigate", parts["investigation"])
     graph.add_node("respond", respond_node)
     graph.add_node("output_guardrail", build_output_guardrail_node(parts["output_guardrail"]))
-    graph.add_node("record_draft", build_record_draft_node(parts["memory"], parts["recorder_llm"]))
+    graph.add_node(
+        "record_draft",
+        build_record_draft_node(
+            parts["memory"], parts["recorder_llm"], history_turns=parts["history_turns"]
+        ),
+    )
     graph.add_node("record_pause", record_pause)
     graph.add_node("fidelity_auditor", fidelity_auditor_node)
-    graph.add_node("recorder", build_recorder_node(parts["memory"], parts["resolver"]))
+    graph.add_node(
+        "recorder",
+        build_recorder_node(
+            parts["memory"], parts["resolver"], fact_validity_days=parts["fact_validity_days"]
+        ),
+    )
     graph.add_node("writer", build_writer_node(parts["memory"], parts["postmortem_folder"]))
 
 
@@ -378,15 +407,18 @@ def build_graph(
     memory: LongTermMemory | None = None,
     recorder_llm: Any = None,
     resolver: Any = None,
-    scenario: str = DEFAULT_SCENARIO,
-    postmortem_folder: Path | str = POSTMORTEM_DIR,
-    checkpoint_path: Path | str = CHECKPOINT_FILE,
-    history_max_tokens: int = DEFAULT_MAX_TOKENS,
+    scenario: str | None = None,
+    postmortem_folder: Path | str | None = None,
+    checkpoint_path: Path | str | None = None,
+    history_max_tokens: int | None = None,
+    settings: Settings | None = None,
 ):
     """Grafo do topo: barreiras, Agent Router e os caminhos de investigação, registro e
     post-mortem. `use_checkpointer=True` liga o `SqliteSaver` (modo dummy); as dependências
     (guardrails de entrada e saída, Router, moderação, investigação, memória) entram por argumento,
-    e o `llm` monta as que faltarem."""
+    e o `llm` monta as que faltarem. Os valores que não vêm por argumento (cenário, pastas,
+    teto do histórico, limites da investigação) vêm de `settings` (None = `get_settings()`)."""
+    cfg = settings or get_settings()
     guardrail_parts = (input_guardrail, router, output_guardrail, investigation)
     if llm is None and any(part is None for part in guardrail_parts):
         from agent.config import choose_llm
@@ -398,16 +430,23 @@ def build_graph(
         "input_guardrail": input_guardrail or build_input_guardrail(llm),
         "router": router or build_router(llm),
         "output_guardrail": output_guardrail or build_output_guardrail(llm),
-        "investigation": investigation or build_default_investigation(llm, scenario, memory),
+        "investigation": investigation
+        or build_default_investigation(llm, scenario, memory, settings=cfg),
         "memory": memory,
         "recorder_llm": model,
         "resolver": _lazy(lambda: resolver or build_memory_resolution(model())),
-        "postmortem_folder": postmortem_folder,
-        "max_tokens": history_max_tokens,
+        "postmortem_folder": postmortem_folder or cfg.paths.postmortem_dir,
+        "max_tokens": history_max_tokens or cfg.history.max_tokens,
+        "history_turns": cfg.history.record_turns,
+        "fact_validity_days": cfg.memory.fact_validity_days,
     }
     graph = StateGraph(MultiagentState)
     _add_entry_nodes(graph, parts)
     _add_paths(graph, parts)
     _add_edges(graph)
     _add_record_edges(graph)
-    return graph.compile(checkpointer=_checkpointer(use_checkpointer, mode, checkpoint_path))
+    return graph.compile(
+        checkpointer=_checkpointer(
+            use_checkpointer, mode, checkpoint_path or cfg.paths.checkpoint_file
+        )
+    )

@@ -1,6 +1,7 @@
 import pytest
 
 from agent import config
+from agent.settings import reset_settings_cache
 
 
 @pytest.fixture(autouse=True)
@@ -80,3 +81,17 @@ def test_nlu_with_other_provider_or_fake_does_not_switch(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-teste")
     deepseek = config.choose_llm("deepseek")
     assert config.nlu_llm(deepseek) is deepseek
+
+
+def test_model_comes_from_settings(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "fake")
+    monkeypatch.setenv("LLM__MODELS", '{"openai": "gpt-4.1", "deepseek": "deepseek-v4-flash"}')
+    reset_settings_cache()
+    assert config.choose_llm().model_name == "gpt-4.1"
+
+
+def test_temperature_comes_from_settings(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "fake")
+    monkeypatch.setenv("LLM__TEMPERATURE", "0.3")
+    reset_settings_cache()
+    assert config.choose_llm().temperature == 0.3

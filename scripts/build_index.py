@@ -11,20 +11,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from dotenv import load_dotenv  # noqa: E402
 
 from agent.memory import default_embeddings  # noqa: E402
-from agent.retrieval import (  # noqa: E402
-    DOCUMENTS_DIR,
-    INDEX_DIR,
-    build_index,
-    load_documents,
-    split,
-)
+from agent.retrieval import build_index, load_documents, split  # noqa: E402
+from agent.settings import get_settings  # noqa: E402
 
 
 def main() -> None:
     load_dotenv()
-    build_index(default_embeddings(), INDEX_DIR, DOCUMENTS_DIR)
-    chunks = len(split(load_documents(DOCUMENTS_DIR)))
-    print(f"Índice gravado em {INDEX_DIR} ({chunks} pedaços).")
+    paths = get_settings().paths
+    build_index(default_embeddings(), paths.index_dir, paths.documents_dir)
+    chunks = len(split(load_documents(paths.documents_dir)))
+    print(f"Índice gravado em {paths.index_dir} ({chunks} pedaços).")
 
 
 if __name__ == "__main__":

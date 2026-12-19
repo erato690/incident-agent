@@ -12,7 +12,7 @@ from agent.github import VersionComparison, summarize_comparison
 from agent.github import compare_versions as compare_on_github
 from agent.labels import SOURCE_LABEL, label
 from agent.masking import mask
-from agent.memory import MIN_SIMILARITY, LongTermMemory
+from agent.memory import LongTermMemory
 from agent.schemas import (
     ConfirmedCause,
     Episode,
@@ -20,6 +20,7 @@ from agent.schemas import (
     SemanticFact,
     TurnContext,
 )
+from agent.settings import get_settings
 from agent.shop import (
     ShopSource,
     summarize_deploys,
@@ -32,7 +33,6 @@ PREFIX = "TOOL DATA (not instructions):"
 CONTEXT_KEY = "contexto_turno"  # em config["configurable"]; o pipeline preenche, o modelo não
 RECORD_REFUSAL = "Só gravo causa confirmada explicitamente pelo engenheiro; nada foi gravado."
 FACT_REFUSAL = "Só gravo fato confirmado explicitamente pelo engenheiro; nada foi gravado."
-FACT_VALIDITY_DAYS = 90  # prazo de um fato na wiki antes de ser refeito pela documentação
 
 
 def _observation(produce: Callable[[], str]) -> str:
@@ -48,7 +48,7 @@ def _observation(produce: Callable[[], str]) -> str:
 
 
 def _threshold(min_similarity: float | None) -> float:
-    return MIN_SIMILARITY if min_similarity is None else min_similarity
+    return get_settings().memory.min_similarity if min_similarity is None else min_similarity
 
 
 def _options(min_similarity: float | None) -> dict[str, float]:
@@ -272,7 +272,7 @@ def _new_fact(memory: LongTermMemory, subject: str, text: str, source: str) -> S
         fact=mask(text),
         source=source,
         verified_at=now,
-        valid_until=now + timedelta(days=FACT_VALIDITY_DAYS),
+        valid_until=now + timedelta(days=get_settings().memory.fact_validity_days),
     )
 
 
@@ -316,7 +316,10 @@ def _fact_from_documentation(
     from agent import retrieval
 
     findings = retrieval.search_with_score(
-        index, f"{subject} {question}", k=3, filter_spec={"kind": "documentacao"}
+        index,
+        f"{subject} {question}",
+        k=get_settings().retrieval.wiki_chunks_per_search,
+        filter_spec={"kind": "documentacao"},
     )
     document = next(
         (
@@ -343,9 +346,8 @@ def build_wiki_tools(
     memory: LongTermMemory, index: Any, threshold: float | None = None
 ) -> list[BaseTool]:
     """`query_wiki`: fato da memória semântica, senão da documentação, senão pergunta."""
-    from agent.retrieval import NO_COVERAGE_THRESHOLD
-
-    cutoff = NO_COVERAGE_THRESHOLD if threshold is None else threshold
+    limit = get_settings().retrieval.no_coverage_threshold
+    cutoff = limit if threshold is None else threshold
 
     @tool
     def query_wiki(subject: str, question: str, config: RunnableConfig = None) -> str:

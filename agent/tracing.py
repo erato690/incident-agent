@@ -14,12 +14,20 @@ from typing import Any
 
 from langsmith import tracing_context
 
+from agent.settings import get_settings
+
 LANGSMITH_LOGGERS = ("langsmith", "langchain_core.tracers")
 
 
 def disable_tracing_by_default() -> None:
-    """Sem `LANGSMITH_TRACING` no ambiente (nem no `.env`), o rastreamento fica desligado."""
-    os.environ.setdefault("LANGSMITH_TRACING", "false")
+    """Sem `LANGSMITH_TRACING` no ambiente, vale `tracing.enabled` (padrão: desligado).
+
+    O projeto do LangSmith segue `tracing.project` quando `LANGSMITH_PROJECT` não existe.
+    """
+    settings = get_settings().tracing
+    os.environ.setdefault("LANGSMITH_TRACING", "true" if settings.enabled else "false")
+    if settings.project:
+        os.environ.setdefault("LANGSMITH_PROJECT", settings.project)
 
 
 class _Collector(logging.Handler):

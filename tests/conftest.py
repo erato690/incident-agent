@@ -18,3 +18,15 @@ def _without_similarity_threshold(request, monkeypatch):
     """Os embeddings falsos não têm semântica: sem o limiar D8, salvo nos `real_threshold`."""
     if request.node.get_closest_marker("real_threshold") is None:
         monkeypatch.setattr(LongTermMemory.query_episodes, "__defaults__", (3, 0.0))
+
+
+@pytest.fixture(autouse=True)
+def _isolated_settings(monkeypatch):
+    """Configuração dos testes: config.yml do repositório, sem ler o `.env` real."""
+    from agent.settings import DEFAULT_CONFIG, reset_settings_cache
+
+    monkeypatch.setenv("INCIDENT_CONFIG", str(DEFAULT_CONFIG))
+    monkeypatch.setenv("INCIDENT_ENV_FILE", "")
+    reset_settings_cache()
+    yield
+    reset_settings_cache()

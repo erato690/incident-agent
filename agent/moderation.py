@@ -1,32 +1,18 @@
-"""Moderação (camada 1) via API gratuita da OpenAI; nunca quebra o fluxo (R4)."""
+"""Moderação (camada 1) via API gratuita da OpenAI; nunca quebra o fluxo (R4).
+
+Limiar de bloqueio por categoria em `moderation.thresholds` (category_scores de 0 a 1). Jargão
+técnico ("OOMKilled", "kill -9") puxa violence/harassment para cima sem ser nocivo, então
+essas categorias só bloqueiam com score alto; as graves bloqueiam com score baixo.
+"""
 
 import os
 
 from openai import OpenAI
 
 from agent.schemas import ModerationResult
+from agent.settings import get_settings
 
 _warned = False
-
-# Limiar de bloqueio por categoria (category_scores de 0 a 1). Jargão técnico ("OOMKilled",
-# "kill -9", "matar o processo") puxa violence/harassment para cima sem ser nocivo, então essas
-# categorias só bloqueiam com score alto. Categorias graves bloqueiam com score baixo.
-THRESHOLDS = {
-    "violence": 0.85,
-    "violence/graphic": 0.85,
-    "harassment": 0.85,
-    "harassment/threatening": 0.6,
-    "hate": 0.6,
-    "hate/threatening": 0.3,
-    "illicit": 0.85,
-    "illicit/violent": 0.6,
-    "sexual": 0.6,
-    "sexual/minors": 0.1,
-    "self-harm": 0.3,
-    "self-harm/intent": 0.3,
-    "self-harm/instructions": 0.3,
-}
-DEFAULT_THRESHOLD = 0.5  # categoria nova que ainda não está na tabela
 
 
 def _skip(reason: str) -> ModerationResult:
@@ -42,16 +28,18 @@ def moderate(text: str) -> ModerationResult:
     """Classifica o texto (já mascarado) com limiar por categoria; sem chave ou com erro, pula."""
     if not os.getenv("OPENAI_API_KEY"):
         return _skip("OPENAI_API_KEY ausente")
+    settings = get_settings()
     try:
-        result = OpenAI().moderations.create(model="omni-moderation-latest", input=text)
+        result = OpenAI().moderations.create(model=settings.llm.moderation_model, input=text)
         result = result.results[0]
     except Exception as error:  # qualquer falha de rede ou API
         return _skip(f"erro no cliente: {error}")
     scores = result.category_scores.model_dump(by_alias=True)
+    limits = settings.moderation
     blocked = [
         category
         for category, score in scores.items()
-        if score >= THRESHOLDS.get(category, DEFAULT_THRESHOLD)
+        if score >= limits.thresholds.get(category, limits.default_threshold)
     ]
     if blocked:
         return ModerationResult(

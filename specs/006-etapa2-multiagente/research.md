@@ -135,6 +135,21 @@ abertos e decisões que dependem do Rafael.
 - **Motivo**: a entrada é a base das fases seguintes e mexer nela depois custa mais; a moderação é de graça e
   já está testada; o monitor de saída dá a evidência de guardrail acionado que o enunciado pede.
 
+### R9. Configuração em `config.yml`
+
+- **Contexto**: limites e nomes de modelo estão espalhados como constantes no código (histórico, política de
+  parada, consenso, memória, recuperação, moderação, loja, caminhos). Ajustar um limite, como o do histórico,
+  exige mexer no código antes da rodada com o modelo real.
+- **Opções**:
+  - A. `config.yml` versionado, lido com pydantic-settings, com prioridade variável de ambiente, `.env`,
+    `config.yml` e padrão do código.
+  - B. Fazer a mudança depois da rodada com o modelo real.
+  - C. Manter só o `.env`.
+- **Decisão (Rafael, 2026-12-19)**: A, agora, antes da rodada com modelo real.
+- **Motivo**: ajustar limites sem tocar no código, no estilo do Spring Config; o domínio continua puro e
+  recebe os valores por parâmetro, montados na raiz de composição; os segredos ficam só no `.env` e não são
+  campos de configuração; o código só da Etapa 1 fica fora porque sai na Phase 9.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook

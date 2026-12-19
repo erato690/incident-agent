@@ -1,4 +1,4 @@
-"""Escolha do LLM por provedor (LLM_PROVEDOR), sem troca automática."""
+"""Escolha do LLM por provedor (`llm.provider`, ou LLM_PROVEDOR), sem troca automática."""
 
 import importlib
 import os
@@ -6,27 +6,31 @@ import os
 from dotenv import load_dotenv
 from langchain_core.language_models import BaseChatModel
 
+from agent.settings import get_settings
 from agent.tracing import disable_tracing_by_default
 
-# provedor: (módulo, classe, modelo, variável da chave)
+# provedor: (módulo, classe, variável da chave); o modelo vem de `llm.models` no config.yml
 PROVIDERS = {
-    "deepseek": ("langchain_deepseek", "ChatDeepSeek", "deepseek-v4-flash", "DEEPSEEK_API_KEY"),
-    "openai": ("langchain_openai", "ChatOpenAI", "gpt-4o-mini", "OPENAI_API_KEY"),
+    "deepseek": ("langchain_deepseek", "ChatDeepSeek", "DEEPSEEK_API_KEY"),
+    "openai": ("langchain_openai", "ChatOpenAI", "OPENAI_API_KEY"),
 }
-DEFAULT = "openai"
 
 
 def choose_llm(provider: str | None = None) -> BaseChatModel:
-    """Provedor = argumento, senão LLM_PROVEDOR, senão openai."""
+    """Provedor = argumento, senão `llm.provider` das configurações."""
     load_dotenv()
     disable_tracing_by_default()  # LangSmith só onde a seção 5 liga
-    name = (provider or os.getenv("LLM_PROVEDOR") or DEFAULT).strip().lower()
-    if name not in PROVIDERS:
+    settings = get_settings().llm
+    name = (provider or settings.provider).strip().lower()
+    if name not in PROVIDERS or name not in settings.models:
         raise ValueError(f"Provedor inválido: {name!r}. Opções: {', '.join(PROVIDERS)}.")
-    module, class_name, model_name, key_var = PROVIDERS[name]
+    module, class_name, key_var = PROVIDERS[name]
+    model_name = settings.models[name]
     if not os.getenv(key_var):
         raise RuntimeError(f"Defina {key_var} no .env para usar o provedor {name}.")
-    llm = getattr(importlib.import_module(module), class_name)(model=model_name, temperature=0)
+    llm = getattr(importlib.import_module(module), class_name)(
+        model=model_name, temperature=settings.temperature
+    )
     print(f"LLM: {name} · {model_name}")
     return llm
 

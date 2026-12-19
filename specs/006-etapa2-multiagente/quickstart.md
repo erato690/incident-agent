@@ -4,7 +4,7 @@
 
 - Python 3.12 com a `.venv`: `uv venv --python 3.12 .venv` e
   `uv pip install --python .venv/bin/python -r requirements.txt -r requirements-app.txt -r requirements-dev.txt`.
-- Para os cenários com modelo real: `OPENAI_API_KEY` no `.env`. Sem chave, só os testes e as células
+- Para os cenários com modelo real: `OPENAI_API_KEY` no `.env` (só segredos; provedor e limites ficam em `config.yml`, e qualquer chave aceita sobrescrita `GRUPO__CHAVE`, ex.: `HISTORY__MAX_TOKENS=6000`). Sem chave, só os testes e as células
   dummy rodam.
 - Modo produção: Docker e a CLI do Supabase (`supabase-bin`, AUR), com `supabase start`.
 

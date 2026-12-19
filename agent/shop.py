@@ -17,17 +17,15 @@ O cenário é configuração da fonte: o modelo nunca o vê nem o informa.
 """
 
 import json
-import os
 import re
 from collections import defaultdict
 from pathlib import Path
 
 import httpx
 
+from agent.settings import get_settings
+
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "dados_dummy" / "cenarios"
-MAX_GROUPS = 10
-LOGS_LIMIT = 500
-TIMEOUT_S = 5.0
 METRICS = (
     "requisicoes",
     "erros_5xx",
@@ -84,7 +82,11 @@ class ShopSource:
     @classmethod
     def live(cls, url: str, scenario: str, client: httpx.Client | None = None) -> "ShopSource":
         """Consulta a API da loja; `cliente` permite injetar transporte (testes)."""
-        return cls(url=url, scenario=scenario, client=client or httpx.Client(timeout=TIMEOUT_S))
+        return cls(
+            url=url,
+            scenario=scenario,
+            client=client or httpx.Client(timeout=get_settings().shop.timeout_s),
+        )
 
     def _get(self, route: str, *, with_scenario: bool = True, **params) -> dict:
         params = {key: value for key, value in params.items() if value is not None}
@@ -106,7 +108,9 @@ class ShopSource:
         """Corpo de `/logs`: `{"total", "truncado", "logs": [...]}`; sem serviço, todos."""
         level_name = level_name.upper() if level_name else None
         if self._url:
-            body = self._get("/logs", servico=service, nivel=level_name, limite=LOGS_LIMIT)
+            body = self._get(
+                "/logs", servico=service, nivel=level_name, limite=get_settings().shop.logs_limit
+            )
             return {field: body[field] for field in ("total", "truncado", "logs")}
         items = [
             turn_log
@@ -181,8 +185,8 @@ def scenario_service(scenario: str | None, root: Path | str = DEFAULT_ROOT) -> s
 
 
 def default_source(scenario: str, root: Path | str = DEFAULT_ROOT) -> ShopSource:
-    """Ao vivo se `LOJA_URL` estiver definida; senão, a gravada do cenário."""
-    url = os.environ.get("LOJA_URL")
+    """Ao vivo se `shop.url` (ou `LOJA_URL`) estiver definida; senão, a gravada do cenário."""
+    url = get_settings().shop.url
     return ShopSource.live(url, scenario) if url else ShopSource.recorded(scenario, root)
 
 
@@ -205,12 +209,14 @@ def _key(message: str) -> str:
     return re.sub(r"\d+(?:[.,]\d+)?", "#", _line(message))
 
 
-def summarize_logs(result: dict, max_groups: int = MAX_GROUPS) -> str:
+def summarize_logs(result: dict, max_groups: int | None = None) -> str:
     """Agrupa por (serviço, nível, mensagem sem números) com contagem e primeiro/último horário.
 
     Mostra o exemplo mais recente de cada grupo. Quando há grupos demais, os de ERROR e WARN
     vêm antes dos de INFO, para nenhum erro ficar escondido entre os omitidos.
     """
+    if max_groups is None:
+        max_groups = get_settings().shop.max_groups
     logs = result["logs"]
     if not logs:
         return "No logs found."

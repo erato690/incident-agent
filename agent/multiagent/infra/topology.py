@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agent.settings import get_settings
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DB_PATH = PROJECT_ROOT / "dados" / "incidentes.db"
 DEFAULT_SCENARIOS_PATH = PROJECT_ROOT / "dados_dummy" / "cenarios"
@@ -192,15 +194,20 @@ class TopologyGraph:
 
 
 def build_topology_graph(
-    db_file: Path | str = DEFAULT_DB_PATH,
-    scenarios_file_path: Path | str = DEFAULT_SCENARIOS_PATH,
-    docs_dir: Path | str = DEFAULT_DOCS_PATH,
+    db_file: Path | str | None = None,
+    scenarios_file_path: Path | str | None = None,
+    docs_dir: Path | str | None = None,
 ) -> TopologyGraph:
-    """Constrói o grafo de topologia completo a partir dos dados locais somente leitura."""
+    """Constrói o grafo de topologia completo a partir dos dados locais somente leitura.
+
+    Sem argumento, os caminhos vêm de `Settings.paths` (`database`, `scenarios_dir`,
+    `documents_dir`).
+    """
+    paths = get_settings().paths
     graph = TopologyGraph()
-    db_path = Path(db_file)
-    scenarios_path = Path(scenarios_file_path)
-    docs_path = Path(docs_dir)
+    db_path = Path(db_file or paths.database)
+    scenarios_path = Path(scenarios_file_path or paths.scenarios_dir)
+    docs_path = Path(docs_dir or paths.documents_dir)
 
     if db_path.exists():
         _load_sqlite(graph, db_path)

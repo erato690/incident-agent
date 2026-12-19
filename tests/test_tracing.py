@@ -164,3 +164,26 @@ def test_local_script_does_not_trace(monkeypatch, capsys):
     monkeypatch.setattr(module, "evaluate_locally", evaluate)
     module.main([])
     assert seen == [False]
+
+
+def test_default_follows_tracing_enabled_setting(monkeypatch):
+    from agent.settings import reset_settings_cache
+
+    monkeypatch.delenv("LANGSMITH_TRACING", raising=False)
+    monkeypatch.setenv("TRACING__ENABLED", "true")
+    reset_settings_cache()
+    disable_tracing_by_default()
+    import os
+
+    assert os.environ["LANGSMITH_TRACING"] == "true"
+
+
+def test_project_default_comes_from_settings_without_overwriting(monkeypatch):
+    import os
+
+    monkeypatch.delenv("LANGSMITH_PROJECT", raising=False)
+    disable_tracing_by_default()
+    assert os.environ["LANGSMITH_PROJECT"] == "incident-agent"
+    monkeypatch.setenv("LANGSMITH_PROJECT", "outro")
+    disable_tracing_by_default()
+    assert os.environ["LANGSMITH_PROJECT"] == "outro"

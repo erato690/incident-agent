@@ -8,6 +8,7 @@ from langchain_core.tools import BaseTool, tool
 from agent.quality import sort_and_filter_actions
 from agent.retrieval import search_with_score
 from agent.schemas import ActionList
+from agent.settings import get_settings
 from agent.tools import _context, _observation
 
 ACTION_STATUS = "sugerida (não executada)"
@@ -76,13 +77,10 @@ def _format(actions) -> str:
     return "\n".join([SUGGESTION_HEADER, *lines])
 
 
-ACTION_TOKEN_LIMIT = 1200  # 3 ações cabem com folga; corta saída degenerada (vista: 16 mil tokens)
-
-
 def _with_limit(llm):
     """Cópia do modelo com limite de tokens de saída (só modelos com `max_tokens`)."""
     if hasattr(llm, "max_tokens") and hasattr(llm, "model_copy"):
-        return llm.model_copy(update={"max_tokens": ACTION_TOKEN_LIMIT})
+        return llm.model_copy(update={"max_tokens": get_settings().retrieval.action_token_limit})
     return llm
 
 
@@ -130,7 +128,12 @@ def build_action_tool(llm, index: FAISS) -> BaseTool:
         the actions are suggestions for the engineer to approve."""
 
         def suggest() -> str:
-            findings = search_with_score(index, diagnosis, k=2, filter_spec={"kind": "runbook"})
+            findings = search_with_score(
+                index,
+                diagnosis,
+                k=get_settings().retrieval.runbook_chunks_per_search,
+                filter_spec={"kind": "runbook"},
+            )
             snippets, title = _runbook_snippets(findings)
             retrieved = {d.metadata.get("title") for d, _ in findings}
             input_data = {"service": service, "diagnosis": diagnosis, "runbook": snippets}

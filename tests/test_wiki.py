@@ -9,10 +9,10 @@ from langchain_core.embeddings import DeterministicFakeEmbedding
 from agent.memory import LongTermMemory
 from agent.retrieval import build_index, load_index
 from agent.schemas import SemanticFact, TurnContext
+from agent.settings import get_settings
 from agent.tools import (
     CONTEXT_KEY,
     FACT_REFUSAL,
-    FACT_VALIDITY_DAYS,
     build_fact_tools,
     build_wiki_tools,
 )
@@ -68,7 +68,9 @@ def test_path_2_documentation_records_new_fact(memory, index):
     assert "FATO NOVO DA DOCUMENTAÇÃO" in output_value and "gravado na wiki" in output_value
     recorded_item = context.recorded_fact
     assert recorded_item.source == "documentation" and recorded_item.verified_at == NOW
-    assert recorded_item.valid_until == NOW + timedelta(days=FACT_VALIDITY_DAYS)
+    assert recorded_item.valid_until == NOW + timedelta(
+        days=get_settings().memory.fact_validity_days
+    )
     findings = memory.query_semantic_facts("PagaFácil", "limit")
     assert len(findings) == 1 and not findings[0].expired
 

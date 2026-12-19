@@ -29,13 +29,16 @@ from agent.multiagent.contracts import (
 )
 from agent.multiagent.domain.consensus import has_votes
 from agent.multiagent.domain.stopping import (
+    MAX_HINTS,
     MAX_ROUNDS,
+    MAX_TESTER_REJECTIONS,
     can_accept_hint,
     continue_collection,
     missing_votes,
     next_after_tester,
 )
 from agent.multiagent.infra.topology import TopologyGraph
+from agent.settings import get_settings
 
 State = dict[str, Any]
 Node = Callable[[State], State]
@@ -74,7 +77,6 @@ Findings so far (JSON): {findings}"""
 
 SKIPPED_CALL = "Chamada ignorada: apenas uma especialista por vez; peça de novo no próximo turno."
 DEFAULT_GOAL = "Investigue o incidente no seu domínio e informe o modo de falha mais provável."
-NEIGHBORHOOD_STEPS = 2
 _FINDING_KEYS = ("worker", "status", "hypothesis", "confidence", "new_fact", "summary")
 
 
@@ -105,8 +107,30 @@ def _guidance(state: State) -> list[str]:
 # --- enrich (T019) -------------------------------------------------------------------------
 
 
-def build_enrich_node(topology: TopologyGraph, wiki_tool: BaseTool | None = None) -> Node:
-    """Nó `enrich` (sem LLM): vizinhança até 2 passos, wiki do assunto e contadores zerados."""
+def build_enrich_node(
+    topology: TopologyGraph,
+    wiki_tool: BaseTool | None = None,
+    *,
+    neighborhood_steps: int | None = None,
+    max_rounds: int | None = None,
+    max_tester_rejections: int | None = None,
+    max_hints: int | None = None,
+    max_syntheses: int | None = None,
+) -> Node:
+    """Nó `enrich` (sem LLM): vizinhança, wiki do assunto e contadores zerados.
+
+    Os limites de parada entram no estado (`max_rounds`, `max_tester_rejections`, `max_hints`,
+    `max_syntheses`) e as arestas os leem de lá. Sem argumento, valem os de
+    `Settings.investigation`, lidos uma vez na montagem do nó.
+    """
+    cfg = get_settings().investigation
+    steps = neighborhood_steps or cfg.neighborhood_steps
+    limits = {
+        "max_rounds": max_rounds or cfg.max_rounds,
+        "max_tester_rejections": max_tester_rejections or cfg.max_tester_rejections,
+        "max_hints": cfg.max_hints if max_hints is None else max_hints,
+        "max_syntheses": max_syntheses or cfg.max_syntheses,
+    }
 
     def enrich(state: State) -> State:
         service = state.get("service")
@@ -115,12 +139,12 @@ def build_enrich_node(topology: TopologyGraph, wiki_tool: BaseTool | None = None
             question = _message(state)
             wiki = str(wiki_tool.invoke({"subject": service, "question": question}))
         return {
-            "topology_context": topology.summarize_neighborhood(service, NEIGHBORHOOD_STEPS),
+            "topology_context": topology.summarize_neighborhood(service, steps),
             "wiki_context": wiki,
             "memory_context": "",
             "memory_queried": False,
             "round_number": 0,
-            "max_rounds": MAX_ROUNDS,
+            **limits,
             "executed_specialists": [],
             "new_fact": False,
             "current_hypotheses": [],
@@ -325,7 +349,8 @@ def _escalation_reason(state: State) -> PauseReason:
     verdict = (state.get("tester_verdict") or {}).get("verdict")
     if verdict == "unverifiable":
         return "unverifiable"
-    return "round_limit" if state.get("round_number", 0) >= MAX_ROUNDS else "tester_rejected"
+    reached = state.get("round_number", 0) >= state.get("max_rounds", MAX_ROUNDS)
+    return "round_limit" if reached else "tester_rejected"
 
 
 def _gaps(state: State) -> list[str]:
@@ -356,17 +381,20 @@ def _escalation_proposal(state: State, note: str | None) -> dict[str, Any]:
         "rejected_hypotheses": list(state.get("rejected_hypotheses") or []),
         "scoreboard": _scoreboard(state),
         "gaps": _gaps(state),
+        "max_rounds": state.get("max_rounds", MAX_ROUNDS),
     }
     if note:
         proposal["note"] = note
     return proposal
 
 
-def _accepts(response: HumanResponse | None, pause: HumanPause, used_hint: bool) -> str | None:
+def _accepts(
+    response: HumanResponse | None, pause: HumanPause, used_hint: bool, max_hints: int
+) -> str | None:
     """Motivo da recusa (ou `None` se vale): opção fora da pausa, pista repetida, texto suspeito."""
     if response is None or response.option not in pause.options:
         return HINT_REFUSED_NOTE if response and response.option == "hint" else INVALID_ANSWER_NOTE
-    if response.option == "hint" and not can_accept_hint(used_hint):
+    if response.option == "hint" and not can_accept_hint(used_hint, max_hints=max_hints):
         return HINT_REFUSED_NOTE
     return None if usable_text(response) else INVALID_ANSWER_NOTE
 
@@ -382,14 +410,19 @@ def escalation_pause(state: State) -> State:
     `close` ou (só `unverifiable`) `confirm`. Resposta inválida ou segunda pista repete a
     pausa com um aviso; a pista só entra uma vez (`used_hint`)."""
     reason, used_hint = _escalation_reason(state), bool(state.get("used_hint"))
-    options = [o for o in options_for_reason(reason) if o != "hint" or can_accept_hint(used_hint)]
+    max_hints = state.get("max_hints", MAX_HINTS)
+    options = [
+        o
+        for o in options_for_reason(reason)
+        if o != "hint" or can_accept_hint(used_hint, max_hints=max_hints)
+    ]
     note: str | None = None
     while True:
         pause = HumanPause(
             reason=reason, proposal=_escalation_proposal(state, note), options=options
         )
         response = parse_resume(interrupt(pause.model_dump()))
-        note = _accepts(response, pause, used_hint)
+        note = _accepts(response, pause, used_hint, max_hints)
         if note is None and response is not None:
             return _decision(response)
 
@@ -414,7 +447,11 @@ def route_after_dispatch(state: State) -> Literal["execute", "complete_votes"]:
 
 def route_after_collection(state: State) -> Literal["dispatch", "complete_votes"]:
     """Regra de parada: continua só com fato novo e abaixo do teto de rodadas."""
-    if continue_collection(state.get("new_fact", False), state.get("round_number", 0)):
+    if continue_collection(
+        state.get("new_fact", False),
+        state.get("round_number", 0),
+        max_rounds=state.get("max_rounds", MAX_ROUNDS),
+    ):
         return "dispatch"
     return "complete_votes"
 
@@ -444,6 +481,10 @@ def route_after_tester(state: State) -> Literal["synthesize", "dispatch", "escal
     """Destino depois do Testador, decidido por `next_after_tester`."""
     verdict = (state.get("tester_verdict") or {}).get("verdict", "unverifiable")
     destination = next_after_tester(
-        verdict, state.get("tester_rejections", 0), state.get("round_number", 0)
+        verdict,
+        state.get("tester_rejections", 0),
+        state.get("round_number", 0),
+        max_rounds=state.get("max_rounds", MAX_ROUNDS),
+        max_tester_rejections=state.get("max_tester_rejections", MAX_TESTER_REJECTIONS),
     )
     return "escalation_pause" if destination == "pause" else destination
