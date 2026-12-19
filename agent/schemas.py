@@ -93,6 +93,11 @@ class SemanticFact(BaseModel):
     source: Literal["documentation", "user", "incident"]
     verified_at: datetime
     valid_until: datetime | None = None
+    approved_by: str | None = Field(default=None, description="Quem aprovou a gravação.")
+    audit_status: Literal["PASS", "FAIL"] | None = Field(
+        default=None, description="Veredito do auditor de fidelidade."
+    )
+    audit_reason: str | None = None
 
 
 class SuggestedAction(BaseModel):
@@ -211,6 +216,11 @@ class Episode(BaseModel):
     replaces: str | None = None
     record_reason: str | None = None
     accesses: int = Field(default=0, ge=0)
+    approved_by: str | None = Field(default=None, description="Quem aprovou a gravação.")
+    audit_status: Literal["PASS", "FAIL"] | None = Field(
+        default=None, description="Veredito do auditor de fidelidade."
+    )
+    audit_reason: str | None = None
 
 
 class MemoryResolution(BaseModel):
@@ -245,6 +255,9 @@ class FoundSemanticFact(BaseModel):
     source: Literal["documentation", "user", "incident"]
     verified_at: datetime
     valid_until: datetime | None = None
+    approved_by: str | None = None
+    audit_status: Literal["PASS", "FAIL"] | None = None
+    audit_reason: str | None = None
     similarity: float = Field(ge=0, le=1)
     expired: bool
 
@@ -380,7 +393,7 @@ class Audit(BaseModel):
 
 
 class TurnResponse(BaseModel):
-    route: Literal["fixed", "investigation", "error", "memory"]
+    route: Literal["fixed", "investigation", "error", "memory", "pause"]
     moderation: ModerationResult
     nlu: NluAnalysis | None = None
     fixed: FixedResponse | None = None

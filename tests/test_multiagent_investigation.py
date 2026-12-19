@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.checkpoint.memory import MemorySaver
 
 from agent.multiagent.adapters.langgraph.investigation import (
     build_enrich_node,
@@ -19,9 +20,11 @@ from tests.investigation_fakes import (
     FakeSpecialists,
     FakeSupervisor,
     FakeSynth,
+    answer,
     build_graph,
     finding,
     initial_state,
+    run_with_answers,
 )
 
 OBS, DATA, CODE = "call_observability", "call_data", "call_code"
@@ -143,8 +146,9 @@ def test_no_valid_vote_ends_inconclusive_without_crashing() -> None:
         FakeSupervisor(OBS, None),
         FakePlanner({}),
         synth=synth,
+        checkpointer=MemorySaver(),
     )
-    result = graph.invoke(initial_state("pagamentos-api"))
+    result = run_with_answers(graph, initial_state("pagamentos-api"), answer("close"))
     assert result["tester_verdict"]["verdict"] == "unverifiable"
     assert "hypothesis" not in synth.prompts[-1].split("Tester verdict: ")[1].split("\nReviewer")[0]
     assert result["analysis"]["cause_status"] == "inconclusive"
@@ -327,8 +331,9 @@ def test_only_rejected_votes_left_goes_inconclusive() -> None:
         FakeSupervisor(CODE, None, CODE, None),
         planner,
         synth=synth,
+        checkpointer=MemorySaver(),
     )
-    result = graph.invoke(initial_state("pedidos-api"))
+    result = run_with_answers(graph, initial_state("pedidos-api"), answer("close"))
     assert result["tester_verdict"]["verdict"] == "rejected"
     assert result["analysis"]["cause_status"] == "inconclusive"
 
@@ -375,9 +380,13 @@ def test_single_rejected_hypothesis_keeps_rejection_and_pauses() -> None:
     )
     planner = FakePlanner({"pool_conexoes": [wrong]})
     graph = build_graph(
-        "pool_esgotado", specialists, FakeSupervisor(OBS, None, DATA, None), planner
+        "pool_esgotado",
+        specialists,
+        FakeSupervisor(OBS, None, DATA, None),
+        planner,
+        checkpointer=MemorySaver(),
     )
-    result = graph.invoke(initial_state("pedidos-api"))
+    result = run_with_answers(graph, initial_state("pedidos-api"), answer("close"))
     verdict = result["tester_verdict"]
     assert verdict["verdict"] == "rejected"
     assert "pool_conexoes" in verdict["gap"]

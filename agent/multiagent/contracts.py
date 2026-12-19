@@ -239,6 +239,22 @@ class FidelityAuditorVerdict(BaseModel):
     reason: str
 
 
+class RecordCauseDraft(BaseModel):
+    """Rascunho do Registrador para uma causa confirmada pelo engenheiro (saída estruturada)."""
+
+    service: str | None = Field(default=None, description="Serviço da causa, se a conversa diz.")
+    cause: str = Field(description="A causa confirmada pelo engenheiro, em uma frase.")
+    summary: str = Field(description="O sintoma relatado e o que a investigação viu.")
+    evidence: str | None = Field(default=None, description="Evidência citada, ou None.")
+
+
+class RecordFactDraft(BaseModel):
+    """Rascunho do Registrador para um fato confirmado pelo engenheiro (saída estruturada)."""
+
+    subject: str = Field(description="Produto ou serviço a que o fato se refere.")
+    fact: str = Field(description="O fato confirmado, com as palavras do engenheiro.")
+
+
 class HumanPause(BaseModel):
     """Payload do ``interrupt``: o que vai ser gravado ou o estado da investigação escalada."""
 

@@ -201,6 +201,9 @@ def mask_node(state: State) -> State:
         "moderation": None,
         "fixed_response": None,
         "final_answer": "",
+        "record_proposal": None,
+        "human_approval": None,
+        "writing_auditor_verdict": None,
     }
     if last is not None:
         update["messages"] = [HumanMessage(content=masked, id=last.id)]
@@ -349,12 +352,12 @@ def route_after_gate(state: State) -> Literal["fixed_response", "continue"]:
 
 def route_after_router(
     state: State,
-) -> Literal["begin_investigation", "record", "writer", "fixed_response"]:
+) -> Literal["begin_investigation", "record_draft", "writer", "fixed_response"]:
     """Da rota da lista fixa ao nó que a atende."""
     destinations = {
         "investigate": "begin_investigation",
-        "record_cause": "record",
-        "record_fact": "record",
+        "record_cause": "record_draft",
+        "record_fact": "record_draft",
         "generate_report": "writer",
     }
     return destinations.get(state.get("route", ""), "fixed_response")  # type: ignore[return-value]

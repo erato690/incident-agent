@@ -43,13 +43,16 @@ from agent.multiagent.adapters.langgraph.investigation import (
     build_enrich_node,
     build_execute_node,
     build_query_memory_node,
-    escalation_passthrough,
     route_after_collection,
     route_after_dispatch,
+    route_after_escalation,
     route_after_evaluate,
     route_after_execute,
     route_after_tester,
     route_after_votes,
+)
+from agent.multiagent.adapters.langgraph.investigation import (
+    escalation_pause as default_escalation_pause,
 )
 from agent.multiagent.adapters.langgraph.specialists import build_specialists_agent_tools
 from agent.multiagent.adapters.langgraph.synthesis import (
@@ -59,10 +62,14 @@ from agent.multiagent.adapters.langgraph.synthesis import (
 )
 from agent.multiagent.adapters.langgraph.tester.client import build_local_tester
 from agent.multiagent.adapters.langgraph.writing import (
+    build_record_draft_node,
+    build_recorder_node,
     build_writer_node,
-    record_placeholder_node,
+    fidelity_auditor_node,
+    record_pause,
 )
 from agent.multiagent.infra.topology import build_topology_graph
+from agent.prompts import build_memory_resolution
 from agent.shop import ShopSource
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -153,6 +160,7 @@ class MultiagentState(TypedDict, total=False):
 
     # Escrita protegida (HITL + Auditor PASS/FAIL) e saída final
     human_owner: str
+    record_proposal: dict[str, Any] | None
     human_approval: dict[str, Any] | None
     writing_auditor_verdict: dict[str, Any] | None
     final_answer: str
@@ -174,7 +182,7 @@ def build_investigation_graph(
     synthesize: Node,
     review: Node,
     evaluate: Node = evaluate_consensus,
-    escalation_pause: Node = escalation_passthrough,
+    escalation_pause: Node = default_escalation_pause,
     checkpointer: Any = None,
 ):
     """Monta o subgrafo de investigação; cada nó entra pronto, as arestas só leem o estado."""
@@ -203,7 +211,7 @@ def build_investigation_graph(
     graph.add_conditional_edges("evaluate", route_after_evaluate)
     graph.add_edge("debate", "evaluate")
     graph.add_conditional_edges("tester_a2a", route_after_tester)
-    graph.add_edge("escalation_pause", "synthesize")
+    graph.add_conditional_edges("escalation_pause", route_after_escalation)
     graph.add_edge("synthesize", "review")
     graph.add_conditional_edges(
         "review", route_after_review, {"synthesize": "synthesize", "end": END}
@@ -263,6 +271,25 @@ def build_default_investigation(
     )
 
 
+def _lazy(factory: Callable[[], Any]) -> Callable[[], Any]:
+    """Chama `factory` na primeira vez e guarda o resultado: o modelo do Registrador e o
+    resolvedor só são montados quando há o que gravar."""
+    cache: list[Any] = []
+
+    def get() -> Any:
+        if not cache:
+            cache.append(factory())
+        return cache[0]
+
+    return get
+
+
+def _choose_llm() -> Any:
+    from agent.config import choose_llm
+
+    return choose_llm()
+
+
 def _sqlite_saver(path: Path | str) -> SqliteSaver:
     file = Path(path)
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -293,7 +320,10 @@ def _add_paths(graph: StateGraph, parts: dict[str, Any]) -> None:
     graph.add_node("investigate", parts["investigation"])
     graph.add_node("respond", respond_node)
     graph.add_node("output_guardrail", build_output_guardrail_node(parts["output_guardrail"]))
-    graph.add_node("record", record_placeholder_node)
+    graph.add_node("record_draft", build_record_draft_node(parts["memory"], parts["recorder_llm"]))
+    graph.add_node("record_pause", record_pause)
+    graph.add_node("fidelity_auditor", fidelity_auditor_node)
+    graph.add_node("recorder", build_recorder_node(parts["memory"], parts["resolver"]))
     graph.add_node("writer", build_writer_node(parts["memory"], parts["postmortem_folder"]))
 
 
@@ -316,8 +346,23 @@ def _add_edges(graph: StateGraph) -> None:
     graph.add_edge("begin_investigation", "investigate")
     graph.add_edge("investigate", "respond")
     graph.add_edge("respond", "output_guardrail")
-    for last in ("output_guardrail", "record", "writer", "fixed_response"):
+    for last in ("output_guardrail", "writer", "fixed_response"):
         graph.add_edge(last, END)
+
+
+def _add_record_edges(graph: StateGraph) -> None:
+    """record_draft -> record_pause -> fidelity_auditor -> recorder; cada recusa ou resposta
+    fixa gravada encerra o turno."""
+    steps = {
+        "record_draft": "record_pause",
+        "record_pause": "fidelity_auditor",
+        "fidelity_auditor": "recorder",
+    }
+    graph.add_edge("recorder", END)
+    for node, following in steps.items():
+        graph.add_conditional_edges(
+            node, route_after_gate, {"fixed_response": END, "continue": following}
+        )
 
 
 def build_graph(
@@ -331,6 +376,8 @@ def build_graph(
     moderate: Callable[[str], Any] = default_moderate,
     investigation: Any = None,
     memory: LongTermMemory | None = None,
+    recorder_llm: Any = None,
+    resolver: Any = None,
     scenario: str = DEFAULT_SCENARIO,
     postmortem_folder: Path | str = POSTMORTEM_DIR,
     checkpoint_path: Path | str = CHECKPOINT_FILE,
@@ -345,6 +392,7 @@ def build_graph(
         from agent.config import choose_llm
 
         llm = choose_llm()
+    model = _lazy(lambda: recorder_llm or llm or _choose_llm())
     parts = {
         "moderate": moderate,
         "input_guardrail": input_guardrail or build_input_guardrail(llm),
@@ -352,6 +400,8 @@ def build_graph(
         "output_guardrail": output_guardrail or build_output_guardrail(llm),
         "investigation": investigation or build_default_investigation(llm, scenario, memory),
         "memory": memory,
+        "recorder_llm": model,
+        "resolver": _lazy(lambda: resolver or build_memory_resolution(model())),
         "postmortem_folder": postmortem_folder,
         "max_tokens": history_max_tokens,
     }
@@ -359,4 +409,5 @@ def build_graph(
     _add_entry_nodes(graph, parts)
     _add_paths(graph, parts)
     _add_edges(graph)
+    _add_record_edges(graph)
     return graph.compile(checkpointer=_checkpointer(use_checkpointer, mode, checkpoint_path))

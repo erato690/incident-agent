@@ -4,6 +4,7 @@ import asyncio
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from agent.multiagent.adapters.langgraph.execution import TurnRunner
@@ -18,6 +19,9 @@ class SlowGraph:
     def __init__(self) -> None:
         self.events: list[tuple[str, str]] = []
         self.lock = threading.Lock()
+
+    def get_state(self, config: dict[str, Any]) -> Any:
+        return SimpleNamespace(next=(), interrupts=(), values={})
 
     def invoke(self, value: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
         thread = config["configurable"]["thread_id"]

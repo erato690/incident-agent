@@ -136,17 +136,17 @@ com store injetável.
 
 ### Testes
 
-- [ ] T037 [P] [US3] Escrever `tests/test_multiagent_hitl.py`: gravação com `approve` dá PASS e grava com `approved_by`; `edit` volta ao auditor com o texto novo; `reject` não grava; FAIL do auditor recusa e devolve o motivo; escalada com `hint` volta ao Supervisor uma vez e uma segunda pista é recusada; `close` dá `inconclusive`; `unverifiable` + `confirm` dá `probable` com `verified` e `unverified`; o processo reiniciado durante a pausa retoma na mesma pausa
-- [ ] T038 [P] [US3] Escrever `tests/test_memory_store.py`: o `LongTermMemory` com o store padrão passa nos testes atuais da memória; com um store injetado, atualizar metadado, listar episódios de um serviço e buscar por id funcionam sem acessar `store.store`
+- [x] T037 [P] [US3] Escrever `tests/test_multiagent_hitl.py`: gravação com `approve` dá PASS e grava com `approved_by`; `edit` volta ao auditor com o texto novo; `reject` não grava; FAIL do auditor recusa e devolve o motivo; escalada com `hint` volta ao Supervisor uma vez e uma segunda pista é recusada; `close` dá `inconclusive`; `unverifiable` + `confirm` dá `probable` com `verified` e `unverified`; o processo reiniciado durante a pausa retoma na mesma pausa
+- [x] T038 [P] [US3] Escrever `tests/test_memory_store.py`: o `LongTermMemory` com o store padrão passa nos testes atuais da memória; com um store injetado, atualizar metadado, listar episódios de um serviço e buscar por id funcionam sem acessar `store.store`
 
 ### Implementação
 
-- [ ] T039 [US3] Mudar `agent/memory.py`: o construtor recebe `store: VectorStore | None` (padrão `InMemoryVectorStore(embedding=embeddings)`); trocar as três leituras de `self._store.store` por `get_by_ids`, regravação do documento ao mudar metadado e listagem por filtro de metadado; manter indexação, resolvedor, validade e ranking (research R2)
-- [ ] T040 [US3] Implementar em `agent/multiagent/adapters/langgraph/writing.py` o nó `record_pause` (`interrupt(HumanPause)` com a proposta de episódio ou fato; trata `approve`, `edit`, `reject` vindos de `Command(resume=HumanResponse)`)
-- [ ] T041 [US3] Implementar em `agent/multiagent/adapters/langgraph/writing.py` o nó `fidelity_auditor` (chama `audit_fidelity`) e o nó `recorder` (grava episódio ou fato no `LongTermMemory` com `approved_by` e o veredito do auditor; trazer de `agent/tools.py` e `agent/react_agent.py` só o que a gravação precisa)
-- [ ] T042 [US3] Implementar em `agent/multiagent/adapters/langgraph/investigation.py` o nó `escalation_pause` (`interrupt` com hipóteses, placar e lacunas; `hint`, `close`, `confirm`) e ligá-lo em `agent/multiagent/adapters/langgraph/graph.py` no lugar do nó de passagem da T028
-- [ ] T043 [US3] Ligar os caminhos `record_cause` e `record_fact` do Router a `record_pause` → `fidelity_auditor` → `recorder` em `agent/multiagent/adapters/langgraph/graph.py`
-- [ ] T044 [US3] Em `agent/multiagent/adapters/langgraph/execution.py`, quando a sessão está numa pausa, transformar a próxima mensagem em `HumanResponse` e retomar com `Command(resume=...)`; texto que não casa com as opções repete a pergunta (research R3, opção A)
+- [x] T039 [US3] Mudar `agent/memory.py`: o construtor recebe `store: VectorStore | None` (padrão `InMemoryVectorStore(embedding=embeddings)`); trocar as três leituras de `self._store.store` por `get_by_ids`, regravação do documento ao mudar metadado e listagem por filtro de metadado; manter indexação, resolvedor, validade e ranking (research R2)
+- [x] T040 [US3] Implementar em `agent/multiagent/adapters/langgraph/writing.py` o nó `record_pause` (`interrupt(HumanPause)` com a proposta de episódio ou fato; trata `approve`, `edit`, `reject` vindos de `Command(resume=HumanResponse)`)
+- [x] T041 [US3] Implementar em `agent/multiagent/adapters/langgraph/writing.py` o nó `fidelity_auditor` (chama `audit_fidelity`) e o nó `recorder` (grava episódio ou fato no `LongTermMemory` com `approved_by` e o veredito do auditor; trazer de `agent/tools.py` e `agent/react_agent.py` só o que a gravação precisa)
+- [x] T042 [US3] Implementar em `agent/multiagent/adapters/langgraph/investigation.py` o nó `escalation_pause` (`interrupt` com hipóteses, placar e lacunas; `hint`, `close`, `confirm`) e ligá-lo em `agent/multiagent/adapters/langgraph/graph.py` no lugar do nó de passagem da T028
+- [x] T043 [US3] Ligar os caminhos `record_cause` e `record_fact` do Router a `record_pause` → `fidelity_auditor` → `recorder` em `agent/multiagent/adapters/langgraph/graph.py`
+- [x] T044 [US3] Em `agent/multiagent/adapters/langgraph/execution.py`, quando a sessão está numa pausa, transformar a próxima mensagem em `HumanResponse` e retomar com `Command(resume=...)`; texto que não casa com as opções repete a pergunta (research R3, opção A)
 
 **Checkpoint**: pausa humana exercitada nas três respostas e na escalada.
 

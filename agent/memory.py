@@ -1,7 +1,9 @@
 """Memória de longo prazo: episódica (incidentes) e semântica (fatos).
 
-Um único `InMemoryVectorStore` guarda `Document`s; o campo `tipo` do metadata
-separa os dois espaços e toda busca filtra por ele. A persistência é um JSON sem vetores.
+Um único `VectorStore` (por padrão o `InMemoryVectorStore`) guarda `Document`s; o campo `kind`
+do metadata separa os dois espaços e toda busca filtra por ele. A persistência é um JSON sem
+vetores. O código só usa a interface do `VectorStore`: `add_documents`, `delete`, `get_by_ids` e
+`similarity_search_with_score` com filtro de metadado.
 """
 
 import hashlib
@@ -10,11 +12,12 @@ import logging
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_core.runnables import Runnable
-from langchain_core.vectorstores import InMemoryVectorStore
+from langchain_core.vectorstores import InMemoryVectorStore, VectorStore
 from langchain_openai import OpenAIEmbeddings
 
 from agent.masking import mask
@@ -30,6 +33,7 @@ from agent.schemas import (
 __all__ = ["MIN_SIMILARITY", "LongTermMemory", "default_embeddings"]
 
 SEARCH_LIMIT = 50
+LIST_LIMIT = 10_000  # listagem completa: o teto só protege um store grande demais
 CANDIDATES = 3
 SIMILARITY_WEIGHT, RECENCY_WEIGHT = 0.7, 0.2
 BONUS_PER_ACCESS, BONUS_CAP = 0.01, 0.15
@@ -45,6 +49,26 @@ logger = logging.getLogger(__name__)
 def default_embeddings() -> Embeddings:
     """Embeddings da OpenAI (o padrão da biblioteca é o ada-002, por isso o modelo explícito)."""
     return OpenAIEmbeddings(model="text-embedding-3-small")
+
+
+class _CachedEmbeddings(Embeddings):
+    """Memoriza o vetor de cada texto. Regravar um documento para mudar o metadado (acessos,
+    status) não refaz a chamada de embedding, e a listagem repete a mesma consulta."""
+
+    def __init__(self, inner: Embeddings) -> None:
+        self._inner = inner
+        self._cache: dict[str, list[float]] = {}
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        missing = [text for text in dict.fromkeys(texts) if text not in self._cache]
+        if missing:
+            self._cache.update(zip(missing, self._inner.embed_documents(missing), strict=True))
+        return [self._cache[text] for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        if text not in self._cache:
+            self._cache[text] = self._inner.embed_query(text)
+        return self._cache[text]
 
 
 def _indexed_text(episode: Episode) -> str:
@@ -88,9 +112,14 @@ class LongTermMemory:
         embeddings: Embeddings,
         file: Path | None = None,
         now: Callable[[], datetime] = datetime.now,
+        store: VectorStore | None = None,
     ):
         self._embeddings = embeddings
-        self._store = InMemoryVectorStore(embedding=embeddings)
+        self._store = (
+            store
+            if store is not None
+            else InMemoryVectorStore(embedding=_CachedEmbeddings(embeddings))
+        )
         self._file = file
         self.now = now
 
@@ -118,23 +147,43 @@ class LongTermMemory:
         if documents:
             self._store.add_documents(documents, ids=[d.id for d in documents])
 
-    def _update_metadata(self, memory_id: str, **fields) -> None:
-        """Muda o metadata de um documento já guardado, sem reembedar (não gasta chamada de API).
-        Os `Document`s devolvidos pelo store são cópias (o pydantic copia o dict), então a
-        mudança vai direto no registro interno (`store.store`), onde o vetor fica intocado."""
-        turn_log = self._store.store.get(memory_id)
-        if turn_log is not None:
-            turn_log["metadata"].update(fields)
+    def _filter(self, **equals: str) -> Any:
+        """Filtro de metadado por igualdade no formato do store: função no `InMemoryVectorStore`,
+        dicionário nos demais (pgvector, Chroma...); sem campos, nenhum filtro."""
+        if not equals:
+            return None
+        if isinstance(self._store, InMemoryVectorStore):
+            return lambda d: all(d.metadata.get(k) == v for k, v in equals.items())
+        return dict(equals)
+
+    def _list(self, query: str, **equals: str) -> list[Document]:
+        """Documentos com o metadado pedido, por busca com filtro (um embedding da `query`)."""
+        found = self._store.similarity_search_with_score(
+            query, k=LIST_LIMIT, filter=self._filter(**equals)
+        )
+        return [document for document, _ in found]
+
+    def _update_metadata(self, memory_id: str, **fields: Any) -> None:
+        """Muda o metadata de um documento guardado: regrava o documento com o mesmo id
+        (apaga e adiciona), porque a interface do `VectorStore` não tem atualização parcial."""
+        found = self._store.get_by_ids([memory_id])
+        if not found:
+            return
+        document = found[0]
+        updated = Document(
+            id=memory_id,
+            page_content=document.page_content,
+            metadata={**document.metadata, **fields},
+        )
+        self._store.delete([memory_id])
+        self._store.add_documents([updated], ids=[memory_id])
 
     def _episodic_documents(self, service: str | None = None) -> list[Document]:
-        """Documentos episódicos do serviço (de todos, sem `servico`), sem busca (não reembeda,
-        não conta acesso)."""
-        return [
-            Document(id=d["id"], page_content=d["text"], metadata=d["metadata"])
-            for d in self._store.store.values()
-            if d["metadata"]["kind"] == "episodica"
-            and (service is None or d["metadata"]["service"] == service)
-        ]
+        """Documentos episódicos do serviço (de todos, sem `service`)."""
+        equals = {"kind": "episodica"}
+        if service is not None:
+            equals["service"] = service
+        return self._list(service or "incidente", **equals)
 
     # --- episódica -------------------------------------------------------------------------
 
@@ -150,11 +199,7 @@ class LongTermMemory:
         return self._store.similarity_search_with_score(
             text,
             k=k,
-            filter=lambda d: (
-                d.metadata["kind"] == "episodica"
-                and d.metadata["service"] == service
-                and d.metadata["status"] == "active"
-            ),
+            filter=self._filter(kind="episodica", service=service, status="active"),
         )
 
     def _candidates(self, episode: Episode) -> list[Episode]:
@@ -277,15 +322,15 @@ class LongTermMemory:
     def query_semantic_facts(self, subject: str, text: str, k: int = 3) -> list[FoundSemanticFact]:
         key = subject.strip().casefold()  # o assunto gravado fica como veio
         results_list = self._store.similarity_search_with_score(
-            text,
-            k=k,
-            filter=lambda d: (
-                d.metadata["kind"] == "semantica"
-                and d.metadata["subject"].strip().casefold() == key
-            ),
+            text, k=LIST_LIMIT, filter=self._filter(kind="semantica")
         )
+        same_subject = [
+            (document, score)
+            for document, score in results_list
+            if document.metadata["subject"].strip().casefold() == key
+        ]
         findings = []
-        for document, score in results_list:
+        for document, score in same_subject[:k]:
             fact = SemanticFact.model_validate(
                 {key: value for key, value in document.metadata.items() if key != "kind"}
             )
@@ -306,8 +351,8 @@ class LongTermMemory:
         if self._file is None:
             return
         data: dict[str, list[dict]] = {"episodica": [], "semantica": []}
-        for item in self._store.store.values():
-            meta = dict(item["metadata"])
+        for document in self._list("incidente"):
+            meta = dict(document.metadata)
             data[meta.pop("kind")].append(meta)
         self._file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 

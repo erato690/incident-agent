@@ -195,12 +195,12 @@ def test_default_moderation_without_key_is_skipped_and_the_flow_continues() -> N
     assert "investigate" in visited
 
 
-def test_record_routes_answer_with_a_fixed_text_until_the_pause_exists() -> None:
+def test_record_route_without_memory_answers_with_a_fixed_text_and_records_nothing() -> None:
     router = FakeRouter("record_cause")
     state, visited = _run(make_graph(router=router), "confirmado: foi o pool da pedidos-api")
     response = state_to_response(state)
-    assert response.route == "fixed"
-    assert "record" in visited
+    assert response.route == "fixed" and response.fixed.category == "record_memory_off"
+    assert "record_draft" in visited and "record_pause" not in visited
 
 
 def test_secrets_never_reach_the_checkpoint_database(tmp_path) -> None:

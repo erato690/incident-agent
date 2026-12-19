@@ -5,6 +5,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
+from langgraph.types import Command
 
 from agent.multiagent.adapters.langgraph.agent_tool import AgentTool
 from agent.multiagent.adapters.langgraph.consensus import make_debate_node
@@ -23,6 +24,7 @@ from agent.multiagent.contracts import (
     ChecksPlan,
     FalsifiableCheck,
     Finding,
+    HumanResponse,
     ReviewedVote,
     Task,
 )
@@ -193,6 +195,7 @@ def build_graph(
     auditor: FakeAuditor | None = None,
     memory: Any = None,
     synth: FakeSynth | None = None,
+    checkpointer: Any = None,
 ):
     """Subgrafo de investigação completo com tudo falso e o cenário gravado."""
     tools = specialists.tools()
@@ -206,7 +209,24 @@ def build_graph(
         tester=build_local_tester(planner, ShopSource.recorded(scenario)),
         synthesize=build_synthesize_node(synth or FakeSynth()),
         review=build_review_node(auditor=(auditor or FakeAuditor(True)).runnable()),
+        checkpointer=checkpointer,
     )
+
+
+def answer(option: str, text: str | None = None, who: str = "eng-1") -> dict[str, Any]:
+    """Valor de `Command(resume=...)`: a resposta do engenheiro a uma pausa."""
+    return HumanResponse(option=option, text=text, who=who).model_dump()  # type: ignore[arg-type]
+
+
+def run_with_answers(graph: Any, state: dict[str, Any], *answers: dict[str, Any]) -> dict[str, Any]:
+    """Roda o grafo (com checkpointer) e responde a cada pausa, em ordem; devolve o último
+    resultado, que traz `__interrupt__` se ainda sobrar pausa."""
+    config = {"configurable": {"thread_id": "t"}}
+    result = graph.invoke(state, config)
+    for reply in answers:
+        assert "__interrupt__" in result, "o grafo terminou antes de usar todas as respostas"
+        result = graph.invoke(Command(resume=reply), config)
+    return result
 
 
 def initial_state(service: str, message: str = "incidente em andamento") -> dict[str, Any]:

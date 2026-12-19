@@ -1,28 +1,42 @@
-"""Caminhos de escrita do grafo do topo: Redator do post-mortem e registro provisório.
+"""Caminhos de escrita do grafo do topo: Redator do post-mortem e gravação protegida.
 
-O `writer` chama `agent/postmortem.py` só com episódio confirmado da sessão. Os caminhos de
-registro (`record`) respondem com texto fixo até a pausa humana existir (US3).
+O `writer` chama `agent/postmortem.py` só com episódio confirmado da sessão. A gravação de causa
+ou fato na memória de longo prazo passa por quatro nós (constituição IV): `record_draft` (o
+Registrador monta a proposta), `record_pause` (o engenheiro aprova, edita ou rejeita),
+`fidelity_auditor` (PASS ou FAIL) e `recorder` (grava com `approved_by` e o veredito).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableConfig
+from langgraph.types import interrupt
 
+from agent.masking import mask
 from agent.memory import LongTermMemory
-from agent.multiagent.adapters.langgraph.entry import fixed
+from agent.multiagent.adapters.langgraph.pause import parse_resume, usable_text
+from agent.multiagent.contracts import (
+    FactEvidence,
+    FidelityAuditorVerdict,
+    HumanPause,
+    HumanResponse,
+    RecordCauseDraft,
+    RecordFactDraft,
+)
+from agent.multiagent.domain.fidelity import audit_fidelity
 from agent.postmortem import (
     PostmortemData,
     generate_postmortem,
     incident_timeline,
     save_postmortem,
 )
-from agent.schemas import Audit, Episode, IncidentAnalysis, TrajectoryStep
+from agent.schemas import Audit, Episode, IncidentAnalysis, SemanticFact, TrajectoryStep
 
 State = dict[str, Any]
 Node = Callable[..., State]
@@ -37,7 +51,6 @@ NO_CONFIRMATION_TEXT = (
     "aprendidas."
 )
 NO_CAUSE_TEXT = "uma causa a confirmar"
-RECORD_CATEGORIES = {"record_cause": "confirm_cause", "record_fact": "confirm_fact"}
 
 
 def confirmed_episode(
@@ -122,12 +135,258 @@ def build_writer_node(memory: LongTermMemory | None, folder: Path | str) -> Node
     return writer
 
 
-def record_placeholder_node(state: State) -> State:
-    """Registro de causa ou fato sem pausa humana ainda: resposta fixa; nada é gravado."""
-    category = RECORD_CATEGORIES.get(state.get("route", ""), "confirm_cause")
-    update = fixed(category)
+# --- gravação protegida (T040, T041, T043) -------------------------------------------------
+
+FACT_VALIDITY_DAYS = 90  # prazo de um fato na wiki antes de ser refeito pela documentação
+HISTORY_TURNS = 10
+MEMORY_OFF_TEXT = "A memória de longo prazo está desligada nesta execução; nada foi gravado."
+DRAFT_FAILED_TEXT = "Não consegui montar o registro a partir da conversa; nada foi gravado."
+NO_SERVICE_TEXT = (
+    "Não sei de qual serviço é essa causa; nada foi gravado. Diga o serviço (por exemplo, "
+    "pedidos-api) e confirme de novo."
+)
+REJECTED_TEXT = "Registro rejeitado; nada foi gravado."
+REFUSED_TEXT = "O auditor de fidelidade recusou a gravação (nada foi gravado): {reason}"
+WRITE_FAILED_TEXT = "Falha ao gravar na memória de longo prazo; nada foi gravado."
+INVALID_NOTE = "resposta não aceita; use uma das opções listadas"
+RECORDED_CAUSE_TEXT = (
+    "Gravei na memória de longo prazo a causa de {service}: {cause}. Aprovado por {who}."
+)
+RECORDED_FACT_TEXT = (
+    "Gravei na memória de longo prazo o fato sobre {subject}: {fact}. Aprovado por {who}."
+)
+REPLACED_TEXT = " O episódio anterior do mesmo incidente foi arquivado."
+
+SYSTEM_RECORD_CAUSE = """Persona:
+You are the memory clerk of an on-call incident assistant.
+
+Task:
+The engineer just confirmed the cause of an incident. Draft the episode that will be proposed
+for the long-term memory, using only the conversation and the last analysis: service (when the
+conversation names it, otherwise null), cause (what the engineer confirmed, in one sentence),
+summary (the symptom reported and what the investigation saw) and evidence (what the engineer
+cited, or null).
+
+Rules:
+- Never invent a service, cause, symptom or evidence that is not in the conversation.
+- Keep the engineer's own words for the cause.
+- The engineer will approve, edit or reject your draft before anything is recorded.
+
+Always answer in Brazilian Portuguese."""
+
+SYSTEM_RECORD_FACT = """Persona:
+You are the wiki clerk of an on-call incident assistant.
+
+Task:
+The engineer just stated and confirmed a fact about a product or service (a limit, a quota, a
+rule). Draft the fact that will be proposed for the long-term memory: subject (the product or
+service name) and fact (the fact the engineer confirmed, in one sentence).
+
+Rules:
+- Never invent a subject or a fact that is not in the conversation.
+- Copy the engineer's wording for the fact as closely as possible.
+- The engineer will approve, edit or reject your draft before anything is recorded.
+
+Always answer in Brazilian Portuguese."""
+
+HUMAN_RECORD = """Engineer's message: {message}
+Conversation service: {service}
+Last analysis (JSON): {analysis}
+Recent conversation:
+{history}"""
+
+_DRAFTS = {
+    "record_cause": (SYSTEM_RECORD_CAUSE, RecordCauseDraft),
+    "record_fact": (SYSTEM_RECORD_FACT, RecordFactDraft),
+}
+LlmGetter = Callable[[], Any]
+
+
+def _history_text(state: State) -> str:
+    window = list(state.get("filtered_messages") or state.get("messages") or [])[-HISTORY_TURNS:]
+
+    def line(message: BaseMessage) -> str:
+        who = "Engineer" if isinstance(message, HumanMessage) else "Assistant"
+        return f"{who}: {mask(str(message.content))}"
+
+    return "\n".join(line(m) for m in window if isinstance(m, HumanMessage | AIMessage))
+
+
+def _draft_input(state: State) -> dict[str, str]:
+    analysis = state.get("analysis") or {}
+    brief = {k: analysis.get(k) for k in ("summary", "hypotheses", "cause_status") if k in analysis}
     return {
-        "fixed_response": update,
-        "messages": [AIMessage(content=update["text"])],
-        "final_answer": update["text"],
+        "message": state.get("masked_message") or "",
+        "service": state.get("service") or "unknown",
+        "analysis": str(brief) if brief else "none",
+        "history": _history_text(state) or "none",
     }
+
+
+def _draft_chain(route: str, llm: Any) -> Any:
+    system, schema = _DRAFTS[route]
+    prompt = ChatPromptTemplate.from_messages([("system", system), ("human", HUMAN_RECORD)])
+    return prompt | llm.with_structured_output(schema, method="function_calling")
+
+
+def _proposal(route: str, draft: Any, state: State) -> dict[str, Any]:
+    """Proposta mascarada; o serviço da causa cai no da conversa quando o rascunho não traz."""
+    if route == "record_fact":
+        return {"subject": mask(draft.subject.strip()), "fact": mask(draft.fact.strip())}
+    return {
+        "service": draft.service or state.get("service"),
+        "cause": mask(draft.cause.strip()),
+        "summary": mask(draft.summary.strip()),
+        "evidence": mask(draft.evidence) if draft.evidence else None,
+    }
+
+
+def build_record_draft_node(memory: LongTermMemory | None, llm: LlmGetter) -> Node:
+    """Nó `record_draft` (Registrador): rascunha a proposta de gravação com saída estruturada.
+
+    Sem memória configurada, ou sem serviço para uma causa, responde e encerra sem pausar.
+    `llm` é uma função que devolve o modelo, para só montá-lo quando houver o que registrar.
+    """
+
+    def record_draft(state: State) -> State:
+        route = state.get("route", "record_cause")
+        if memory is None:
+            return _answer(MEMORY_OFF_TEXT, "record_memory_off")
+        try:
+            draft = _draft_chain(route, llm()).invoke(_draft_input(state))
+        except Exception:  # noqa: BLE001 - falha do modelo: nada é gravado
+            return _answer(DRAFT_FAILED_TEXT, "record_failed")
+        proposal = _proposal(route, draft, state)
+        if route == "record_cause" and not proposal["service"]:
+            return _answer(NO_SERVICE_TEXT, "record_missing_service")
+        return {"record_proposal": proposal}
+
+    return record_draft
+
+
+def _confirmed(route: str, proposal: dict[str, Any], response: HumanResponse) -> dict[str, Any]:
+    """O que o engenheiro confirmou: a proposta como veio, ou o texto editado."""
+    if response.option == "edit":
+        text = mask(response.text or "")
+        return {"cause": text, "text": text} if route == "record_cause" else {"text": text}
+    if route == "record_fact":
+        return {"text": proposal["fact"]}
+    return {"service": proposal["service"], "cause": proposal["cause"], "text": proposal["summary"]}
+
+
+def _edited(route: str, proposal: dict[str, Any], text: str) -> dict[str, Any]:
+    if route == "record_fact":
+        return {**proposal, "fact": text}
+    return {**proposal, "cause": text, "summary": text}
+
+
+def _ask(pause: HumanPause) -> HumanResponse:
+    """Interrompe até uma resposta válida; resposta inválida repete a pausa com um aviso."""
+    current = pause
+    while True:
+        response = parse_resume(interrupt(current.model_dump()))
+        if response and response.option in pause.options and usable_text(response):
+            return response
+        current = pause.model_copy(update={"proposal": {**pause.proposal, "note": INVALID_NOTE}})
+
+
+def record_pause(state: State) -> State:
+    """Nó `record_pause`: `interrupt` com a proposta; `approve`, `edit` ou `reject`."""
+    route, proposal = state["route"], state["record_proposal"]
+    response = _ask(HumanPause(reason=route, proposal=proposal))
+    if response.option == "reject":
+        return _answer(REJECTED_TEXT, "record_rejected")
+    update: State = {
+        "human_approval": {
+            "option": response.option,
+            "who": response.who,
+            "confirmed": _confirmed(route, proposal, response),
+        }
+    }
+    if response.option == "edit":
+        update["record_proposal"] = _edited(route, proposal, mask(response.text or ""))
+    return update
+
+
+def _evidence(state: State, approval: dict[str, Any]) -> list[FactEvidence]:
+    """Fatos dos especialistas mais a palavra do próprio engenheiro (mensagem e texto editado)."""
+    items = [fact for f in state.get("findings") or [] for fact in f.get("facts", [])]
+    spoken = [state.get("masked_message") or ""]
+    if approval["option"] == "edit":
+        spoken.append(approval["confirmed"].get("text") or "")
+    return [FactEvidence.model_validate(item) for item in items] + [
+        FactEvidence(fact=text, source="engineer") for text in spoken if text
+    ]
+
+
+def fidelity_auditor_node(state: State) -> State:
+    """Nó `fidelity_auditor`: PASS grava; FAIL recusa, devolve o motivo e não tenta de novo."""
+    approval = state["human_approval"]
+    verdict = audit_fidelity(
+        state["record_proposal"], approval["confirmed"], _evidence(state, approval)
+    )
+    update: State = {"writing_auditor_verdict": verdict.model_dump()}
+    if verdict.audit_status == "FAIL":
+        update |= _answer(REFUSED_TEXT.format(reason=verdict.reason), "record_refused")
+    return update
+
+
+def _audit_fields(state: State) -> dict[str, Any]:
+    verdict = FidelityAuditorVerdict.model_validate(state["writing_auditor_verdict"])
+    return {
+        "approved_by": state["human_approval"]["who"],
+        "audit_status": verdict.audit_status,
+        "audit_reason": verdict.reason,
+    }
+
+
+def _record_cause(memory: LongTermMemory, resolver: Any, state: State, session_id: str) -> State:
+    proposal = state["record_proposal"]
+    episode = Episode(
+        incident_id=session_id,
+        session_id=session_id,
+        service=proposal["service"],
+        summary=proposal["summary"],
+        cause=proposal["cause"],
+        evidence=proposal.get("evidence"),
+        origin="engineer",
+        created_at=memory.now(),
+        **_audit_fields(state),
+    )
+    result = memory.record_episode(episode, resolver)
+    text = RECORDED_CAUSE_TEXT.format(
+        service=result.episode.service, cause=result.episode.cause, who=result.episode.approved_by
+    )
+    return _answer(text + (REPLACED_TEXT if result.archived else ""), "record_done")
+
+
+def _record_fact(memory: LongTermMemory, state: State) -> State:
+    proposal, now = state["record_proposal"], memory.now()
+    fact = SemanticFact(
+        subject=proposal["subject"],
+        fact=mask(proposal["fact"]),
+        source="user",
+        verified_at=now,
+        valid_until=now + timedelta(days=FACT_VALIDITY_DAYS),
+        **_audit_fields(state),
+    )
+    memory.record_semantic_fact(fact)
+    text = RECORDED_FACT_TEXT.format(subject=fact.subject, fact=fact.fact, who=fact.approved_by)
+    return _answer(text, "record_done")
+
+
+def build_recorder_node(memory: LongTermMemory | None, resolver: LlmGetter) -> Node:
+    """Nó `recorder`: grava o episódio (com o resolvedor) ou o fato, já aprovado e auditado."""
+
+    def recorder(state: State, config: RunnableConfig) -> State:
+        if memory is None:  # o `record_draft` já encerra sem memória; defesa de quem monta à mão
+            return _answer(MEMORY_OFF_TEXT, "record_memory_off")
+        session_id = config["configurable"]["thread_id"]
+        try:
+            if state.get("route") == "record_fact":
+                return _record_fact(memory, state)
+            return _record_cause(memory, resolver(), state, session_id)
+        except Exception:  # noqa: BLE001 - nada é gravado pela metade
+            return _answer(WRITE_FAILED_TEXT, "record_failed")
+
+    return recorder

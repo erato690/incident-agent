@@ -439,6 +439,7 @@ def test_accesses_persist_in_store_without_reembedding():
     embeddings = _CountedEmbeddings(size=64)
     memory = LongTermMemory(embeddings, None, lambda: NOW)
     episode = memory.record_episode(_episode(), _resolve()).episode
+    memory.list_episodes("pedidos-api")  # a consulta da listagem fica em cache
     before = embeddings.calls
     memory.query_episodes("pedidos-api", "pool")
     after_search = embeddings.calls

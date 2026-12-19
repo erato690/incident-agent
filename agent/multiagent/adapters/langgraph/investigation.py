@@ -12,13 +12,25 @@ from typing import Any, Literal
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
+from langgraph.types import interrupt
 
+from agent.masking import mask
 from agent.memory import LongTermMemory
 from agent.multiagent.adapters.langgraph.agent_tool import AgentTool
-from agent.multiagent.contracts import SPECIALISTS, Finding, SpecialistName
+from agent.multiagent.adapters.langgraph.pause import parse_resume, usable_text
+from agent.multiagent.contracts import (
+    SPECIALISTS,
+    Finding,
+    HumanPause,
+    HumanResponse,
+    PauseReason,
+    SpecialistName,
+    options_for_reason,
+)
 from agent.multiagent.domain.consensus import has_votes
 from agent.multiagent.domain.stopping import (
     MAX_ROUNDS,
+    can_accept_hint,
     continue_collection,
     missing_votes,
     next_after_tester,
@@ -303,9 +315,88 @@ def build_complete_votes_node(agent_tools: dict[SpecialistName, AgentTool]) -> N
     return complete_votes
 
 
-def escalation_passthrough(state: State) -> State:
-    """Pausa de escalada ainda sem interrupção: segue direto para o `synthesize`."""
-    return {}
+# --- escalation_pause (T042) ---------------------------------------------------------------
+
+INVALID_ANSWER_NOTE = "resposta não aceita; use uma das opções listadas"
+HINT_REFUSED_NOTE = "a pista só é aceita uma vez por investigação"
+
+
+def _escalation_reason(state: State) -> PauseReason:
+    verdict = (state.get("tester_verdict") or {}).get("verdict")
+    if verdict == "unverifiable":
+        return "unverifiable"
+    return "round_limit" if state.get("round_number", 0) >= MAX_ROUNDS else "tester_rejected"
+
+
+def _gaps(state: State) -> list[str]:
+    verdict = state.get("tester_verdict") or {}
+    gaps = [verdict["gap"]] if verdict.get("gap") else []
+    untestable = [
+        c["description_text"] for c in verdict.get("checks", []) if c["status"] != "passed"
+    ]
+    return [*gaps, *untestable]
+
+
+def _scoreboard(state: State) -> dict[str, Any] | None:
+    board = (state.get("consensus") or {}).get("scoreboard")
+    if not board or not board.get("rounds"):
+        return None
+    last = board["rounds"][-1]
+    return {
+        "winner": board.get("winner"),
+        "tied": board.get("tied", []),
+        "margin": board.get("margin"),
+        "normalized": last.get("normalized", {}),
+    }
+
+
+def _escalation_proposal(state: State, note: str | None) -> dict[str, Any]:
+    proposal: dict[str, Any] = {
+        "hypotheses": list(state.get("current_hypotheses") or []),
+        "rejected_hypotheses": list(state.get("rejected_hypotheses") or []),
+        "scoreboard": _scoreboard(state),
+        "gaps": _gaps(state),
+    }
+    if note:
+        proposal["note"] = note
+    return proposal
+
+
+def _accepts(response: HumanResponse | None, pause: HumanPause, used_hint: bool) -> str | None:
+    """Motivo da recusa (ou `None` se vale): opção fora da pausa, pista repetida, texto suspeito."""
+    if response is None or response.option not in pause.options:
+        return HINT_REFUSED_NOTE if response and response.option == "hint" else INVALID_ANSWER_NOTE
+    if response.option == "hint" and not can_accept_hint(used_hint):
+        return HINT_REFUSED_NOTE
+    return None if usable_text(response) else INVALID_ANSWER_NOTE
+
+
+def _decision(response: HumanResponse) -> State:
+    if response.option == "hint":
+        return {"human_option": "hint", "human_hint": mask(response.text or ""), "used_hint": True}
+    return {"human_option": response.option, "inconclusive": response.option == "close"}
+
+
+def escalation_pause(state: State) -> State:
+    """Pausa de escalada: o engenheiro vê hipóteses, placar e lacunas e responde `hint`,
+    `close` ou (só `unverifiable`) `confirm`. Resposta inválida ou segunda pista repete a
+    pausa com um aviso; a pista só entra uma vez (`used_hint`)."""
+    reason, used_hint = _escalation_reason(state), bool(state.get("used_hint"))
+    options = [o for o in options_for_reason(reason) if o != "hint" or can_accept_hint(used_hint)]
+    note: str | None = None
+    while True:
+        pause = HumanPause(
+            reason=reason, proposal=_escalation_proposal(state, note), options=options
+        )
+        response = parse_resume(interrupt(pause.model_dump()))
+        note = _accepts(response, pause, used_hint)
+        if note is None and response is not None:
+            return _decision(response)
+
+
+def route_after_escalation(state: State) -> Literal["dispatch", "synthesize"]:
+    """A pista volta ao Supervisor; `close` e `confirm` seguem para a síntese."""
+    return "dispatch" if state.get("human_option") == "hint" else "synthesize"
 
 
 # --- arestas (T023) ------------------------------------------------------------------------

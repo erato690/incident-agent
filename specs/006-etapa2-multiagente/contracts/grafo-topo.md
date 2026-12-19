@@ -46,6 +46,8 @@ router → investigate: enrich → dispatch ⇄ execute (→ memory após 1º ac
          escalation_pause → [hint] dispatch | [close/confirm] synthesize
          synthesize → review → [approved ou 2ª tentativa] respond | [rejected, 1ª] synthesize
          respond → output_guardrail → END
-router → record: record_pause → fidelity_auditor → [PASS] recorder | [FAIL] END
+router → record: record_draft → record_pause → [approve/edit] fidelity_auditor → [PASS] recorder → END
+                                              | [reject] END
+                 fidelity_auditor → [FAIL] END
 router → postmortem: writer → END
 ```
