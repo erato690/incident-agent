@@ -10,7 +10,7 @@ O sistema é multiagente, feito em LangGraph:
 - **Consenso ponderado**: resolve a divergência entre os especialistas, com limite de rodadas de debate.
 - **Testador por A2A**: tenta derrubar a hipótese vencedora. Roda em LangGraph ou em Google ADK, atrás de um servidor A2A.
 - **Sintetizador e Revisor**: escrevem a análise e conferem cada afirmação contra as evidências.
-- **Pausas humanas**: gravar causa ou fato na memória exige aprovação do engenheiro (`approve`, `edit`, `reject`). Testador que rejeita, hipótese não verificável e limite de rodadas também pausam, e o engenheiro pode dar uma pista (`hint`).
+- **Pausas humanas**: gravar causa ou fato na memória exige aprovação do engenheiro (aprovar, editar ou rejeitar). Testador que rejeita, hipótese não verificável e limite de rodadas também pausam, e o engenheiro pode dar uma pista ou encerrar.
 - **Memória de longo prazo**: episódios e fatos confirmados, gravados só depois da aprovação e do auditor de fidelidade.
 - **Defesas de saída**: o texto só sai depois do guardrail de saída, mascarado e sem trechos das instruções internas.
 
@@ -37,7 +37,7 @@ Sem nenhuma chave o sistema roda em modo `dummy`: cenários gravados em `dados_d
 `projeto.ipynb` tem uma seção por parte do enunciado e um índice da rubrica na seção 0. Roda até o fim sem chave, em modo dummy, e pula só as células que chamam o modelo. Abra na raiz do repositório, no VS Code ou no Jupyter, ou execute pela linha de comando:
 
 ```bash
-jupyter nbconvert --to notebook --execute --inplace projeto.ipynb
+jupyter nbconvert --to notebook --execute --output-dir saida/notebook projeto.ipynb
 ```
 
 No Colab, a célula de bootstrap clona o repositório público; instale as dependências com `pip install -r requirements.txt` antes de rodar as demais.

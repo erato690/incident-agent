@@ -4,8 +4,8 @@
 
 - Python 3.12 com a `.venv`: `uv venv --python 3.12 .venv` e
   `uv pip install --python .venv/bin/python -r requirements.txt -r requirements-app.txt -r requirements-dev.txt`.
-- Para os cenários com modelo real: `OPENAI_API_KEY` no `.env` (só segredos; provedor e limites ficam em `config.yml`, e qualquer chave aceita sobrescrita `GRUPO__CHAVE`, ex.: `HISTORY__MAX_TOKENS=6000`). Sem chave, só os testes e as células
-  dummy rodam.
+- Para os cenários com modelo real: `OPENAI_API_KEY` no `.env` (só segredos; provedor e limites ficam em `config.yml`, e qualquer chave aceita sobrescrita `GRUPO__CHAVE`, ex.: `HISTORY__MAX_TOKENS=6000`). Sem chave rodam os testes, a avaliação
+  padrão (modelo falso), o servidor do Testador por A2A e o notebook (que pula as células com modelo).
 - Modo produção: Docker e a CLI do Supabase (`supabase-bin`, AUR), com `supabase start`; os embeddings pedem `OPENAI_API_KEY` mesmo com o LLM DeepSeek (seção 6).
 
 ## 1. Testes e estilo
@@ -25,6 +25,9 @@ veredito do Testador, pausa humana, auditor de fidelidade e Revisor, sem chave.
 > a pedidos-api está devolvendo 500 desde as 15h
 ```
 
+Precisa de `OPENAI_API_KEY` (ou da chave do provedor de `llm.provider`) no `.env`; sem chave o `converse.py`
+para com o erro do cliente do modelo. Uma linha vazia ou `sair` encerra.
+
 Esperado: eventos de delegação e achado dos três especialistas, consenso, veredito `approved`, análise com
 `dependencia_externa` e ações sugeridas.
 
@@ -36,7 +39,8 @@ serviço?". Esperado: a resposta usa o turno anterior.
 ## 4. Pausa humana
 
 Na mesma sessão: "confirmo a causa: gateway PagaFácil fora". Esperado: pausa com a proposta e as opções
-`approve`, `edit`, `reject`; `approve` leva a PASS do auditor e à gravação com quem aprovou.
+`aprovar`, `editar: <novo texto>` e `rejeitar` (internamente `approve`, `edit`, `reject`); responder `aprovar`
+leva a PASS do auditor e à gravação com quem aprovou.
 
 ## 5. Testador por A2A
 
@@ -122,11 +126,11 @@ distinguem casos certos de errados, não para medir o modelo.
 `--real` usa o modelo de `llm.provider` (também é o juiz de fidelidade, com viés de autoavaliação) e grava o
 relatório em `saida/avaliacao/<AAAAMMDD-HHMMSS>.json` e a planilha de amostra humana em
 `docs/avaliacao/amostra_humana-<AAAAMMDD-HHMMSS>.csv`, sem a nota do juiz. O modelo vazio versionado é
-`docs/avaliacao/amostra_humana.csv`.
+`docs/avaliacao/amostra_humana.csv`, que o `--template` regrava.
 
 `--send` exige `--real`, `ENVIAR_LANGSMITH=1` e `LANGSMITH_API_KEY`, mostra a estimativa e pede confirmação
-(ou `--yes`). Estimativa de traces: 15 por experimento (1 por exemplo; os avaliadores rodam sem tracing), ou
-`--limit`/`--scenarios` vezes 1. O dataset `incident-agent-etapa2` sobe se faltar e os exemplos que mudaram
+(ou `--yes`). Estimativa de traces: 1 por exemplo (os avaliadores rodam sem tracing), ou seja, 15 por experimento com o
+dataset inteiro e menos com `--limit` ou `--scenarios`. O dataset `incident-agent-etapa2` sobe se faltar e os exemplos que mudaram
 são atualizados.
 
 Esperado: tabela por resposta, passo, trajetória e rota; o envio ao LangSmith só com a chave e a confirmação do
@@ -135,7 +139,10 @@ Rafael.
 ## 8. Notebook
 
 ```bash
-.venv/bin/jupyter nbconvert --to notebook --execute --inplace projeto.ipynb
+.venv/bin/jupyter nbconvert --to notebook --execute --output-dir saida/notebook projeto.ipynb
 ```
+
+A cópia executada vai para `saida/notebook/projeto.ipynb`. Sem `--inplace`, as saídas gravadas das rodadas
+com modelo real em `projeto.ipynb` não são sobrescritas pela execução sem chave.
 
 Esperado: roda até o fim sem chave; a seção 0 aponta uma célula para cada um dos 29 itens.
