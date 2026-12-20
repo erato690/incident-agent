@@ -236,7 +236,7 @@ com store injetável.
 - [ ] T072 [P] Atualizar `diagrams/` e `docs/desenho-etapa2/index.html` se a implementação mudou algum nó; reembutir os SVGs com `scripts/diagrams/embed_svgs.py`
 - [ ] T073 [P] Atualizar o `HANDOFF.md` para o estado final (só o estado atual, sem histórico)
 - [x] T074 Rodar o `quickstart.md` do passo 1 ao 8 e corrigir o que falhar
-- [ ] T075 Conferir a seção 0 do notebook contra a rubrica: cada um dos 29 itens com célula e saída (SC-001)
+- [x] T075 Conferir a seção 0 do notebook contra a rubrica: cada um dos 29 itens com célula e saída (SC-001)
 
 ---
 
