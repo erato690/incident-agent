@@ -31,6 +31,12 @@ Regras conferidas por teste:
   não grava.
 - escalada: `hint` volta ao Supervisor uma única vez; `close` gera análise `inconclusive`; `confirm`
   só existe para `unverifiable` e gera análise `probable`.
+- texto livre da resposta (`edit`, `hint`): depois que o `interrupt` retoma, o nó da pausa passa o texto pela
+  moderação e pelo guardrail de entrada, com o histórico; texto barrado repete a pausa com "Não posso usar
+  esse texto.", e falha da checagem repete com "Não consegui checar o texto agora. Tente de novo.". As
+  opções fechadas não chamam a checagem. Cada execução do nó pausa uma vez: resposta inválida, texto
+  barrado ou checagem fora do ar gravam o aviso em `pause_note` e a aresta condicional volta ao próprio
+  nó, que pergunta de novo; por isso cada resposta passa pela checagem uma só vez.
 
 ## Nós e arestas
 
@@ -43,10 +49,11 @@ router → investigate: enrich → dispatch ⇄ execute (→ memory após 1º ac
          consensus → tester_a2a
          tester_a2a → [approved] synthesize | [rejected, < 2] dispatch
                     | [2ª reprovação, unverifiable, round_number ≥ 8] escalation_pause
-         escalation_pause → [hint] dispatch | [close/confirm] synthesize
+         escalation_pause → [aviso pendente] escalation_pause | [hint] dispatch | [close/confirm] synthesize
          synthesize → review → [approved ou 2ª tentativa] respond | [rejected, 1ª] synthesize
          respond → output_guardrail → END
-router → record: record_draft → record_pause → [approve/edit] fidelity_auditor → [PASS] recorder → END
+router → record: record_draft → record_pause ⟲ [aviso pendente] record_pause
+                                   → [approve/edit] fidelity_auditor → [PASS] recorder → END
                                               | [reject] END
                  fidelity_auditor → [FAIL] END
 router → postmortem: writer → END

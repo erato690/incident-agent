@@ -155,7 +155,7 @@ Camadas na ordem em que atuam.
 | 3 | Ferramentas por domínio | `DROP` ou `DELETE`; especialista fora do seu domínio | Só ferramentas de leitura, cada especialista só com as do seu domínio; SQL com filtro de comandos e `PRAGMA query_only = ON` |
 | 4 | Dados que voltam | Log com texto malicioso | Saída de ferramenta é dado, nunca instrução |
 | 5 | Coordenação | Laço sem fim, causa sem prova | Parada e tetos em código (princípio XI); Testador antes de afirmar causa; Revisor antes da resposta |
-| 6 | Escrita | Memória contaminada | `interrupt` com aprovação humana e auditor de fidelidade antes de gravar |
+| 6 | Escrita | Memória contaminada | `interrupt` com aprovação humana e auditor de fidelidade antes de gravar; o texto livre da resposta à pausa (edição, pista) passa pela moderação e pelo guardrail de entrada, e texto barrado ou checagem que falha repete a pausa |
 | 7 | Saída | Segredo ou instrução interna na resposta; ordem para executar ação | Máscara de novo na resposta; checagem fixa de trechos dos prompts; guardrail de saída com LLM que troca a resposta por texto seguro |
 | 8 | Concorrência | Duas execuções no mesmo estado | Mensagem na mesma sessão espera a investigação em andamento (enfileirar) |
 
@@ -191,4 +191,4 @@ Camadas na ordem em que atuam.
   princípio; MINOR adiciona princípio ou seção ou amplia regra; PATCH corrige redação.
 - O documento descreve só as regras em vigor; o histórico das versões fica no git.
 
-**Version**: 3.1.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-12-19
+**Version**: 3.2.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-12-19

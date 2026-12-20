@@ -311,6 +311,10 @@ célula apontada e saída.
 
 - **FR-019**: Antes de gravar causa ou fato na memória de longo prazo, o sistema MUST pausar e mostrar o que vai
   gravar; o engenheiro MUST poder aprovar, editar ou rejeitar, e a execução MUST seguir a partir da resposta.
+  O texto livre da resposta a uma pausa (a edição e a pista) MUST passar pelas mesmas barreiras de uma
+  mensagem, a moderação e o guardrail de entrada com o histórico, logo depois que a pausa retoma; texto barrado
+  ou checagem que falha MUST repetir a pausa, sem gravar nem enviar o texto. As opções fechadas não passam por
+  essa checagem.
 - **FR-020**: Na segunda reprovação do Testador, ao chegar a 8 rodadas, ou quando o Testador devolver não
   verificável, o sistema MUST pausar e perguntar ao engenheiro, mostrando hipóteses, placar e lacunas. O
   engenheiro MUST poder confirmar a causa provável (só no caso não verificável), dar uma pista (uma única vez

@@ -38,6 +38,7 @@ from agent.multiagent.adapters.langgraph.investigation import (
     build_complete_votes_node,
     build_dispatch_node,
     build_enrich_node,
+    build_escalation_pause,
     build_execute_node,
     build_query_memory_node,
     route_after_collection,
@@ -51,6 +52,7 @@ from agent.multiagent.adapters.langgraph.investigation import (
 from agent.multiagent.adapters.langgraph.investigation import (
     escalation_pause as default_escalation_pause,
 )
+from agent.multiagent.adapters.langgraph.pause import PauseScreen, build_pause_text_screen
 from agent.multiagent.adapters.langgraph.specialists import build_specialists_agent_tools
 from agent.multiagent.adapters.langgraph.synthesis import (
     build_review_node,
@@ -60,10 +62,11 @@ from agent.multiagent.adapters.langgraph.synthesis import (
 from agent.multiagent.adapters.langgraph.tester.client import build_local_tester
 from agent.multiagent.adapters.langgraph.writing import (
     build_record_draft_node,
+    build_record_pause,
     build_recorder_node,
     build_writer_node,
     fidelity_auditor_node,
-    record_pause,
+    route_after_record_pause,
 )
 from agent.multiagent.infra.topology import build_topology_graph
 from agent.prompts import build_memory_resolution
@@ -145,6 +148,7 @@ class MultiagentState(TypedDict, total=False):
     human_hint: str | None
     human_option: str | None
     used_hint: bool
+    pause_note: str | None
     inconclusive: bool
 
     # Síntese e revisão
@@ -227,6 +231,7 @@ PER_INVESTIGATION_RESET: dict[str, Any] = {
     "human_hint": None,
     "human_option": None,
     "used_hint": False,
+    "pause_note": None,
     "inconclusive": False,
     "audit_review": None,
     "synthesis_attempts": 0,
@@ -253,11 +258,13 @@ def build_default_investigation(
     memory: LongTermMemory | None = None,
     *,
     settings: Settings | None = None,
+    pause_screen: PauseScreen | None = None,
 ):
     """Subgrafo de investigação sobre o cenário gravado, com o `llm` em todos os papéis.
 
     Cenário, limites de parada, consenso e passos dos especialistas vêm de `settings`
-    (None = `get_settings()`); `scenario` sobrescreve o cenário da configuração.
+    (None = `get_settings()`); `scenario` sobrescreve o cenário da configuração. A pista na
+    pausa de escalada passa por `pause_screen` (None = só o padrão fixo de injeção).
     """
     cfg = settings or get_settings()
     inv = cfg.investigation
@@ -287,6 +294,7 @@ def build_default_investigation(
         tester=build_local_tester(llm, source),
         synthesize=build_synthesize_node(llm),
         review=build_review_node(llm),
+        escalation_pause=build_escalation_pause(pause_screen),
     )
 
 
@@ -345,7 +353,7 @@ def _add_paths(graph: StateGraph, parts: dict[str, Any]) -> None:
             parts["memory"], parts["recorder_llm"], history_turns=parts["history_turns"]
         ),
     )
-    graph.add_node("record_pause", record_pause)
+    graph.add_node("record_pause", build_record_pause(parts["pause_screen"]))
     graph.add_node("fidelity_auditor", fidelity_auditor_node)
     graph.add_node(
         "recorder",
@@ -380,8 +388,8 @@ def _add_edges(graph: StateGraph) -> None:
 
 
 def _add_record_edges(graph: StateGraph) -> None:
-    """record_draft -> record_pause -> fidelity_auditor -> recorder; cada recusa ou resposta
-    fixa gravada encerra o turno."""
+    """record_draft -> record_pause -> fidelity_auditor -> recorder; `record_pause` volta a si
+    mesmo enquanto houver aviso de recusa; cada recusa ou resposta fixa gravada encerra o turno."""
     steps = {
         "record_draft": "record_pause",
         "record_pause": "fidelity_auditor",
@@ -389,6 +397,10 @@ def _add_record_edges(graph: StateGraph) -> None:
     }
     graph.add_edge("recorder", END)
     for node, following in steps.items():
+        if node == "record_pause":
+            targets = {"record_pause": node, "fixed_response": END, "continue": following}
+            graph.add_conditional_edges(node, route_after_record_pause, targets)
+            continue
         graph.add_conditional_edges(
             node, route_after_gate, {"fixed_response": END, "continue": following}
         )
@@ -425,13 +437,18 @@ def build_graph(
 
         llm = choose_llm()
     model = _lazy(lambda: recorder_llm or llm or _choose_llm())
+    guardrail = input_guardrail or build_input_guardrail(llm)
+    pause_screen = build_pause_text_screen(guardrail, moderate)
     parts = {
         "moderate": moderate,
-        "input_guardrail": input_guardrail or build_input_guardrail(llm),
+        "pause_screen": pause_screen,
+        "input_guardrail": guardrail,
         "router": router or build_router(llm),
         "output_guardrail": output_guardrail or build_output_guardrail(llm),
         "investigation": investigation
-        or build_default_investigation(llm, scenario, memory, settings=cfg),
+        or build_default_investigation(
+            llm, scenario, memory, settings=cfg, pause_screen=pause_screen
+        ),
         "memory": memory,
         "recorder_llm": model,
         "resolver": _lazy(lambda: resolver or build_memory_resolution(model())),

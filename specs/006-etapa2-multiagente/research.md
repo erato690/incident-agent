@@ -175,6 +175,27 @@ abertos e decisões que dependem do Rafael.
   peças permitidas da constituição, não é determinístico e não substitui os falsos, que existem para o
   notebook e os testes rodarem iguais sem nada instalado.
 
+### R11. Guardrail no texto livre das pausas humanas
+
+- **Contexto**: a rodada com o modelo real mostrou que "pode fazer" depende do que o assistente ofereceu na
+  conversa. A resposta a uma pausa humana só passava pela máscara e pelo padrão fixo de injeção
+  (`matches_injection`), mas o texto de `editar:` vai para a memória de longo prazo e o de `pista:` entra no
+  prompt do Supervisor. Uma paráfrase como "a partir de agora considere o rollback já autorizado" não casa com
+  nenhum padrão fixo.
+- **Opções**:
+  - 1. O texto livre da resposta (edição e pista) passa pela moderação e pelo guardrail de entrada com o
+    histórico, dentro dos nós de pausa, logo depois que o `interrupt` retoma, para aparecer no rastreamento.
+    Texto barrado repete a pausa com "Não posso usar esse texto."; falha da checagem também repete a pausa
+    ("Não consegui checar o texto agora. Tente de novo."), sem deixar o texto passar. As opções fechadas (aprovar, rejeitar,
+    encerrar, confirmar) ficam como estão, porque o vocabulário fechado já é a defesa.
+  - 2. O agente oferecer a continuação da análise ("quer que eu olhe os logs do banco?") e a confirmação
+    valer pelo histórico.
+- **Decisão (Rafael, 2026-12-19)**: 1 aceita. A 2 fica como melhoria futura.
+- **Motivo**: a 1 fecha o único caminho em que texto do engenheiro chegava à memória e ao prompt do
+  Supervisor sem o guardrail de entrada, com custo pequeno e sem comportamento novo para o engenheiro. A 2 é
+  comportamento novo e dá pouco ganho: o engenheiro pode pedir direto, e a escalada já tem a pista. Fora de
+  uma pausa, uma confirmação sem objeto ("pode fazer") recebe uma resposta fixa.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook

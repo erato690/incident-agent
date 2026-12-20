@@ -14,6 +14,7 @@ from agent.multiagent.adapters.langgraph.investigation import (
     build_complete_votes_node,
     build_dispatch_node,
     build_enrich_node,
+    build_escalation_pause,
     build_execute_node,
     build_query_memory_node,
 )
@@ -196,8 +197,10 @@ def build_graph(
     memory: Any = None,
     synth: FakeSynth | None = None,
     checkpointer: Any = None,
+    pause_screen: Any = None,
 ):
-    """Subgrafo de investigação completo com tudo falso e o cenário gravado."""
+    """Subgrafo de investigação completo com tudo falso e o cenário gravado; `pause_screen` é a
+    triagem do texto da pausa de escalada (None = só o padrão fixo de injeção)."""
     tools = specialists.tools()
     return build_investigation_graph(
         enrich=build_enrich_node(TopologyGraph()),
@@ -209,6 +212,7 @@ def build_graph(
         tester=build_local_tester(planner, ShopSource.recorded(scenario)),
         synthesize=build_synthesize_node(synth or FakeSynth()),
         review=build_review_node(auditor=(auditor or FakeAuditor(True)).runnable()),
+        escalation_pause=build_escalation_pause(pause_screen),
         checkpointer=checkpointer,
     )
 

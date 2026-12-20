@@ -17,7 +17,13 @@ from langgraph.types import interrupt
 from agent.masking import mask
 from agent.memory import LongTermMemory
 from agent.multiagent.adapters.langgraph.agent_tool import AgentTool
-from agent.multiagent.adapters.langgraph.pause import parse_resume, usable_text
+from agent.multiagent.adapters.langgraph.pause import (
+    PauseScreen,
+    parse_resume,
+    pause_history,
+    screen_note,
+    usable_text,
+)
 from agent.multiagent.contracts import (
     SPECIALISTS,
     Finding,
@@ -389,14 +395,22 @@ def _escalation_proposal(state: State, note: str | None) -> dict[str, Any]:
 
 
 def _accepts(
-    response: HumanResponse | None, pause: HumanPause, used_hint: bool, max_hints: int
+    response: HumanResponse | None,
+    pause: HumanPause,
+    used_hint: bool,
+    max_hints: int,
+    screen: PauseScreen | None = None,
+    history: list[Any] | None = None,
 ) -> str | None:
-    """Motivo da recusa (ou `None` se vale): opção fora da pausa, pista repetida, texto suspeito."""
+    """Motivo da recusa (ou `None` se vale): opção fora da pausa, pista repetida, texto suspeito
+    ou texto barrado pela triagem."""
     if response is None or response.option not in pause.options:
         return HINT_REFUSED_NOTE if response and response.option == "hint" else INVALID_ANSWER_NOTE
     if response.option == "hint" and not can_accept_hint(used_hint, max_hints=max_hints):
         return HINT_REFUSED_NOTE
-    return None if usable_text(response) else INVALID_ANSWER_NOTE
+    if not usable_text(response):
+        return INVALID_ANSWER_NOTE
+    return screen_note(response, screen, history or [])
 
 
 def _decision(response: HumanResponse) -> State:
@@ -405,30 +419,43 @@ def _decision(response: HumanResponse) -> State:
     return {"human_option": response.option, "inconclusive": response.option == "close"}
 
 
-def escalation_pause(state: State) -> State:
-    """Pausa de escalada: o engenheiro vê hipóteses, placar e lacunas e responde `hint`,
-    `close` ou (só `unverifiable`) `confirm`. Resposta inválida ou segunda pista repete a
-    pausa com um aviso; a pista só entra uma vez (`used_hint`)."""
-    reason, used_hint = _escalation_reason(state), bool(state.get("used_hint"))
-    max_hints = state.get("max_hints", MAX_HINTS)
-    options = [
-        o
-        for o in options_for_reason(reason)
-        if o != "hint" or can_accept_hint(used_hint, max_hints=max_hints)
-    ]
-    note: str | None = None
-    while True:
-        pause = HumanPause(
-            reason=reason, proposal=_escalation_proposal(state, note), options=options
-        )
+def build_escalation_pause(screen: PauseScreen | None = None) -> Node:
+    """Nó `escalation_pause`: o engenheiro vê hipóteses, placar e lacunas e responde `hint`,
+    `close` ou (só `unverifiable`) `confirm`. Resposta inválida, segunda pista, texto barrado
+    pela triagem (`screen`) ou triagem fora do ar gravam o aviso em `pause_note` e a aresta
+    condicional volta ao nó, que pergunta de novo (uma pausa por execução: cada resposta passa
+    pela triagem uma só vez); a pista só entra uma vez (`used_hint`)."""
+
+    def escalation_pause(state: State) -> State:
+        reason, used_hint = _escalation_reason(state), bool(state.get("used_hint"))
+        max_hints = state.get("max_hints", MAX_HINTS)
+        options = [
+            o
+            for o in options_for_reason(reason)
+            if o != "hint" or can_accept_hint(used_hint, max_hints=max_hints)
+        ]
+        proposal = _escalation_proposal(state, state.get("pause_note"))
+        pause = HumanPause(reason=reason, proposal=proposal, options=options)
         response = parse_resume(interrupt(pause.model_dump()))
-        note = _accepts(response, pause, used_hint, max_hints)
+        history = pause_history(state)
+        note = _accepts(response, pause, used_hint, max_hints, screen, history)
         if note is None and response is not None:
-            return _decision(response)
+            return {**_decision(response), "pause_note": None}
+        return {"pause_note": note}
+
+    return escalation_pause
 
 
-def route_after_escalation(state: State) -> Literal["dispatch", "synthesize"]:
-    """A pista volta ao Supervisor; `close` e `confirm` seguem para a síntese."""
+escalation_pause = build_escalation_pause()
+
+
+def route_after_escalation(
+    state: State,
+) -> Literal["escalation_pause", "dispatch", "synthesize"]:
+    """Aviso pendente repete a pausa; a pista volta ao Supervisor; `close` e `confirm` seguem
+    para a síntese."""
+    if state.get("pause_note"):
+        return "escalation_pause"
     return "dispatch" if state.get("human_option") == "hint" else "synthesize"
 
 

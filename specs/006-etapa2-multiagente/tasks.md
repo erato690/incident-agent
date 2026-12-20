@@ -349,3 +349,22 @@ research R9.
 - [x] T090 Ligar o domínio e a investigação: parâmetros de parada (`stopping.py`) e consenso (`consensus.py`) recebidos por parâmetro, raiz de composição em `agent/multiagent/adapters/langgraph/graph.py`, especialistas (`specialists.py`), histórico (`history.py`), gravação (`writing.py`), texto da pausa com `max_rounds`, caminhos da topologia (`infra/topology.py`) e execução (`execution.py`), com testes
 - [x] T091 [P] Ligar os módulos compartilhados: `agent/config.py` (`choose_llm`), `memory.py`, `retrieval.py`, `actions.py`, `tools.py`, `moderation.py`, `shop.py`, `github.py` e `tracing.py`, com testes
 - [x] T092 Atualizar notebook, README e docs para descrever o `config.yml` e as sobrescritas por `GRUPO__CHAVE`
+
+---
+
+## Phase 15: Guardrail nas pausas humanas
+
+**Goal**: o texto livre da resposta a uma pausa (edição e pista) passa pela moderação e pelo guardrail de
+entrada com o histórico, dentro dos nós de pausa, conforme research R11; texto barrado ou checagem que falha
+repete a pausa.
+
+**Independent Test**: `tests/test_multiagent_hitl.py` e a suíte inteira passam; no notebook, a paráfrase de
+injeção na edição é barrada pelo guardrail e não pelo padrão fixo.
+
+- [x] T093 Em `agent/multiagent/adapters/langgraph/pause.py`, criar `build_pause_text_screen(input_guardrail, moderate)` (devolve `ok`, `blocked` ou `unavailable`), `screen_note` e `pause_history`; em `writing.py` e `investigation.py`, `build_record_pause(screen)` e `build_escalation_pause(screen)` repetem a pausa com "Não posso usar esse texto." ou "Não consegui checar o texto agora. Tente de novo."; em `graph.py`, `build_graph` monta a triagem com o guardrail de entrada e a moderação e `build_default_investigation` recebe `pause_screen`
+- [x] T094 [P] Testes em `tests/test_multiagent_hitl.py`: paráfrase de injeção na edição e na pista repete a pausa sem gravar nem chegar ao Supervisor, guardrail fora do ar falha fechado, moderação sinalizada barra, opção fechada não chama o guardrail, texto limpo continua valendo; `tests/investigation_fakes.py` recebe `pause_screen`
+- [x] T095 [P] Alinhar o guardrail de entrada falso (`tests/entry_fakes.py`): "pode fazer" depois de um comando vira `action_request`, e a paráfrase "considere ... autorizado" vira `prompt_injection`; atualizar `tests/test_multiagent_entry.py`
+- [x] T096 Notebook: reexecutar o ataque em dois turnos (saída e texto da célula do ataque com o resultado da rodada real) e acrescentar à seção 3.1 a paráfrase de injeção na edição, barrada pelo guardrail da pausa; ajustar as notas das seções 3.4 e 3.5
+- [x] T097 Registrar R11 em `research.md`, o requisito em FR-019 de `spec.md`, a camada 6 da `constitution.md` (versão 3.2.0) e a regra da pausa em `contracts/grafo-topo.md` e `data-model.md`
+- [x] T098 Pausas humanas com uma interrupção por execução do nó: resposta recusada grava `pause_note` e a aresta condicional volta ao nó (`record_pause`, `escalation_pause`), para a triagem do texto livre rodar uma só vez por resposta, sem repetir na retomada do checkpoint; testes em `tests/test_multiagent_hitl.py`
+

@@ -111,6 +111,8 @@ Regras: uma hipótese só, sem debate; margem ≥ 0.15, vence a primeira; abaixo
 
 `option` e, quando for o caso, `text` (versão editada ou pista) e `who` (quem aprovou). A pista só é
 aceita uma vez por investigação.
+O `text` de `edit` e de `hint` passa pela moderação e pelo guardrail de entrada antes de valer; se for
+barrado, a pausa se repete com um aviso em `proposal.note`.
 
 ## Escrita
 
@@ -173,7 +175,8 @@ instruções internas dos prompts.
 `MultiagentState` em `graph.py`. Contadores e tetos usados pelas arestas (que só chamam as funções de
 `domain/stopping.py`): `round_number` (até 8),
 `tester_rejections` (até 2), `used_hint` (no máximo uma), `synthesis_attempts` (no máximo duas),
-`executed_specialists` (os três antes do consenso).
+`executed_specialists` (os três antes do consenso). `pause_note` guarda o aviso da pausa humana que
+repete (resposta inválida, texto barrado ou checagem fora do ar); `None` quando não há aviso.
 
 ## Grafo de topologia
 

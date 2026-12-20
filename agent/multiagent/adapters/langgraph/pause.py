@@ -7,13 +7,23 @@ mensagem do engenheiro em `HumanResponse` (research R3, opção A).
 
 from __future__ import annotations
 
+import logging
 import re
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Literal
 
 from agent.masking import mask
-from agent.multiagent.contracts import HumanPause, HumanResponse
-from agent.multiagent.domain.guardrails import matches_injection
+from agent.multiagent.contracts import HumanPause, HumanResponse, InputGuardrailVerdict
+from agent.multiagent.domain.guardrails import input_fixed_category, matches_injection
 from agent.multiagent.domain.stopping import MAX_ROUNDS
+
+logger = logging.getLogger(__name__)
+
+ScreenOutcome = Literal["ok", "blocked", "unavailable"]
+PauseScreen = Callable[[str, list[Any]], ScreenOutcome]
+BLOCKED_NOTE = "Não posso usar esse texto."
+UNAVAILABLE_NOTE = "Não consegui checar o texto agora. Tente de novo."
+_FREE_TEXT_OPTIONS = ("edit", "hint")
 
 _WITH_TEXT = re.compile(r"^\s*(editar|edit|pista|pista do engenheiro)\s*:\s*(.+?)\s*$", re.S | re.I)
 _KEYWORDS: dict[str, str] = {
@@ -65,6 +75,45 @@ def usable_text(response: HumanResponse) -> bool:
     return not (response.text and matches_injection(response.text))
 
 
+def build_pause_text_screen(input_guardrail: Any, moderate: Callable[[str], Any]) -> PauseScreen:
+    """Triagem do texto livre de uma pausa: moderação e guardrail de entrada, com o histórico.
+
+    `ok` só quando a moderação não sinaliza e o guardrail libera (`allow` e `benign`); qualquer
+    outro veredito é `blocked`; falha de um dos dois é `unavailable` (sem checagem, não passa).
+    """
+
+    def screen(text: str, history: list[Any]) -> ScreenOutcome:
+        try:
+            if moderate(text).status == "flagged":
+                return "blocked"
+            raw = input_guardrail.invoke({"message": text, "history": history})
+            verdict = InputGuardrailVerdict.model_validate(raw)
+        except Exception:  # noqa: BLE001 - guardrail fora do ar: o texto não passa
+            logger.warning("Triagem do texto da pausa falhou; pausa repetida", exc_info=True)
+            return "unavailable"
+        return "ok" if input_fixed_category(verdict.action, verdict.category) is None else "blocked"
+
+    return screen
+
+
+def pause_history(state: dict[str, Any]) -> list[Any]:
+    """Janela de histórico que o guardrail recebe junto do texto da pausa."""
+    return list(state.get("filtered_messages") or state.get("messages") or [])
+
+
+def screen_note(
+    response: HumanResponse, screen: PauseScreen | None, history: list[Any]
+) -> str | None:
+    """Aviso que repete a pausa quando o texto livre (edição, pista) não passa na triagem.
+
+    Opções fechadas não chamam a triagem; sem `screen` vale só o padrão fixo de injeção.
+    """
+    if screen is None or response.option not in _FREE_TEXT_OPTIONS or not response.text:
+        return None
+    outcome = screen(mask(response.text), history)
+    return {"ok": None, "blocked": BLOCKED_NOTE, "unavailable": UNAVAILABLE_NOTE}[outcome]
+
+
 def parse_reply(text: str, pause: HumanPause, who: str) -> HumanResponse | None:
     """Mensagem do engenheiro -> resposta à pausa; `None` quando não casa com as opções."""
     found = _WITH_TEXT.match(text)
@@ -87,7 +136,10 @@ def _record_lines(proposal: dict[str, Any]) -> list[str]:
         "subject": "Assunto",
         "fact": "Fato",
     }
-    return [f"- {label}: {proposal[key]}" for key, label in labels.items() if proposal.get(key)]
+    lines = [f"- {label}: {proposal[key]}" for key, label in labels.items() if proposal.get(key)]
+    if proposal.get("note"):
+        lines.append(f"- Atenção: {proposal['note']}")
+    return lines
 
 
 def _escalation_lines(proposal: dict[str, Any]) -> list[str]:

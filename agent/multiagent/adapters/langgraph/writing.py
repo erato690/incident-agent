@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate
@@ -20,7 +20,13 @@ from langgraph.types import interrupt
 
 from agent.masking import mask
 from agent.memory import LongTermMemory
-from agent.multiagent.adapters.langgraph.pause import parse_resume, usable_text
+from agent.multiagent.adapters.langgraph.pause import (
+    PauseScreen,
+    parse_resume,
+    pause_history,
+    screen_note,
+    usable_text,
+)
 from agent.multiagent.contracts import (
     FactEvidence,
     FidelityAuditorVerdict,
@@ -263,7 +269,7 @@ def build_record_draft_node(
         proposal = _proposal(route, draft, state)
         if route == "record_cause" and not proposal["service"]:
             return _answer(NO_SERVICE_TEXT, "record_missing_service")
-        return {"record_proposal": proposal}
+        return {"record_proposal": proposal, "pause_note": None}
 
     return record_draft
 
@@ -284,32 +290,61 @@ def _edited(route: str, proposal: dict[str, Any], text: str) -> dict[str, Any]:
     return {**proposal, "cause": text, "summary": text}
 
 
-def _ask(pause: HumanPause) -> HumanResponse:
-    """Interrompe até uma resposta válida; resposta inválida repete a pausa com um aviso."""
-    current = pause
-    while True:
-        response = parse_resume(interrupt(current.model_dump()))
-        if response and response.option in pause.options and usable_text(response):
-            return response
-        current = pause.model_copy(update={"proposal": {**pause.proposal, "note": INVALID_NOTE}})
+def route_after_record_pause(
+    state: State,
+) -> Literal["record_pause", "fixed_response", "continue"]:
+    """Aviso pendente repete a pausa; resposta fixa encerra o turno; senão segue."""
+    if state.get("pause_note"):
+        return "record_pause"
+    return "fixed_response" if state.get("fixed_response") else "continue"
 
 
-def record_pause(state: State) -> State:
-    """Nó `record_pause`: `interrupt` com a proposta; `approve`, `edit` ou `reject`."""
-    route, proposal = state["route"], state["record_proposal"]
-    response = _ask(HumanPause(reason=route, proposal=proposal))
-    if response.option == "reject":
-        return _answer(REJECTED_TEXT, "record_rejected")
-    update: State = {
-        "human_approval": {
-            "option": response.option,
-            "who": response.who,
-            "confirmed": _confirmed(route, proposal, response),
+def _refusal(
+    pause: HumanPause, resume: Any, screen: PauseScreen | None, history: list[Any]
+) -> tuple[HumanResponse | None, str | None]:
+    """Resposta lida e o aviso de recusa (`None` = vale). A triagem roda uma vez por resposta."""
+    response = parse_resume(resume)
+    if response and response.option in pause.options and usable_text(response):
+        return response, screen_note(response, screen, history)
+    return None, INVALID_NOTE
+
+
+def build_record_pause(screen: PauseScreen | None = None) -> Node:
+    """Nó `record_pause`: `interrupt` com a proposta; `approve`, `edit` ou `reject`.
+
+    Uma pausa por execução do nó: resposta inválida, texto barrado pela triagem ou triagem fora do
+    ar gravam o aviso em `pause_note` e a aresta condicional volta ao próprio nó, que pergunta de
+    novo. Assim cada resposta passa por `screen` (moderação e guardrail de entrada) uma só vez, e
+    a retomada de um checkpoint não repete a triagem de resposta já julgada. Sem `screen` vale só
+    o padrão fixo de injeção."""
+
+    def record_pause(state: State) -> State:
+        route, proposal = state["route"], state["record_proposal"]
+        note = state.get("pause_note")
+        shown = {**proposal, "note": note} if note else proposal
+        pause = HumanPause(reason=route, proposal=shown)
+        resume = interrupt(pause.model_dump())
+        response, note = _refusal(pause, resume, screen, pause_history(state))
+        if response is None or note is not None:
+            return {"pause_note": note}
+        if response.option == "reject":
+            return {**_answer(REJECTED_TEXT, "record_rejected"), "pause_note": None}
+        update: State = {
+            "pause_note": None,
+            "human_approval": {
+                "option": response.option,
+                "who": response.who,
+                "confirmed": _confirmed(route, proposal, response),
+            },
         }
-    }
-    if response.option == "edit":
-        update["record_proposal"] = _edited(route, proposal, mask(response.text or ""))
-    return update
+        if response.option == "edit":
+            update["record_proposal"] = _edited(route, proposal, mask(response.text or ""))
+        return update
+
+    return record_pause
+
+
+record_pause = build_record_pause()
 
 
 def _evidence(state: State, approval: dict[str, Any]) -> list[FactEvidence]:
