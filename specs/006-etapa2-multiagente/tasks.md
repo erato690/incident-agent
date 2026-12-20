@@ -207,9 +207,9 @@ com store injetável.
 - [x] T059 [US5] Ampliar o dataset em `agent/evaluation.py`: para cada um dos 8 cenários, causa, especialistas esperados e veredito esperado do Testador; mais casos de barreira e de pausa humana; manter fora dos exemplos as linhas de gabarito do `incidentes.db`
 - [x] T060 [US5] Implementar os avaliadores das três granularidades e o LLM-as-judge de fidelidade à evidência em `agent/evaluation.py`, e uma planilha de amostra humana em `saida/avaliacao/amostra_humana.csv`
 - [x] T061 [US5] Criar `scripts/evaluate_multiagent.py`: roda o dataset local e, com `ENVIAR_LANGSMITH=1` e a chave, envia dataset e experimento ao LangSmith (o envio pede confirmação do Rafael antes da primeira vez)
-- [ ] T062 [US5] Rodar a Observabilidade com e sem Reflexion nos 8 cenários e gravar causa correta, passos, tokens e latência em `saida/avaliacao/reflexion.json` com `scripts/compare_reflexion.py`
-- [ ] T063 [US5] Escrever no notebook (item 5.5) o diagnóstico das três limitações da V1 (ponto único de falha, acoplamento, sobrecarga cognitiva), cada uma com arquivo e trecho da branch `etapa-1-monolito` como evidência, e ligar ao redesenho com AgentTool em `agent/multiagent/adapters/langgraph/agent_tool.py`
-- [ ] T064 [US5] Rodar o dataset com tracing, achar um erro real num trace, registrar trace, causa, correção e antes e depois em `specs/006-etapa2-multiagente/task-log.md`, corrigir e promover o caso ao dataset de regressão em `agent/evaluation.py`
+- [x] T062 [US5] Rodar a Observabilidade com e sem Reflexion nos 8 cenários e gravar causa correta, passos, tokens e latência em `saida/avaliacao/reflexion.json` com `scripts/compare_reflexion.py`
+- [x] T063 [US5] Escrever no notebook (item 5.5) o diagnóstico das três limitações da V1 (ponto único de falha, acoplamento, sobrecarga cognitiva), cada uma com arquivo e trecho da branch `etapa-1-monolito` como evidência, e ligar ao redesenho com AgentTool em `agent/multiagent/adapters/langgraph/agent_tool.py`
+- [x] T064 [US5] Rodar o dataset com tracing, achar um erro real num trace, registrar trace, causa, correção e antes e depois em `specs/006-etapa2-multiagente/task-log.md`, corrigir e promover o caso ao dataset de regressão em `agent/evaluation.py`
 
 **Checkpoint**: números de avaliação e comparação prontos para o notebook e o relatório.
 

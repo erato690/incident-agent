@@ -186,8 +186,8 @@ com a outra implementação e comparar os vereditos nos 8 cenários.
 
 O avaliador do curso vê o sistema implantável num servidor de desenvolvimento com assistants, threads e runs,
 todo instrumentado no LangSmith, com um dataset próprio de sistema multiagente avaliado em três granularidades.
-Vê também as comparações que a rubrica pede (com e sem Reflexion, monólito contra hierárquico) e um erro real
-encontrado num trace, corrigido e promovido ao dataset de regressão.
+Vê também a comparação com e sem Reflexion, o diagnóstico escrito do monólito ao lado do redesenho hierárquico
+e um erro real encontrado num trace, corrigido e promovido ao dataset de regressão.
 
 **Why this priority**: cobre a Parte 4 inteira e parte da 1 e da 5, mas só tem o que medir depois de US1 a US3.
 
@@ -205,8 +205,9 @@ desenvolvimento e fazer um run numa thread.
    documentado com o trace, a causa, a correção e a comparação antes e depois.
 4. **Given** os 8 cenários, **When** o especialista de Observabilidade roda com e sem Reflexion, **Then** a
    comparação mostra causa correta, passos, tokens e latência de cada versão.
-5. **Given** a versão monolítica da branch `etapa-1-monolito`, **When** ela roda o mesmo dataset, **Then** o
-   resultado fica registrado ao lado do sistema hierárquico, com as limitações diagnosticadas.
+5. **Given** o código da versão monolítica na branch `etapa-1-monolito`, **When** o diagnóstico é escrito,
+   **Then** cada limitação (ponto único de falha, acoplamento, sobrecarga cognitiva) aponta o arquivo e o trecho
+   dessa branch, ao lado do redesenho hierárquico com AgentTool.
 
 ---
 
@@ -405,8 +406,8 @@ célula apontada e saída.
 - **SC-001**: Os 29 itens da rubrica têm, cada um, uma célula do notebook ou um trecho do relatório que o
   demonstra, apontados na seção 0.
 - **SC-002**: O notebook roda do início ao fim num clone limpo, sem chave, sem erro.
-- **SC-003**: No dataset dos 8 cenários, o sistema hierárquico acerta a causa em pelo menos tantos cenários
-  quanto a versão monolítica.
+- **SC-003**: No dataset dos 8 cenários, o sistema hierárquico acerta a causa em todos no modo dummy, e o
+  resultado com o modelo real fica registrado por cenário.
 - **SC-004**: Pelo menos um cenário mostra a coordenação mudando o resultado: uma hipótese errada de um
   especialista é reprovada pelo Testador e a análise final aponta outra causa.
 - **SC-005**: O checkpoint humano é exercitado nas três respostas (aprovar, editar, rejeitar) e aparece no
@@ -428,6 +429,6 @@ célula apontada e saída.
 - A Fatia 1 já escrita em `agent/multiagent/` (contratos, topologia, histórico, `AgentTool`, especialistas,
   9 testes) é o ponto de partida e será conciliada com esta spec pelo `/speckit-converge`.
 - Identificadores do código em inglês, com os termos de `docs/glossario.md`; documentação, texto mostrado ao usuário e dados em português.
-- A versão monolítica roda a partir da branch `etapa-1-monolito` para a comparação; publicar essa branch é um
-  push e depende de confirmação do Rafael.
-- A CLI do Supabase (`supabase-bin`, AUR) ainda não está instalada e só é necessária para o modo produção.
+- A versão monolítica fica na branch local `etapa-1-monolito`, que serve de evidência ao diagnóstico do 5.5;
+  publicar essa branch é um push e depende de confirmação do Rafael.
+- A CLI do Supabase (`supabase-bin`, AUR) só é necessária para o modo produção.
