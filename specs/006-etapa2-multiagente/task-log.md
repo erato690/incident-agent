@@ -47,7 +47,9 @@ desfazendo a correção: `test_graph_run_scores_six_scenarios_perfect_and_two_by
 
 ### Antes e depois, com o modelo real
 
-Mesmo dataset, mesmo modelo, juiz ligado.
+Mesmo dataset, mesmo modelo, juiz ligado. A rodada de depois roda o grafo do commit `f083a95`, que já tem a
+correção do Testador e o `query_sql` dos Dados, e ainda não tem as ações sugeridas ligadas ao Sintetizador
+(`fdc5e08`). Nenhum avaliador lê as ações sugeridas.
 
 | Métrica | Antes (`ebc3d4b9`) | Depois (`dbbc2dd1`) |
 |---|---|---|
