@@ -31,11 +31,12 @@ Texto de entrega com a voz do Rafael, em primeira pessoa, com número tirado do 
 - Código: `agent/multiagent/` (`contracts.py`, `domain/` com as regras puras, `infra/`, `adapters/langgraph`, `adapters/a2a`, `adapters/adk`), módulos compartilhados em `agent/`, interface web em `app/`, CLI e avaliação em `scripts/`, testes offline em `tests/`. Estrutura completa no `README.md`.
 - Configuração: `config.yml`, com sobrescrita por variável `GRUPO__CHAVE`. Segredos só no `.env`.
 - Spec, plano, contratos e modelo de dados: `specs/006-etapa2-multiagente/` (`spec.md`, `plan.md`, `data-model.md`, `contracts/`), sob a constituição em `.specify/memory/constitution.md`.
-- Decisões, com contexto, opções e motivo: `specs/006-etapa2-multiagente/research.md`, R1 a R17.
+- Decisões, com contexto, opções e motivo: `specs/006-etapa2-multiagente/research.md`, R1 a R19.
 - Tarefas: `specs/006-etapa2-multiagente/tasks.md`.
 - Erro real achado no trace (4.6 e 4.7), com antes e depois: `specs/006-etapa2-multiagente/task-log.md`.
 - Desenho: `docs/desenho-etapa2/index.html` (fonte dos diagramas em `diagrams/`, SVGs gerados por `scripts/diagrams/`). Imagens em `docs/img/`.
-- Avaliação: `docs/avaliacao/` (amostra humana em CSV e a rodada de Reflexion com `gpt-4o-mini`). Relatórios locais em `saida/avaliacao/`.
+- Avaliação: `docs/avaliacao/` (amostras humanas em CSV, a da rodada do notebook é `amostra_humana-20261220-004215.csv`, e a rodada de Reflexion com `gpt-4o-mini`). Relatórios locais em `saida/avaliacao/`.
+- Traces das células com modelo real: projeto `incident-agent` do LangSmith (região US). Dataset e experimentos: `incident-agent-etapa2`.
 - Roteiro do vídeo: `docs/roteiro-video.md`.
 - Relatório (fora do git): `docs/relatorio.md`.
 - Glossário: `docs/glossario.md`.
@@ -43,20 +44,12 @@ Texto de entrega com a voz do Rafael, em primeira pessoa, com número tirado do 
 
 ## Estado das tarefas (`tasks.md`)
 
-Marcadas `[x]`: T001 a T066, T068, T069, T076, T078 e T081 a T098. Isso inclui o grafo do topo, a investigação, o consenso, o Testador por A2A em LangGraph e ADK, as pausas humanas, os guardrails, o streaming, o modo produção, a avaliação, o diagnóstico do monólito e o README.
+Marcadas `[x]`: todas menos T070 e T071. Isso inclui o grafo do topo, a investigação, o consenso, o Testador por A2A em LangGraph e ADK, as pausas humanas, os guardrails, o streaming, o modo produção, a avaliação, o diagnóstico do monólito, o notebook, o README e as tarefas de convergência.
 
 Abertas:
 
-- **T067**: completar `projeto.ipynb` (Setup, seção 0 com o índice dos 29 itens, uma seção por parte fechando com a tabela item da rubrica para célula).
-- **T070**: escrever o relatório em `docs/relatorio.md` e gerar o PDF. O rascunho tem 565 linhas e ainda tem marcadores `PREENCHER`.
-- **T071**: roteiro do vídeo. `docs/roteiro-video.md` existe (ainda não versionado), falta o Rafael revisar e a tarefa ser marcada.
-- **T072**: atualizar `diagrams/` e `docs/desenho-etapa2/index.html` se a implementação mudou algum nó, e reembutir os SVGs com `scripts/diagrams/embed_svgs.py`.
-- **T073**: este `HANDOFF.md`.
-- **T074**: rodar o `quickstart.md` do passo 1 ao 8 e corrigir o que falhar.
-- **T075**: conferir a seção 0 do notebook contra a rubrica, os 29 itens com célula e saída.
-- **T077**: fazer o `task_id` do `MessageEnvelope` ligar pedido e resposta em `AgentTool.invoke_isolated`, com o envelope de ida e o de volta.
-- **T079**: alinhar `ROLE_REGISTRY` e `MultiagentState` com `data-model.md` e `contracts/grafo-topo.md` (tirar `unreviewed` e `inconclusive`, acrescentar `pause`).
-- **T080**: registrar em `data-model.md` os tipos `Table` e `Document` e a relação `usesTable` que `agent/multiagent/infra/topology.py` monta, ou tirá-los do código.
+- **T070**: relatório em `docs/relatorio.md`, com marcadores `PREENCHER` para os prints, e o PDF.
+- **T071**: roteiro do vídeo. `docs/roteiro-video.md` existe e não está versionado; falta o Rafael revisar e decidir se entra no repositório.
 
 ## Como rodar e verificar
 
@@ -76,5 +69,6 @@ Abertas:
 - Colar no relatório os prints marcados `PREENCHER` (experimentos e traces do LangSmith, `langgraph dev` com o assistant `incident_agent`, interface web em streaming e com a resposta final). Os links do LangSmith são privados, por isso entram como print.
 - Gerar o PDF do relatório e entregá-lo no Moodle.
 - Gravar o vídeo seguindo `docs/roteiro-video.md` e subir no Google Drive.
-- Fazer o commit do que está solto (`tasks.md` e `docs/roteiro-video.md`) e o push da branch `etapa-2-multiagente`, que ainda não tem upstream. O README cita a branch `etapa-1-monolito`; ela precisa estar no remoto para o link valer.
+- Decidir se `docs/roteiro-video.md` entra no repositório e fazer o push da branch `etapa-2-multiagente`, que ainda não tem upstream.
+- Preencher a amostra humana `docs/avaliacao/amostra_humana-20261220-004215.csv` (item 4.4, o único parcial no índice do notebook).
 - Merge da `etapa-2-multiagente` para a `main`, depois da revisão.
