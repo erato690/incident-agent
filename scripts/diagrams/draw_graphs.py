@@ -87,7 +87,9 @@ def main() -> None:
         ("grafo-investigacao.png", investigation_graph()),
         ("grafo-topo.png", top_graph()),
     ):
-        png = graph.get_graph().draw_mermaid_png(background_color="white")
+        png = graph.get_graph().draw_mermaid_png(
+            background_color="white", max_retries=5, retry_delay=3.0
+        )
         (OUT / name).write_bytes(png)
         print(f"{OUT / name}: {len(png)} bytes")
 
