@@ -7,15 +7,12 @@ from agent.prompts import (
     SYSTEM_RESOLUTION,
     fixed_responses,
 )
-from agent.react_agent import JSON_REQUEST, SYSTEM_AGENT, SYSTEM_RECORD
 
 CLOSING = "Always answer in Brazilian Portuguese."
 
 
 def test_each_system_prompt_ends_asking_for_portuguese():
-    texts = [SYSTEM_NLU, SYSTEM_INVESTIGATION, SYSTEM_AGENT.rstrip()]
-    texts += [JSON_REQUEST]
-    texts += [SYSTEM_RESOLUTION, SYSTEM_EVALUATION, SYSTEM_RECORD.rstrip()]
+    texts = [SYSTEM_NLU, SYSTEM_INVESTIGATION, SYSTEM_RESOLUTION, SYSTEM_EVALUATION]
     for text in texts:
         assert text.rstrip().endswith(CLOSING)
 

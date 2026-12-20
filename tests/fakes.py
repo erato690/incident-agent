@@ -8,6 +8,8 @@ import httpx
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 
+from agent.schemas import Hypothesis, IncidentAnalysis
+
 
 class FakeModelWithTools(FakeMessagesListChatModel):
     """Emite o roteiro de AIMessage em ordem (repete o roteiro ao terminar).
@@ -58,3 +60,23 @@ def response_json(data: Any, status: int = 200) -> httpx.Response:
     return httpx.Response(
         status, content=json.dumps(data), headers={"content-type": "application/json"}
     )
+
+
+# Análise padrão dos testes do auditor.
+ANALYSIS = IncidentAnalysis(
+    severity="alta",
+    category="null_pointer",
+    service="pagamentos-api",
+    summary="NPE",
+    hypotheses=[
+        Hypothesis(cause="cupom nulo", confidence=0.8, evidence="NullPointerException"),
+        Hypothesis(cause="deploy recente", confidence=0.5, evidence="depois do deploy"),
+        Hypothesis(
+            cause="pool esgotado",
+            confidence=0.1,
+            insufficient_evidence=True,
+            missing_item="métrica do pool",
+        ),
+    ],
+    next_steps=["ver deploy"],
+)

@@ -114,7 +114,10 @@ def test_questions_separate_data_from_wiki_fact_and_gaps():
 
 
 def test_cause_to_confirm_only_on_postmortem_request_without_confirmation():
-    from agent.integrated_agent import CATEGORY_WITHOUT_CONFIRMATION, NO_CONFIRMATION_TEXT
+    from agent.multiagent.adapters.langgraph.writing import (
+        CATEGORY_WITHOUT_CONFIRMATION,
+        NO_CONFIRMATION_TEXT,
+    )
     from agent.schemas import FixedResponse
     from app.formatting import cause_to_confirm
 

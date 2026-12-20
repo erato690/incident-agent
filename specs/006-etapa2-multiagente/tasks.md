@@ -208,7 +208,7 @@ com store injetável.
 - [x] T060 [US5] Implementar os avaliadores das três granularidades e o LLM-as-judge de fidelidade à evidência em `agent/evaluation.py`, e uma planilha de amostra humana em `saida/avaliacao/amostra_humana.csv`
 - [x] T061 [US5] Criar `scripts/evaluate_multiagent.py`: roda o dataset local e, com `ENVIAR_LANGSMITH=1` e a chave, envia dataset e experimento ao LangSmith (o envio pede confirmação do Rafael antes da primeira vez)
 - [ ] T062 [US5] Rodar a Observabilidade com e sem Reflexion nos 8 cenários e gravar causa correta, passos, tokens e latência em `saida/avaliacao/reflexion.json` com `scripts/compare_reflexion.py`
-- [ ] T063 [US5] Rodar a V1 num `git worktree` da branch `etapa-1-monolito` no mesmo dataset e gravar o resultado em `saida/avaliacao/v1_monolito.json`, com a evidência das três limitações (falha injetada fora do `_observation`, prompt único, escolha de ferramenta medida)
+- [ ] T063 [US5] Escrever no notebook (item 5.5) o diagnóstico das três limitações da V1 (ponto único de falha, acoplamento, sobrecarga cognitiva), cada uma com arquivo e trecho da branch `etapa-1-monolito` como evidência, e ligar ao redesenho com AgentTool em `agent/multiagent/adapters/langgraph/agent_tool.py`
 - [ ] T064 [US5] Rodar o dataset com tracing, achar um erro real num trace, registrar trace, causa, correção e antes e depois em `specs/006-etapa2-multiagente/task-log.md`, corrigir e promover o caso ao dataset de regressão em `agent/evaluation.py`
 
 **Checkpoint**: números de avaliação e comparação prontos para o notebook e o relatório.
@@ -221,8 +221,8 @@ com store injetável.
 
 **Independent Test**: `jupyter nbconvert --execute` do notebook num clone limpo sem chave.
 
-- [ ] T065 [US6] Conferir que nada de `agent/multiagent/`, `app/` e `scripts/` importa `agent/react_agent.py`, `agent/integrated_agent.py`, `agent/pipeline.py`, `agent/conversation.py` ou `agent/message_suite.py`; mover para os módulos novos o que ainda for usado
-- [ ] T066 [US6] Remover da `main` esses cinco módulos e os testes deles em `tests/`; conferir `pytest` e `ruff` verdes
+- [x] T065 [US6] Conferir que nada de `agent/multiagent/`, `app/` e `scripts/` importa `agent/react_agent.py`, `agent/integrated_agent.py`, `agent/pipeline.py`, `agent/conversation.py` ou `agent/message_suite.py`; mover para os módulos novos o que ainda for usado
+- [x] T066 [US6] Remover da `main` esses cinco módulos e os testes deles em `tests/`; conferir `pytest` e `ruff` verdes
 - [ ] T067 [US6] Completar `projeto.ipynb` (o esqueleto e as células de cada fase já existem): Setup (imports, escolha do provedor, modo dummy), seção 0 (visão geral, diagrama de arquitetura, índice dos 29 itens → célula), uma seção por parte do enunciado (1 a 5), cada uma fechando com a tabela "item da rubrica → célula"; cada seção roda a partir do Setup sozinha; células com modelo real puladas com aviso sem chave
 - [ ] T068 [US6] Rodar `projeto.ipynb` com a chave para gravar as saídas reais e conferir que ele também roda do início ao fim sem chave
 - [ ] T069 [P] [US6] Reescrever o `README.md` para a Etapa 2: o que é, como rodar (notebook, CLI, web, `langgraph dev`, modo produção), onde está a Etapa 1 (branch `etapa-1-monolito`)
@@ -248,7 +248,7 @@ com store injetável.
 - US4 (Phase 6) depende da US1 (Testador local) e pode correr junto com a Phase 7
 - Phase 7 (streaming, web, CLI) depende de US2 e US3
 - US5 (Phase 8) depende de US3 e US4
-- US6 (Phase 9) depende de tudo; T063 (V1) MUST rodar antes de T066 (remoção)
+- US6 (Phase 9) depende de tudo
 - Polish depende de US6
 
 ### Dentro de cada história

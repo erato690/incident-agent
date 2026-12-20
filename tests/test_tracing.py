@@ -112,60 +112,6 @@ def test_presentation_runs_once_per_scenario_and_continues_after_failure():
     assert not ls_utils.tracing_is_enabled()
 
 
-def _script(monkeypatch):
-    import importlib.util
-    from pathlib import Path
-
-    path = Path(__file__).resolve().parent.parent / "scripts" / "evaluate_langsmith.py"
-    specification = importlib.util.spec_from_file_location("evaluate_langsmith", path)
-    module = importlib.util.module_from_spec(specification)
-    specification.loader.exec_module(module)
-    monkeypatch.setattr(module, "load_dotenv", lambda: None)
-    monkeypatch.setattr(module, "build_target", lambda: lambda inputs: {})
-    monkeypatch.setattr(tracing, "_wait_for_send", lambda: None)
-    return module
-
-
-def test_script_uploads_with_tracing_on_only_during_upload(monkeypatch, capsys):
-    module = _script(monkeypatch)
-    seen = []
-
-    def send(target, prefix):
-        seen.append((prefix, ls_utils.tracing_is_enabled()))
-        return type("Experimento", (), {"experiment_name": "fase5-abc"})()
-
-    monkeypatch.setattr(module, "send_to_langsmith", send)
-    module.main(["--send"])
-    assert seen == [("fase5", True)]
-    assert "fase5-abc" in capsys.readouterr().out
-    assert not ls_utils.tracing_is_enabled()
-
-
-def test_script_with_exhausted_quota_warns_and_ends_without_error(monkeypatch, capsys):
-    module = _script(monkeypatch)
-
-    def send(target, prefix):
-        raise ls_utils.LangSmithRateLimitError("429 monthly usage limit")
-
-    monkeypatch.setattr(module, "send_to_langsmith", send)
-    module.main(["--send"])
-    output_value = capsys.readouterr().out
-    assert "LangSmith indisponível" in output_value and "429" in output_value
-
-
-def test_local_script_does_not_trace(monkeypatch, capsys):
-    module = _script(monkeypatch)
-    seen = []
-
-    def evaluate(target, examples):
-        seen.append(ls_utils.tracing_is_enabled())
-        return []
-
-    monkeypatch.setattr(module, "evaluate_locally", evaluate)
-    module.main([])
-    assert seen == [False]
-
-
 def test_default_follows_tracing_enabled_setting(monkeypatch):
     from agent.settings import reset_settings_cache
 

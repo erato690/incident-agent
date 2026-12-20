@@ -11,7 +11,7 @@ from agent.schemas import (
     CoherenceVerdict,
     TrajectoryStep,
 )
-from tests.test_routing import ANALYSIS
+from tests.fakes import ANALYSIS
 
 CLOSING = "Always answer in Brazilian Portuguese."
 

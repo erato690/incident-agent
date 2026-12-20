@@ -9,16 +9,9 @@ from langchain_core.embeddings import DeterministicFakeEmbedding, Embeddings
 from langchain_core.runnables import RunnableLambda
 
 from agent.memory import LongTermMemory
-from agent.react_agent import (
-    build_agent_system,
-    build_investigator,
-    build_recorder,
-)
 from agent.schemas import Episode, MemoryResolution, TurnContext
 from agent.shop import ShopSource
 from agent.tools import PREFIX, build_memory_tools, build_tools
-from tests.fakes import call, script
-from tests.test_react_agent import JSON_OK
 
 ROOT = Path(__file__).parent / "dados"
 NOW = datetime(2026, 11, 2, 12, 0)
@@ -116,23 +109,6 @@ def test_empty_memory_answers_no_incident():
     assert "0.55" in output_value and "pedidos-api" in output_value
 
 
-def test_memory_rules_in_prompt_only_when_tool_exists():
-    with_ = build_agent_system(list(_tools(_memory(), _resolver()).values()))
-    without = build_agent_system(list(_tools().values()))
-    assert "query_memory" in with_ and "query_memory" not in without
-    assert "record_episode" in with_ and "record_episode" not in without
-    assert with_.rstrip().endswith("Always answer in Brazilian Portuguese.")
-
-
-def test_memory_rule_requires_citing_episode_as_history():
-    with_ = build_agent_system(list(_tools(_memory()).values()))
-    without = build_agent_system(list(_tools().values()))
-    assert "(histórico, não é observação atual)" in with_
-    assert "query_memory: incidente <id> em <data>: <causa>" in with_
-    assert "no confirmed incident" in with_
-    assert "(histórico, não é observação atual)" not in without
-
-
 # --- record_episode: a trava ------------------------------------------------------------------
 
 
@@ -215,40 +191,6 @@ def test_secret_in_argument_is_masked_when_recording():
 # --- a trava vale para o Investigador ------------------------------------------------
 
 
-def test_investigation_agent_trying_to_record_hypothesis_is_refused():
-    memory = _memory()
-    tools = list(_tools(memory, _resolver()).values())
-    model_name = script(call("record_episode", ARGUMENTS), JSON_OK)
-    agent = build_investigator(model_name, tools)
-    config, context = _confirmation(intent="investigate_error")
-    result = agent.invoke({"message": "acho que é o pool", "history": []}, config=config)
-    assert result.error is None and result.trajectory[0].tool_name == "record_episode"
-    observation = [m for m in model_name.calls[-1] if getattr(m, "type", "") == "tool"][-1]
-    assert REFUSAL in observation.content
-    assert context.turn_log is None and memory.list_episodes("pedidos-api") == []
-
-
-def test_turn_log_agent_records_when_turn_is_confirmation():
-    memory = _memory()
-    tools = list(_tools(memory, _resolver()).values())
-    model_name = script(call("record_episode", ARGUMENTS), "Registrei a causa.")
-    agent = build_recorder(model_name, tools)
-    config, context = _confirmation()
-    text = agent.invoke({"message": "confirmado: foi o pool", "history": []}, config=config)
-    assert text == "Registrei a causa." and context.turn_log.episode.cause == ARGUMENTS["cause"]
-    assert len(memory.list_episodes("pedidos-api")) == 1
-
-
-def test_recorder_agent_prompt_is_in_english_and_tells_to_call_the_tool():
-    model_name = script("ok")
-    build_recorder(model_name, list(_tools(_memory(), _resolver()).values())).invoke(
-        {"message": "confirmado", "history": []}, config=_confirmation()[0]
-    )
-    system_text = model_name.calls[0][0].content
-    assert "record_episode" in system_text and "confirmed" in system_text
-    assert system_text.rstrip().endswith("Always answer in Brazilian Portuguese.")
-
-
 # --- limiar de similaridade (D8) e regras do prompt ---------------------------------------------
 
 
@@ -312,15 +254,6 @@ def test_tool_with_everything_below_says_nothing_is_similar():
     assert memory.get_episode("pedidos-api", "longe").accesses == 0
 
 
-def test_confidence_rules_and_example_only_with_memory_tool():
-    with_ = build_agent_system(list(_tools(_memory(), _resolver()).values()))
-    without = build_agent_system(list(_tools().values()))
-    with_, without = " ".join(with_.split()), " ".join(without.split())
-    for snippet in ("main error message from the logs", "is only context", "statement timeout"):
-        assert snippet in with_ and snippet not in without
-    assert with_.rstrip().endswith("Always answer in Brazilian Portuguese.")
-
-
 # --- reforço para o modelo chamar a memória depois dos logs, com a mensagem de erro -----------
 
 
@@ -331,13 +264,6 @@ def test_tool_description_requires_logs_first_and_main_error():
     assert "never a vague text" in tool_name.description
     argument = tool_name.args["description_text"]["description"]
     assert "main error message" in argument and "search_logs" in argument
-
-
-def test_memory_rule_says_investigate_before_querying():
-    prompt = build_agent_system(list(_tools(_memory()).values()))
-    assert "first investigate with the store tools (at least search_logs)" in prompt
-    assert "never answer with the memory alone" in prompt
-    assert prompt.rstrip().endswith("Always answer in Brazilian Portuguese.")
 
 
 # --- limiar configurável na fábrica -------------------------------------------------------------
