@@ -1,112 +1,190 @@
 # incident-agent
 
-Agente cognitivo que investiga erros de aplicações em produção, conduzindo uma conversa guiada pelas perguntas do engenheiro de plantão — que pode começar só pelo sintoma relatado. Projeto do curso "Agentes Cognitivos com LangChain" (Infnet).
+Assistente que investiga incidentes de aplicações em produção. O engenheiro de plantão descreve o sintoma em uma conversa e o sistema levanta hipóteses com evidência citada, testa a mais forte e devolve uma análise com ações sugeridas. Ele só lê e sugere: nunca executa correções.
 
-## Por onde começar (avaliação)
+O sistema é multiagente, feito em LangGraph:
 
-| O que | Onde |
-|---|---|
-| **Notebook completo** (da chain inicial ao agente integrador) | [`projeto.ipynb`](projeto.ipynb), na raiz deste repositório. O GitHub o mostra no navegador, já com as saídas de cada célula. |
-| Código do agente | `agent/` (pipeline, ferramentas, memória, auditor, avaliação) e `app/` (interface web) |
-| Dados e alternativas sem credencial | `dados_dummy/` (cenários gravados da loja, memória de exemplo); `dados/` (banco SQLite e índice de documentos) |
-| Testes | `pytest -q`, sem chave e sem rede |
-| Relatório técnico (PDF) e vídeo | entregues pelo Moodle |
+- **Defesas de entrada**: máscara de dados sensíveis, moderação e guardrail de entrada antes de qualquer agente.
+- **Agent Router**: escolhe o fluxo do turno: investigar, gravar causa, gravar fato, gerar relatório ou dar uma resposta fixa (recusa ou fora do escopo).
+- **Supervisor**: delega a três especialistas por domínio, Observabilidade, Dados e Código, expostos como `AgentTool`.
+- **Consenso ponderado**: resolve a divergência entre os especialistas, com limite de rodadas de debate.
+- **Testador por A2A**: tenta derrubar a hipótese vencedora. Roda em LangGraph ou em Google ADK, atrás de um servidor A2A.
+- **Sintetizador e Revisor**: escrevem a análise e conferem cada afirmação contra as evidências.
+- **Pausas humanas**: gravar causa ou fato na memória exige aprovação do engenheiro (`approve`, `edit`, `reject`). Testador que rejeita, hipótese não verificável e limite de rodadas também pausam, e o engenheiro pode dar uma pista (`hint`).
+- **Memória de longo prazo**: episódios e fatos confirmados, gravados só depois da aprovação e do auditor de fidelidade.
+- **Defesas de saída**: o texto só sai depois do guardrail de saída, mascarado e sem trechos das instruções internas.
 
-**Ver o notebook sem rodar nada:** abra [`projeto.ipynb`](projeto.ipynb) aqui no GitHub. Ele está
-dividido por capacidade: seção 0 (visão geral e índice da rubrica), 1 (chain com saída estruturada),
-2 (agente com ferramentas), 3 (memória), 4 (SQL e RAG) e 5 (agente integrado, auditor e avaliação).
+![Grafo do topo](docs/img/grafo-topo.png)
 
-**Rodar o notebook:** clone o repositório (o notebook importa o pacote `agent/`, então precisa do
-repositório inteiro), crie o ambiente e instale as dependências (seção "Como rodar"), e abra
-`projeto.ipynb` no VS Code ou no Jupyter. Sem chave, ele roda até o fim com os dados gravados em
-`dados_dummy/` e pula só as células que chamam o modelo. Para ver o agente conversando, use a seção
-abaixo.
+## Instalação
 
-## Status
-
-Fases 1 a 5 concluídas: chain executável com entrada e saída estruturadas (seção 1 do `projeto.ipynb`), agente ReAct (raciocinar e agir) com ferramentas só leitura sobre a loja e o GitHub (seção 2) e memória de curto prazo (conversa por sessão com `RunnableWithMessageHistory`, filtro de relevância, `trim_messages` e resumo) e de longo prazo (episódios com causa confirmada num `InMemoryVectorStore`, resolução de memória e busca com decaimento; interface da memória semântica) (seção 3), e ferramentas externas (seção 4): consulta SQL só leitura sobre `dados/incidentes.db`, recuperação de documentos (RAG, geração aumentada por recuperação) sobre o índice FAISS `dados/indice_faiss/` com runbooks em `dados/documentos/`, estatísticas do banco do incident-shop (contrato 1.1.0), memória semântica com fonte, data e validade, e ações sugeridas (nunca executadas); código em `agent/`, testes em `tests/`. Na seção 5, o agente integrado (`agent/integrated_agent.py`) junta tudo atrás da barreira, com auditor de verificação (`agent/auditor.py`), post-mortem `.md` a pedido (`agent/postmortem.py`) e avaliação (`agent/evaluation.py`, `scripts/evaluate_langsmith.py`). O rastreamento do LangSmith fica desligado em todo o projeto (`LANGSMITH_TRACING=false`); a seção 5.6 o liga só no envio do dataset e do experimento, com `ENVIAR_LANGSMITH=1`, e uma recusa do LangSmith (429, cota) vira aviso. A interface web própria (FastAPI com front HTML, CSS e JavaScript em `app/`) roda com `uvicorn app.main:app --host 127.0.0.1 --port 8501` ou `docker compose up`, em http://127.0.0.1:8501. A seção 0 do notebook mostra o agente final e o índice da rubrica. O relatório técnico (PDF) não fica no repositório: é entregue pelo Moodle.
-
-## Subir tudo com Docker (loja + agente)
-
-O jeito mais rápido de ver o agente funcionando: um comando sobe a loja (`incident-shop`, que simula
-os serviços e os incidentes) e o agente já conectados. Precisa de Docker e de uma chave da OpenAI.
-
-```bash
-git clone https://github.com/erato690/incident-agent.git
-cd incident-agent
-echo "OPENAI_API_KEY=sk-..." > .env      # só o segredo; o resto está em config.yml
-docker compose -f docker-compose.completo.yml up --build
-```
-
-1. Espere aparecer o agente iniciado (a primeira vez constrói as duas imagens, alguns minutos).
-2. Abra o chat em http://127.0.0.1:8501. A loja fica em http://127.0.0.1:8000 (`/docs` mostra a API).
-3. Pergunte, por exemplo, "o que está acontecendo com os pedidos?". O agente investiga a loja ao vivo.
-4. Para parar: `Ctrl+C` e `docker compose -f docker-compose.completo.yml down`.
-
-A loja é construída direto do GitHub, sem precisar clonar o `incident-shop`. O incidente vem da
-variável `CENARIO` (padrão `pool_esgotado`; também `rate_limit`, `gateway_fora`,
-`banco_lento_com_deploy` e os outros cenários da loja), por exemplo:
-`CENARIO=rate_limit docker compose -f docker-compose.completo.yml up --build`. Outras variáveis:
-`AGENTE_PORTA`, `SHOP_PORTA` e `SHOP_CONTEXTO` (caminho de um clone local da loja). As portas ficam
-só em 127.0.0.1.
-
-**Só o agente, com os dados gravados** (sem a loja): `docker compose up --build`. Sem a variável
-`LOJA_URL`, o agente lê `dados_dummy/cenarios/`. Sem chave da OpenAI, o notebook roda e pula as
-células que chamam o modelo.
-
-## Como rodar
-
-Requisitos: Python 3.11 ou mais novo.
+Requisitos: Python 3.12.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate          # no Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+source .venv/bin/activate
+pip install -r requirements.txt -r requirements-app.txt -r requirements-dev.txt
 ```
 
-A configuração fica em `config.yml` (provedor do modelo, modelos, limites de histórico, investigação, consenso, memória, busca e moderação). Prioridade: variável de ambiente, depois `.env`, depois `config.yml`, depois o padrão do código. Qualquer chave do `config.yml` pode ser sobrescrita por variável de ambiente no formato `GRUPO__CHAVE`, por exemplo `HISTORY__MAX_TOKENS=6000` ou `LLM__PROVIDER=deepseek`. O provedor fica em `llm.provider` (`openai` padrão | `deepseek`).
+`requirements.txt` traz o agente, `requirements-app.txt` acrescenta a interface web e `requirements-dev.txt` acrescenta `ruff`, o teste de arquitetura e as ferramentas de documentação.
 
-Segredos ficam só no `.env` na raiz (ou no ambiente); o `.env` não vai para o Git. Use `.env.example` como modelo:
+## Como rodar
+
+Sem nenhuma chave o sistema roda em modo `dummy`: cenários gravados em `dados_dummy/cenarios/`, índice FAISS em `dados/indice_faiss/`, memória em RAM e SQLite. Investigações com modelo real pedem `OPENAI_API_KEY` ou `DEEPSEEK_API_KEY` no `.env`, conforme `llm.provider`.
+
+### Notebook
+
+`projeto.ipynb` tem uma seção por parte do enunciado e um índice da rubrica na seção 0. Roda até o fim sem chave, em modo dummy, e pula só as células que chamam o modelo. Abra na raiz do repositório, no VS Code ou no Jupyter, ou execute pela linha de comando:
+
+```bash
+jupyter nbconvert --to notebook --execute --inplace projeto.ipynb
+```
+
+No Colab, a célula de bootstrap clona o repositório público; instale as dependências com `pip install -r requirements.txt` antes de rodar as demais.
+
+### CLI
+
+```bash
+python scripts/converse.py --scenario gateway_fora
+```
+
+Opções: `--session ID` retoma uma conversa, `--scenario NOME` escolhe o cenário gravado e `--mode dummy|production` escolhe o modo. A CLI imprime etapas, delegações, achados e resposta; numa pausa humana, mostra as opções e lê a resposta.
+
+Cenários: `banco_lento_com_deploy`, `certificado_expirado`, `deploy_com_bug`, `env_var_faltando`, `gateway_fora`, `pool_esgotado`, `rate_limit`, `vazamento_memoria`.
+
+### Interface web
+
+```bash
+uvicorn app.main:app --host 127.0.0.1 --port 8501
+```
+
+Abre em http://127.0.0.1:8501. Cada sessão é uma thread do grafo; as etapas, delegações, achados e pausas chegam ao navegador por SSE.
+
+Com Docker, a mesma interface sobe com `docker compose up --build`, no mesmo endereço. O `docker-compose.yml` lê o `.env` quando ele existe.
+
+### LangGraph dev
+
+```bash
+langgraph dev
+```
+
+Lê `langgraph.json`, que expõe o grafo do topo como `incident_agent`. Com `MODE=production langgraph dev`, usa o Supabase.
+
+### Testador A2A como servidor HTTP
+
+Por padrão o nó do Testador sobe o servidor A2A em memória, sem porta. Para ver o servidor de verdade (modo de demonstração), suba o `uvicorn` em um terminal e aponte o grafo para ele em outro:
+
+```bash
+uvicorn agent.multiagent.adapters.a2a.server:app --host 127.0.0.1 --port 8001
+curl http://127.0.0.1:8001/.well-known/agent-card.json
+TESTER__URL=http://127.0.0.1:8001 python scripts/converse.py --scenario gateway_fora
+```
+
+O grupo `tester` do `config.yml` define `implementation` (`langgraph` ou `adk`), `url`, `public_url`, `host` e `port`. Com o servidor parado, a hipótese sai `unverifiable`, com a lacuna "Testador indisponível".
+
+### Modo produção (Supabase local)
+
+No modo `production`, documentos e memória de longo prazo ficam no Supabase com PGVector e o checkpoint no Postgres dele. Precisa de Docker e da CLI do Supabase.
+
+```bash
+supabase start
+```
+
+`supabase status` mostra a URL e a chave de serviço. No `.env`:
 
 ```
-OPENAI_API_KEY=sk-...     # modelo de linguagem da OpenAI, moderação e embeddings da memória
-DEEPSEEK_API_KEY=...      # só se llm.provider for deepseek
-LANGSMITH_API_KEY=...     # opcional: rastreamento no LangSmith
-GITHUB_TOKEN=...          # opcional: sobe o limite da API do GitHub (sem token: 60 por hora)
+SUPABASE_URL=http://127.0.0.1:54321
+SUPABASE_SERVICE_KEY=<service_role key>
+SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+OPENAI_API_KEY=...
 ```
 
-Os nomes antigos `LLM_PROVEDOR`, `LOJA_URL` (incident-shop ao vivo; sem ela, `dados_dummy/cenarios/`), `LANGSMITH_TRACING`, `LANGSMITH_PROJECT` e `CENARIO` continuam aceitos como variáveis de ambiente.
+`SUPABASE_DB_URL` só tem padrão quando `SUPABASE_URL` aponta para `127.0.0.1` ou `localhost`. `OPENAI_API_KEY` é necessária para os embeddings, mesmo com o provedor DeepSeek. Carga e execução:
 
-Cada provedor exige a sua chave; não há troca automática. Sem chave, o notebook roda até o fim e pula as células que chamam o modelo de linguagem; sem `OPENAI_API_KEY`, a moderação é pulada com aviso. A busca na memória de longo prazo usa embeddings da OpenAI (`text-embedding-3-small`), então as seções 3 e 4 com modelo real exigem `OPENAI_API_KEY` mesmo com `llm.provider: deepseek`. O índice FAISS já vem no repositório; para reconstruí-lo, `python scripts/build_index.py` (com a chave). A base SQLite sai de `python scripts/build_sqlite.py` (sem chave).
+```bash
+python scripts/load_supabase.py --schema    # tabelas, funções e as do checkpointer
+python scripts/load_supabase.py             # documentos e memória
+python scripts/converse.py --mode production --scenario gateway_fora
+```
 
-- **Notebook**: abra `projeto.ipynb` no VS Code (extensão Jupyter) ou no Jupyter e rode todas as células. Para executar pela linha de comando: `jupyter nbconvert --to notebook --execute --inplace projeto.ipynb`.
-- **Loja e agente juntos (Docker)**: veja a seção "Subir tudo com Docker" acima.
-- **Avaliação**: `python scripts/evaluate_langsmith.py` roda os 8 cenários localmente (com a chave do modelo) e imprime as métricas; `--send` publica o dataset e o experimento no LangSmith (precisa de `LANGSMITH_API_KEY` e de cota).
-- **Testes**: `pytest -q` (sem chave e sem rede; o modelo e a moderação são substituídos por versões falsas).
-- **Diagramas**: `python scripts/generate_diagrams.py` regenera `docs/img/contexto.png`, `docs/img/componentes.png`, `docs/img/componentes_fase2.png` e `docs/img/componentes_fase3.png`.
-- **Memória de longo prazo**: `dados_dummy/memoria_longo_prazo.json` traz um episódio de exemplo; o notebook trabalha numa cópia temporária, então o arquivo não muda.
-- **Dados gravados**: `dados_dummy/cenarios/` vem do `scripts/gravar_dados_dummy.py` do `incident-shop` (ou `python scripts/record_scenarios.py --url ...`); `python scripts/record_github.py` regrava as comparações de versões de reserva.
-- **Opcional**: a extensão *Markdown Preview Mermaid Support* (`bierner.markdown-mermaid`) do VS Code renderiza blocos Mermaid em markdown; o notebook não depende dela.
+`--only documents|memory` carrega só um dos dois. A carga só troca o conteúdo de uma tabela quando a origem tem dados; `--replace` apaga a tabela mesmo com a origem vazia. O SQL das tabelas está em `scripts/supabase/create_tables.sql`.
 
-## Repositórios relacionados
+## Avaliação
 
-- [`incident-shop`](https://github.com/erato690/incident-shop) — interface de programação (API) FastAPI que simula a loja e os cenários de incidente usados pelo agente.
-- [`agentes-cognitivos`](https://github.com/erato690/agentes-cognitivos) — material de estudo do curso e histórico de decisões do projeto.
+```bash
+python scripts/evaluate_multiagent.py --limit 3     # padrão: modelo falso, sem rede
+python scripts/evaluate_multiagent.py --real        # modelo real e juiz real, local
+python scripts/evaluate_multiagent.py --template    # só grava a planilha humana vazia
+```
 
-## Arquitetura
+O padrão usa um grafo roteirizado, sem modelo e sem rede. Serve para ver o formato e conferir que os avaliadores distinguem casos certos de errados, não para medir o modelo. Os relatórios saem em `saida/avaliacao/` (os de modelo falso com o sufixo `-fake`) e a amostra humana em `docs/avaliacao/`.
 
-- **Barreira de escopo**: o agente só discute o que está no domínio de investigação de incidentes.
-- **Memória**: aprende só com fatos confirmados pelo humano; não grava nada sozinho.
-- **Auditor de verificação cognitiva**: valida se as conclusões do agente são consistentes com as evidências, com as técnicas vistas na disciplina: extração das afirmações com Pydantic (`with_structured_output`), checagem de fatos determinística (`check_facts`, métrica `deterministic_fact`), inferência lógica (NLI) com veredito explícito `supports`, `refutes` ou `neutral` e falácias do domínio (métrica `nli_verdict`), e avaliação da trajetória (`tool_trajectory`, em código, sem modelo). Duas técnicas rodam em código e duas usam o modelo; a numeração não é a ordem de execução. Uma trava final em código (`final_verdict`) rebaixa o veredito do juiz quando ele contradiz a checagem de fatos.
-- **Relatório**: gerado em `.md` só quando o engenheiro pede; internamente tudo é JSON (formato de dados em texto).
-- **Sem execução de ações**: o agente não executa correções, apenas as sugere.
-- **Modelo de linguagem (LLM) de chat**: escolha explícita entre DeepSeek (`ChatDeepSeek`) e OpenAI (`ChatOpenAI("gpt-4o-mini")`) por `llm.provider` do `config.yml` (padrão `openai`), sem troca automática. Embeddings: OpenAI `text-embedding-3-small`.
-- **Fonte de dados**: lê a URL da loja (`LOJA_URL`; API do repositório irmão `incident-shop`, ao vivo); sem ela, lê respostas gravadas em `dados_dummy/cenarios/`.
-- **Ferramenta real de API externa**: GitHub, função `compare_versions` (compara duas tags/commits do repositório `incident-shop` via API REST real do GitHub, funciona sem token).
-- **Telas (interface web própria, FastAPI com HTML, CSS e JavaScript sem build)**: uso (conversa por incidente, com barra lateral de sessões) e análise (trajetória + auditor).
-- **Guardrails**: seis camadas (máscara local e moderação, compreensão, ferramentas, dados que voltam, saída, análise); sem tool de escrita; SQL somente leitura.
-- **Deploy**: Docker local via `docker compose`. A porta vem da variável `PORT`, o que permite hospedar em plataformas como o Railway; o deploy em nuvem não foi feito.
+O LangSmith fica desligado em todo o projeto. O envio exige `--real`, `ENVIAR_LANGSMITH=1` e `LANGSMITH_API_KEY`, mostra a estimativa de traces e pede confirmação (ou `--yes`):
 
-## Prazo
+```bash
+ENVIAR_LANGSMITH=1 python scripts/evaluate_multiagent.py --real --send
+```
 
-Entrega: 13/11/2026.
+O plano gratuito do LangSmith tem cerca de 5 mil traces por mês; cada experimento usa um trace por exemplo. Outras opções: `--scenarios`, `--no-judge`, `--prefix`, `--max-concurrency`, `--output`, `--sample-dir`.
+
+### Comparação de Reflexion
+
+```bash
+python scripts/compare_reflexion.py                 # modelo falso
+python scripts/compare_reflexion.py --real          # modelo real
+```
+
+Compara o especialista de Observabilidade com e sem Reflexion nos 8 cenários e grava `saida/avaliacao/reflexion.json` (`--output` troca o arquivo, `--scenarios` limita os cenários). Uma rodada com `gpt-4o-mini` está em `docs/avaliacao/reflexion-gpt-4o-mini.json`.
+
+## Testes e estilo
+
+```bash
+pytest -q
+ruff check .
+ruff format --check .
+```
+
+Os testes rodam sem chave e sem rede, com modelos falsos.
+
+## Configuração
+
+Tudo fica em `config.yml`: modo, provedor e modelos, histórico, limites da investigação e do consenso, especialistas, memória, busca, moderação, Testador e Supabase. Prioridade: variável de ambiente, depois `.env`, depois `config.yml`, depois o padrão do código.
+
+Qualquer chave do `config.yml` aceita sobrescrita por variável de ambiente no formato `GRUPO__CHAVE`, por exemplo `HISTORY__MAX_TOKENS=6000`, `LLM__PROVIDER=deepseek` ou `TESTER__IMPLEMENTATION=adk`. `MODE` sobrescreve `mode`.
+
+Segredos ficam só no `.env`, que não vai para o Git. Use `.env.example` como modelo: `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `LANGSMITH_API_KEY`, `GITHUB_TOKEN` e as três variáveis do Supabase. Cada provedor exige a sua chave, sem troca automática. Sem `OPENAI_API_KEY`, a moderação é pulada com aviso.
+
+Para reconstruir os dados locais: `python scripts/build_sqlite.py` (sem chave) gera `dados/incidentes.db` e `python scripts/build_index.py` (com `OPENAI_API_KEY`) gera o índice FAISS.
+
+## Estrutura
+
+```
+agent/
+  multiagent/
+    contracts.py        contratos em Pydantic, sem framework
+    domain/             regras puras: parada, consenso, roteamento, Testador, Revisor, fidelidade, guardrails
+    infra/              topologia de serviços
+    adapters/
+      langgraph/        grafo do topo, subgrafos, nós, execução e streaming
+      a2a/              servidor e cliente A2A do Testador
+      adk/              Testador em Google ADK
+  memory.py, auditor.py, postmortem.py, actions.py, tools.py, ...   componentes compartilhados
+app/                    interface web (FastAPI e front estático)
+scripts/                CLI, avaliação, carga do Supabase, diagramas
+dados_dummy/            cenários gravados e memória de exemplo
+dados/                  banco SQLite, runbooks e índice FAISS
+supabase/               configuração local do Supabase
+tests/                  testes offline
+specs/006-etapa2-multiagente/   spec, plano, contratos, pesquisa e registro de tarefas
+docs/                   desenho, glossário, imagens e avaliação
+```
+
+## Documentos
+
+- Desenho do sistema: `docs/desenho-etapa2/index.html`.
+- Spec, plano, contratos e quickstart: `specs/006-etapa2-multiagente/`.
+- Registro de decisões: `specs/006-etapa2-multiagente/research.md`.
+- Registro das tarefas e do erro real diagnosticado: `specs/006-etapa2-multiagente/task-log.md`.
+- Glossário (termos em português e nomes no código): `docs/glossario.md`.
+- A versão de agente único está na branch `etapa-1-monolito`.
+- O relatório em PDF não fica no repositório.

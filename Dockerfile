@@ -7,7 +7,8 @@ ENV PYTHONUNBUFFERED=1 \
 COPY requirements.txt requirements-app.txt ./
 RUN pip install --no-cache-dir -r requirements-app.txt
 
-COPY agente/ agente/
+COPY agent/ agent/
+COPY config.yml ./
 COPY app/ app/
 COPY dados/ dados/
 COPY dados_dummy/ dados_dummy/
