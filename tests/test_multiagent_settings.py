@@ -192,3 +192,22 @@ def test_default_investigation_gives_the_data_specialist_query_sql(monkeypatch) 
     database = seen.get("sql_database")
     assert database is not None
     assert "erro" not in database.execute("SELECT COUNT(*) FROM incidentes").casefold()
+
+
+def test_passed_source_reaches_the_specialists_and_the_tester(monkeypatch) -> None:
+    from agent.multiagent.adapters.langgraph import graph as graph_module
+    from agent.shop import ShopSource
+
+    seen: dict = {}
+    for name in ("build_specialists_agent_tools", "build_tester_a2a"):
+        original = getattr(graph_module, name)
+
+        def spy(*args, _original=original, _name=name, **kwargs):
+            seen[_name] = args[1]
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(graph_module, name, spy)
+    source = ShopSource.recorded("rate_limit")
+    build_default_investigation(MagicMock(), "pool_esgotado", source=source, settings=_settings())
+    assert seen["build_specialists_agent_tools"] is source
+    assert seen["build_tester_a2a"] is source

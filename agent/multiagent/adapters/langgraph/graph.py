@@ -267,6 +267,7 @@ def build_default_investigation(
     pause_screen: PauseScreen | None = None,
     wiki_tool: BaseTool | None = None,
     action_tool: BaseTool | None = None,
+    source: ShopSource | None = None,
 ):
     """Subgrafo de investigação sobre o cenário gravado, com o `llm` em todos os papéis.
 
@@ -274,11 +275,13 @@ def build_default_investigation(
     (None = `get_settings()`); `scenario` sobrescreve o cenário da configuração. A pista na
     pausa de escalada passa por `pause_screen` (None = só o padrão fixo de injeção). O
     enriquecimento consulta a documentação por `wiki_tool` (None = sem consulta); o Sintetizador
-    monta as `suggested_actions` por `action_tool` (None = sem ações sugeridas).
+    monta as `suggested_actions` por `action_tool` (None = sem ações sugeridas). `source` troca a
+    fonte gravada (None = `ShopSource.recorded(cenário)`) para os especialistas e o Testador em
+    memória (com `tester.url`, o servidor do Testador usa a fonte dele).
     """
     cfg = settings or get_settings()
     inv = cfg.investigation
-    source = ShopSource.recorded(scenario or inv.scenario)
+    source = source or ShopSource.recorded(scenario or inv.scenario)
     # Dados consulta o histórico de incidentes por SQL; o `query_sql` já tira as linhas do gabarito
     tools = build_specialists_agent_tools(
         llm, source, settings=cfg, sql_database=SqlDatabase(cfg.paths.database)
