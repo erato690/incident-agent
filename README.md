@@ -30,7 +30,7 @@ pip install -r requirements.txt -r requirements-app.txt -r requirements-dev.txt
 
 ## Como rodar
 
-Sem nenhuma chave o sistema roda em modo `dummy`: cenários gravados em `dados_dummy/cenarios/`, índice FAISS em `dados/indice_faiss/`, memória em RAM e SQLite. Investigações com modelo real pedem `OPENAI_API_KEY` ou `DEEPSEEK_API_KEY` no `.env`, conforme `llm.provider`.
+Sem nenhuma chave o sistema roda em modo `dummy`: cenários gravados em `dados_dummy/cenarios/` (e, à parte, o `disco_cheio` em `dados_dummy/cenarios_extra/`, uma falha fora do catálogo que o notebook usa nos casos fora do dataset), índice FAISS em `dados/indice_faiss/`, memória em RAM e SQLite. Investigações com modelo real pedem `OPENAI_API_KEY` ou `DEEPSEEK_API_KEY` no `.env`, conforme `llm.provider`.
 
 ### Notebook
 
