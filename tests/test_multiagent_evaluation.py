@@ -471,6 +471,15 @@ def test_open_pause_scores_as_not_confirmed_without_crashing() -> None:
     assert step_tester_verdict({}, out, INV)["score"] == 0  # esperava aprovado
 
 
+def test_memory_pause_has_no_cause_status() -> None:
+    for reason in ("record_cause", "record_fact"):
+        out = multiagent_output({}, interrupt={"reason": reason})
+        assert out["route"] == "pause" and out["pause_reason"] == reason
+        assert out["cause_status"] is None and out["mode"] is None
+    for reason in ("tester_rejected", "round_limit", "unverifiable"):
+        assert multiagent_output({}, interrupt={"reason": reason})["cause_status"] == "inconclusive"
+
+
 def test_answered_pause_keeps_its_reason_and_the_final_route() -> None:
     state = {"analysis": {"category": "deploy_com_bug", "cause_status": "probable", "summary": "s"}}
     out = multiagent_output(state, paused={"reason": "unverifiable"})

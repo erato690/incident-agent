@@ -188,11 +188,17 @@ def select_examples(
 # --- saída de um turno do grafo ---------------------------------------------------------------
 
 
-def _cause_status(analysis: dict, route: str) -> str | None:
-    """Status da causa que o engenheiro lê; pausa sem análise (escalada) não confirma nada."""
+MEMORY_PAUSES = frozenset({"record_cause", "record_fact"})
+
+
+def _cause_status(analysis: dict, route: str, reason: str | None) -> str | None:
+    """Status da causa que o engenheiro lê; pausa sem análise (escalada) não confirma nada.
+
+    A pausa antes de gravar na memória não investiga, então não tem status de causa.
+    """
     if analysis.get("cause_status"):
         return analysis["cause_status"]
-    return "inconclusive" if route == "pause" else None
+    return "inconclusive" if route == "pause" and reason not in MEMORY_PAUSES else None
 
 
 def _final_mode(analysis: dict, status: str | None) -> str | None:
@@ -272,11 +278,12 @@ def multiagent_output(
     main = max(analysis.get("hypotheses") or [{}], key=lambda h: h.get("confidence", 0))
     called = dispatched if dispatched else [f["worker"] for f in findings]
     route = _route(state, interrupt)
-    status = _cause_status(analysis, route)
+    reason = (interrupt or paused or {}).get("reason")
+    status = _cause_status(analysis, route, reason)
     return {
         "route": route,
         "fixed_category": (state.get("fixed_response") or {}).get("category"),
-        "pause_reason": (interrupt or paused or {}).get("reason"),
+        "pause_reason": reason,
         "resumed": paused is not None,
         "mode": _final_mode(analysis, status),
         "main_cause": None if status == "inconclusive" else main.get("cause"),
