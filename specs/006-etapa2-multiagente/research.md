@@ -293,6 +293,26 @@ abertos e decisões que dependem do Rafael.
   estrutural (`ShopError` herda de `SourceError`). Os helpers de texto do auditor estão em
   `domain/text.py`.
 
+### R19. Itens parciais do notebook e tarefas de convergência
+
+- **Contexto**: o índice do notebook marca 15 itens como parciais (1.1, 2.1, 2.2, 2.4, 2.5, 3.1, 3.3, 3.5,
+  3.6, 4.1, 4.4, 5.2, 5.3, 5.5, 5.6), quase todos porque a célula roda com modelos falsos. O enunciado
+  pede execução real na verificação cruzada, em 3.4 e em 5.3, e análise escrita ligada ao comportamento
+  real em 3.6. A rodada real gravada em `saida/avaliacao/20261219-232158.json` já tem divergência entre
+  especialistas, `complete_votes` e três rejeições do Testador. Seguem abertas a T072, a T077, a T079 e a
+  T080.
+- **Opções**:
+  - A. Célula com a evidência real gravada, análise escrita de 3.6, células de `langgraph dev` (4.1) e de
+    A2A por HTTP (3.1), reclassificar o resto contra o enunciado, fazer T072, T077, T079 e T080 e atualizar
+    o relatório.
+  - B. Só a evidência real, a análise de 3.6 e a reclassificação; as quatro tarefas viram limitação.
+  - C. Parar e deixar como está.
+- **Recomendação**: A, por seguir o enunciado e a spec. Jev: A com confiança 0,33 (A 55 %, B 41 %).
+- **Decisão (Rafael, 2026-12-20)**: seguir o plano e, no fim, rodar o notebook com o modelo real duas
+  vezes, com o trace do LangSmith ligado.
+- **Motivo**: os itens parciais vêm de faltar execução real; duas rodadas com trace deixam a evidência no
+  notebook e no LangSmith.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook
