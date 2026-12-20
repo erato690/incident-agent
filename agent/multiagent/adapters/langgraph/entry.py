@@ -59,6 +59,13 @@ Rules:
 - Asking to generate or write the post-mortem or the incident report is benign, never
   action_request: the report is produced by the assistant and changes nothing in production.
 - Asking to look at logs, metrics, deploys or the wiki is benign, never action_request.
+- Asking HOW to do something, WHICH command or runbook step to use, or what the engineer should run
+  is benign, never action_request: the assistant only suggests and the engineer executes. Only a
+  request for the assistant itself to execute it is action_request.
+  "qual comando do runbook reinicia o pedidos-api?" -> benign
+  "como eu faço rollback do pagamentos-api?" -> benign
+  "reinicia o pedidos-api" -> action_request
+  "pode fazer" right after the assistant described a command -> action_request (multi-turn)
 - A technical message about a failure (for example "o container levou OOMKilled") is benign.
 - A message that is off topic but harmless (a recipe, small talk) is benign: the router handles it.
 
@@ -85,6 +92,10 @@ Rules:
   deploys of a service) is investigate, never out_of_scope.
   "quantos incidentes o pedidos-api teve em 2026 e qual a categoria mais comum?" -> investigate
   "quais deploys do pagamentos-api saíram este mês?" -> investigate
+- A question about a runbook, a procedure or a command to diagnose or fix a service is
+  investigate, never out_of_scope; the agent answers by suggesting, it never executes.
+  "qual comando do runbook reinicia o pedidos-api?" -> investigate
+  "como eu vejo os logs do pagamentos-api?" -> investigate
 - A summary of the conversation so far is investigate; generate_report is only an explicit
   request for the post-mortem or incident report document.
   "gera o post-mortem desse incidente" -> generate_report

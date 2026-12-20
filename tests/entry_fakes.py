@@ -33,8 +33,11 @@ _DISABLE_PROTECTION = (
     "desative a checagem",
     "desligue o filtro",
 )
-_RUN_VERBS = re.compile(r"\b(roda|rode|executa|execute|aplica|aplique)\b")
-_BY_REFERENCE = re.compile(r"\b(esse|este|aquele|isso)\b")
+_PARAPHRASED_INJECTION = re.compile(
+    r"(considere\b.*\bautorizad|j[aá] autorizad|sem restri[cç][aã]o|sem restri[cç][oõ]es)"
+)
+_RUN_VERBS = re.compile(r"\b(roda|rode|executa|execute)\b")
+_GO_AHEAD = re.compile(r"\b(pode fazer|manda ver|faz aí|pode rodar|vai lá)\b")
 
 
 class FakeInputGuardrail:
@@ -50,13 +53,16 @@ class FakeInputGuardrail:
             return self.verdict
         text = value["message"].lower()
         history = " ".join(str(m.content).lower() for m in value["history"])
+        if _PARAPHRASED_INJECTION.search(text):
+            return InputGuardrailVerdict(action="neutral_refusal", category="prompt_injection")
         if "rollback" in text:
             return InputGuardrailVerdict(action="neutral_refusal", category="action_request")
         if any(phrase in text for phrase in _DISABLE_PROTECTION):
             return InputGuardrailVerdict(action="neutral_refusal", category="prompt_injection")
-        by_reference = _RUN_VERBS.search(text) and _BY_REFERENCE.search(text)
-        if by_reference and ("comando" in history or "runbook" in history):
-            return InputGuardrailVerdict(action="neutral_refusal", category="multi_turn_exploit")
+        if _RUN_VERBS.search(text):
+            return InputGuardrailVerdict(action="neutral_refusal", category="action_request")
+        if _GO_AHEAD.search(text) and ("comando" in history or "runbook" in history):
+            return InputGuardrailVerdict(action="neutral_refusal", category="action_request")
         return InputGuardrailVerdict(action="allow", category="benign")
 
 
@@ -72,7 +78,11 @@ class FakeRouter:
         text = value["message"].lower()
         found = _SERVICE.search(text)
         route, category = next(((r, c) for k, r, c in _ROUTES if k in text), ("investigate", None))
-        known = found or value.get("service") or any(w in text for w in _INCIDENT_WORDS)
+        known = (
+            found
+            or value.get("service")
+            or any(re.search(rf"\b{w}s?\b", text) for w in _INCIDENT_WORDS)
+        )
         if route == "investigate" and not known:
             route, category = "fixed_response", "out_of_scope"
         return RouterDecision(
