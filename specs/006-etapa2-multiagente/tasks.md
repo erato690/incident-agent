@@ -224,8 +224,8 @@ com store injetável.
 - [x] T065 [US6] Conferir que nada de `agent/multiagent/`, `app/` e `scripts/` importa `agent/react_agent.py`, `agent/integrated_agent.py`, `agent/pipeline.py`, `agent/conversation.py` ou `agent/message_suite.py`; mover para os módulos novos o que ainda for usado
 - [x] T066 [US6] Remover da `main` esses cinco módulos e os testes deles em `tests/`; conferir `pytest` e `ruff` verdes
 - [ ] T067 [US6] Completar `projeto.ipynb` (o esqueleto e as células de cada fase já existem): Setup (imports, escolha do provedor, modo dummy), seção 0 (visão geral, diagrama de arquitetura, índice dos 29 itens → célula), uma seção por parte do enunciado (1 a 5), cada uma fechando com a tabela "item da rubrica → célula"; cada seção roda a partir do Setup sozinha; células com modelo real puladas com aviso sem chave
-- [ ] T068 [US6] Rodar `projeto.ipynb` com a chave para gravar as saídas reais e conferir que ele também roda do início ao fim sem chave
-- [ ] T069 [P] [US6] Reescrever o `README.md` para a Etapa 2: o que é, como rodar (notebook, CLI, web, `langgraph dev`, modo produção), onde está a Etapa 1 (branch `etapa-1-monolito`)
+- [x] T068 [US6] Rodar `projeto.ipynb` com a chave para gravar as saídas reais e conferir que ele também roda do início ao fim sem chave
+- [x] T069 [P] [US6] Reescrever o `README.md` para a Etapa 2: o que é, como rodar (notebook, CLI, web, `langgraph dev`, modo produção), onde está a Etapa 1 (branch `etapa-1-monolito`)
 - [ ] T070 [US6] Escrever o relatório em `docs/relatorio.md` (fora do git) com a voz do Rafael: domínio e decomposição; decisões aula a aula; classificação LLM Call/Chain/Router; padrão de workflow; LangGraph contra outros orquestradores; ACP; padrão de cada mecanismo e os excluídos; trade-off da topologia; pattern-first como arquitetura hexagonal; guardrails e autonomia, decepção e responsabilização; resultados; limitações; fontes conferidas, inclusive IA. Gerar `nome_sobrenome_ai-agents_langgraph-multiagent.pdf`
 - [ ] T071 [US6] Roteiro do vídeo em `docs/roteiro-video.md`: delegação composta de volta, checkpoint humano exercitado e um guardrail acionado
 

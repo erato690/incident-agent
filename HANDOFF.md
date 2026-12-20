@@ -1,12 +1,10 @@
-# Etapa 2: continuação (multiagente)
+# Etapa 2: estado e como retomar
 
-Nota para retomar o trabalho em outro computador. Escrita em 16/12/2026 a partir da sessão de 12 a 15/12.
+Nota para retomar o trabalho em outra máquina ou sessão. Branch de trabalho: `etapa-2-multiagente`.
 
-## O que é a etapa 2
+## O que é a Etapa 2
 
-Reimplementar o agente da etapa 1 como grafo de estado com LangGraph e levá-lo a um sistema
-multiagente, em cinco partes. O entregável mora neste repositório, no domínio da loja
-`incident-shop` e com os dados de `dados_dummy/`.
+Reimplementar o agente da Etapa 1 como grafo de estado com LangGraph e levá-lo a um sistema multiagente, em cinco partes. O entregável mora neste repositório (público), no domínio da loja `incident-shop` e com os dados de `dados_dummy/`.
 
 | Parte | Tema |
 |---|---|
@@ -16,240 +14,67 @@ multiagente, em cinco partes. O entregável mora neste repositório, no domínio
 | 4 | Produção: LangSmith, deploy, vector store, dataset de avaliação, um erro real diagnosticado |
 | 5 | Padrões da literatura: nomear padrões, consenso ponderado, redesenho hierárquico, comparação de frameworks |
 
-Uso de IA é permitido (sinal verde), com todas as fontes citadas.
+Uso de IA é permitido, com todas as fontes citadas. O relatório cita só fontes conferidas.
 
-## Como estamos trabalhando
+## Entrega e prazo
 
-- Desenho no artefato com uma aba por parte (https://claude.ai/artifact/15Ejztnepb1HZzvBK7AP5k, público; fonte
-  em `docs/desenho-etapa2/`). Spec, plano, contratos e decisões técnicas em `specs/006-etapa2-multiagente/`, sob
-  a constitution 3.0.0 (`.specify/memory/constitution.md`). A implementação segue as cinco fatias do `plan.md`.
-- A `main` é a Etapa 2. O agente monolítico da Etapa 1 fica só na branch `etapa-1-monolito`.
-- O relatório cita só fontes conferidas; as páginas da documentação do LangChain que vieram de um subagente
-  (`multi-agent` e `workflows-agents`) não entram.
-- Nada de código ou nome de outro projeto neste repositório, que é público.
-- Texto de entrega com a voz do Rafael, em primeira pessoa e com número tirado do output, sem cara de IA.
-  Referência: `~/Downloads/redes-neurais-p2.pdf`.
-- Trabalho da faculdade é pessoal: fora do Jira e do arquivo diário de tarefas.
+Segunda, 21/12/2026, 23:59. Três peças:
 
-## Ponto de partida no código
+- `projeto.ipynb`, no repositório.
+- Relatório em PDF, `nome_sobrenome_ai-agents_langgraph-multiagent.pdf`, entregue no Moodle e fora do repositório (o `.gitignore` deixa `docs/relatorio.*` de fora).
+- Vídeo de demonstração, com o link do Google Drive na entrega.
 
-O `agent/react_agent.py` usa `langchain.agents.create_agent`, que já roda sobre LangGraph e esconde o grafo.
-A Parte 1 é reabrir esse grafo à mão, não migrar de um loop de LangChain.
+Texto de entrega com a voz do Rafael, em primeira pessoa, com número tirado do output. Trabalho da faculdade é pessoal: fora do Jira. Nada de código ou nome de outro projeto neste repositório.
 
-## Decisões tomadas
+## Onde está cada coisa
 
-Diagramas em `diagrams/` (fonte `.excalidraw`, editados com `scripts/diagrams/excal.py`; SVG com
-`scripts/diagrams/excal2svg.py`).
+- Código: `agent/multiagent/` (`contracts.py`, `domain/` com as regras puras, `infra/`, `adapters/langgraph`, `adapters/a2a`, `adapters/adk`), módulos compartilhados em `agent/`, interface web em `app/`, CLI e avaliação em `scripts/`, testes offline em `tests/`. Estrutura completa no `README.md`.
+- Configuração: `config.yml`, com sobrescrita por variável `GRUPO__CHAVE`. Segredos só no `.env`.
+- Spec, plano, contratos e modelo de dados: `specs/006-etapa2-multiagente/` (`spec.md`, `plan.md`, `data-model.md`, `contracts/`), sob a constituição em `.specify/memory/constitution.md`.
+- Decisões, com contexto, opções e motivo: `specs/006-etapa2-multiagente/research.md`, R1 a R17.
+- Tarefas: `specs/006-etapa2-multiagente/tasks.md`.
+- Erro real achado no trace (4.6 e 4.7), com antes e depois: `specs/006-etapa2-multiagente/task-log.md`.
+- Desenho: `docs/desenho-etapa2/index.html` (fonte dos diagramas em `diagrams/`, SVGs gerados por `scripts/diagrams/`). Imagens em `docs/img/`.
+- Avaliação: `docs/avaliacao/` (amostra humana em CSV e a rodada de Reflexion com `gpt-4o-mini`). Relatórios locais em `saida/avaliacao/`.
+- Roteiro do vídeo: `docs/roteiro-video.md`.
+- Relatório (fora do git): `docs/relatorio.md`.
+- Glossário: `docs/glossario.md`.
+- Etapa 1: branch `etapa-1-monolito` (commit `7a43911`), o agente único usado como V1 do item 5.5.
 
-### Parte 1
+## Estado das tarefas (`tasks.md`)
 
-- **A Etapa 1 é atendida dentro do sistema final**, sem agente único intermediário. 1.1: o grafo do topo reproduz os
-  passos atuais (barreiras, roteamento, investigação, registro). 1.2: checkpointer no grafo do topo. 1.3: trimming e
-  filtering num nó do grafo, com o campo `observations` fora do corte. 1.4: classificação abaixo. 1.5: o ReAct da
-  observabilidade. 1.6: observabilidade com e sem `reflect`, comparadas nos 8 cenários (causa correta, passos,
-  tokens, latência); o Plan-and-Execute de Dados é a segunda alternativa.
-- 1.4: o agente da Etapa 1 é uma **Chain com um Router por regra fixa** (`agent/pipeline.py`, passos encadeados com
-  `reduce(or_, stages)` e `RunnableBranch` pela intenção do NLU); só o ramo da investigação tem laço. O sistema
-  multiagente evolui esse agente, e a branch local `etapa-1-monolito` (commit `7a43911`, o fim da Etapa 1) guarda como
-  ele era: é o "antes" do 5.2 e a V1 do 5.5.
-- Checkpointer **no grafo do topo**, com `thread_id = session_id`: `SqliteSaver` (`langgraph-checkpoint-sqlite`) no
-  modo dummy, porque o `MemorySaver` dos notebooks some quando o processo reinicia e a 1.2 pede a conversa de volta;
-  `PostgresSaver` no modo produção, no Postgres do Supabase local. O grafo nasce de uma factory
-  `build_graph(use_checkpointer)`, como o `build_ops_graph` da Aula 6: sem checkpointer para o `langgraph dev`, com
-  ele na execução local e nos testes.
+Marcadas `[x]`: T001 a T066, T068, T069, T076, T078 e T081 a T098. Isso inclui o grafo do topo, a investigação, o consenso, o Testador por A2A em LangGraph e ADK, as pausas humanas, os guardrails, o streaming, o modo produção, a avaliação, o diagnóstico do monólito e o README.
 
-### Parte 2
+Abertas:
 
-- **Agent Router na entrada e Supervisor na investigação** (Aula 7 §7). Depois das barreiras determinísticas, o Router
-  (intenção do NLU com whitelist de fluxos) escolhe entre investigar, registrar causa/fato e post-mortem. Padrão de
-  workflow (2.2): **híbrido**, com roteamento na entrada e hierárquico na investigação.
-- Trade-off da topologia (linha 15 do enunciado): Supervisor custa um ponto único de falha (mitigado pelo
-  checkpointer) e uma chamada de LLM a mais por passo, e ganha controle, auditoria, parada clara e a rubrica 2.1. Swarm
-  tem término difícil de garantir. Blackboard teria um controlador disputando o papel do supervisor. Rede deixa a
-  trajetória difícil de auditar e avaliar. Agente único não tem verificação cruzada (2.5).
-- 2.3: comparação escrita do LangGraph com outros orquestradores pela tabela da Aula 3 §3 (OpenAI Agents SDK, CrewAI,
-  AutoGen, TaskWeaver), pelos critérios do guia da aula: governança e estado persistente (checkpoint, HITL) decidem
-  pelo LangGraph. O Testador em Google ADK (5.6) dá a evidência prática.
-- Investigação, nó a nó:
-  - **Enriquecimento** (sem LLM): vizinhança do serviço afetado no grafo de topologia e o `query_wiki` do assunto.
-  - **Memória** (nó em código, sem LLM): depois do primeiro `Finding` da Observabilidade, consulta o
-    `LongTermMemory` com a linha de log principal desse achado, porque o `query_memory` foi calibrado com ela
-    (calibração D8 em `agent/memory.py`). Os episódios parecidos entram no estado como contexto histórico.
-  - **Despachar**: o Supervisor é um LLM que só despacha, com `llm.bind_tools` sobre os `AgentTool` dos três
-    especialistas (Aula 8 §4) e `parallel_tool_calls=False`. Não investiga, não decide parar e não escreve a
-    análise.
-  - **Executar**: nó próprio (não o `ToolNode` padrão) que roda o `AgentTool`, responde à chamada da ferramenta e grava
-    o `Finding` no estado (`findings`, `round_number`, `new_fact`), dentro do envelope.
-  - **Parada em código (duas arestas condicionais)**:
-    1. **Depois do executor** (nunca antes da resposta da ferramenta, porque uma `tool_call` sem `ToolMessage` faz a
-       API devolver HTTP 400 — problema tratado por `sanitize_dangling_tool_calls` na Aula 5): volta a **Despachar**
-       enquanto houver `new_fact` e `round_number < max_rounds` (8); ao fechar a coleta (sem `new_fact` ou `round_number >= 8`),
-       segue para **Consenso**. Antes do Consenso, um nó em código chama o especialista que ainda não rodou, para os
-       três terem `Finding` e voto.
-    2. **Depois do Testador A2A**: `approved` segue para **Sintetizar**; `rejected` volta para **Despachar** com a
-       lacuna. Na segunda reprovação (`max_tester_rejections = 2`) ou com `round_number >= 8`, o grafo para em
-       `interrupt(payload)` com as hipóteses, o placar do consenso e as lacunas, e pergunta ao engenheiro. Ele dá uma
-       pista (volta a **Despachar** com ela, uma única vez) ou encerra como inconclusivo (**Sintetizar** escreve a
-       análise sem causa afirmada, com as hipóteses e as lacunas).
-       O Testador tem um terceiro resultado, `unverifiable`: as checagens que os dados permitem passaram, mas parte
-       da hipótese não é testável (a ligação causal lida num diff, ou algo fora dos dados). Não conta como
-       reprovação: vai direto ao mesmo `interrupt`, com o que foi checado e o que não foi. Se o engenheiro confirma,
-       **Sintetizar** escreve "causa provável, verificada em parte" e lista as duas partes; se discorda, dá uma pista
-       ou encerra como inconclusivo.
-  - **Consenso** (5.3), **Testador** pelo A2A, **Sintetizar** e **Revisar**: caminho fixo em código. O Testador não é
-    ferramenta do supervisor, para não pular o consenso.
-  - **Sintetizar**: nó próprio com LLM, sem ferramentas e com saída estruturada. Monta a `IncidentAnalysis` a partir
-    dos achados e da causa aprovada pelo Testador, com `suggested_actions` preenchidas pelo `agent/actions.py`, que o
-    `postmortem.py` e o `app/formatting.py` leem. A rubrica 2.1 ("delega e compõe o resultado de volta") é atendida
-    no grafo do supervisor: os `Finding` voltam ao estado dele e são compostos ali. Na Aula 8 §4 o próprio supervisor
-    sintetiza o parecer; aqui a síntese é um nó separado, para o supervisor só despachar e a redação ser conferida
-    por outro nó.
-  - **Revisar**: o `agent/auditor.py` como está (coerência, checagem de fatos, trajetória e `no_writes`) confere
-    a `IncidentAnalysis` contra os achados antes da resposta. Reprovada, volta a Sintetizar uma vez com o motivo;
-    reprovada de novo, a resposta sai marcada como não revisada.
-- Especialistas, cada um com a arquitetura que o problema pede, encapsulados como **`AgentTool`** (Aula 8 §4): a
-  `Task` entra, o `Finding` sai, e o estado interno fica privado (Aula 3 §1.1). O `invoke_isolated` captura qualquer
-  exceção e devolve um `Finding` com `status="failure"`, sem derrubar o grafo. Cada um só tem as ferramentas do seu
-  domínio.
-  - **Observabilidade** (`search_logs`, `search_metrics`): **ReAct com Reflexion**. O ReAct com `ToolNode` e
-    `tools_condition` roda dentro; depois `reflect` critica a leitura com uma `ReflectionCritique` e
-    `should_continue` para em `is_approved or iteration >= max_iterations`, com `max_iterations = 3` (o valor da
-    Aula 2). Motivo: logs e métricas têm ruído e é fácil confundir sintoma com causa.
-  - **Dados** (`query_database_stats`, `query_sql`): **Plan-and-Execute** (Aula 2 §5). Planeja o roteiro de
-    diagnóstico do banco, executa e replaneja se algo surpreende. Sem Reflexion: o replanejamento já é a autocrítica.
-    Quando `estatisticas_banco` está normal (7 dos 8 cenários), o `replanner` encerra em 1 passo (`is_complete=True`),
-    evitando chamadas extras de LLM.
-  - **Código** (`list_deploys`, `compare_versions`): **Chain** (Aula 1, arquitetura #2): deploys na janela, diff do
-    deploy mais próximo do início do sintoma e um LLM que resume.
-- Handoffs: `Task(worker, goal, service, window, current_hypotheses)` e `Finding(worker, status, facts com
-  evidência e fonte, hypothesis: FailureMode | None, confidence, new_fact, suggests_next)`, os dois dentro do envelope
-  da Aula 3 §4.1 (`sender`, `recipient`, `task_id`, `status`, `timestamp`). `max_rounds = 8`, o `max_steps` do
-  supervisor da Aula 8 §4.
-- Verificação cruzada: **testador no estilo TDG** (Aula 3 §5). O LLM transforma a hipótese em checagens falsificáveis
-  e um runner em Python as executa com as ferramentas de leitura.
-- O **Redator do post-mortem** é o template em código que já existe (`agent/postmortem.py`, sem LLM). Só roda com a
-  intenção `generate_report` e só gera arquivo se houver episódio confirmado (`_confirmed_episode` em
-  `agent/integrated_agent.py`).
-- Fontes: **só `dados_dummy`** (cenários, FAISS, `incidentes.db`). Motivo: o enunciado pede "alternativas dummy
-  funcionais para APIs e credenciais" e reprodução "sem dependências ocultas".
-- Estado: tudo o que hoje viaja em `config["configurable"]` (o `TurnContext` de `agent/pipeline.py`) vai para o
-  estado do grafo, que é o que o checkpointer guarda e o que sobrevive a `interrupt` e `resume`.
+- **T067**: completar `projeto.ipynb` (Setup, seção 0 com o índice dos 29 itens, uma seção por parte fechando com a tabela item da rubrica para célula).
+- **T070**: escrever o relatório em `docs/relatorio.md` e gerar o PDF. O rascunho tem 565 linhas e ainda tem marcadores `PREENCHER`.
+- **T071**: roteiro do vídeo. `docs/roteiro-video.md` existe (ainda não versionado), falta o Rafael revisar e a tarefa ser marcada.
+- **T072**: atualizar `diagrams/` e `docs/desenho-etapa2/index.html` se a implementação mudou algum nó, e reembutir os SVGs com `scripts/diagrams/embed_svgs.py`.
+- **T073**: este `HANDOFF.md`.
+- **T074**: rodar o `quickstart.md` do passo 1 ao 8 e corrigir o que falhar.
+- **T075**: conferir a seção 0 do notebook contra a rubrica, os 29 itens com célula e saída.
+- **T077**: fazer o `task_id` do `MessageEnvelope` ligar pedido e resposta em `AgentTool.invoke_isolated`, com o envelope de ida e o de volta.
+- **T079**: alinhar `ROLE_REGISTRY` e `MultiagentState` com `data-model.md` e `contracts/grafo-topo.md` (tirar `unreviewed` e `inconclusive`, acrescentar `pause`).
+- **T080**: registrar em `data-model.md` os tipos `Table` e `Document` e a relação `usesTable` que `agent/multiagent/infra/topology.py` monta, ou tirá-los do código.
 
-### Memória
+## Como rodar e verificar
 
-- Camadas da Aula 3 §4.2 (diagrama `diagrams/memoria-etapa2.excalidraw`): trabalho privada e compartilhada, curto
-  prazo no checkpointer, longo prazo episódica e semântica. Escrever na memória exige confirmação humana e passa pelo
-  auditor; o fato tirado da documentação pelo `query_wiki` é gravado sem humano, com fonte `documentation` e
-  validade de 90 dias.
-- **Memória de longo prazo pronta**: o `LongTermMemory` (`agent/memory.py`) fica como está, com episódios e
-  fatos, o resolvedor e a validade. O enunciado (l.15) pede RAG e memória vetorial "como componentes prontos
-  (ferramentas ou nós), sem reconstruir indexação e recuperação". Muda só o backend do vector store: em memória no
-  modo dummy, Supabase com pgvector no modo produção.
-- **Grafo de topologia dos sistemas** (diagrama `diagrams/grafo-sistemas.excalidraw`), memória semântica sobre os
-  sistemas investigados: montado em memória, em código e sem LLM, a cada início do processo; não grava no
-  `incidentes.db`, que é versionado e lido só para consulta pelo `agent/sql.py`. Vocabulário do catálogo do Backstage:
-  `Group`, `Component`, `Resource`; `ownerOf`, `dependsOn`, `consumesApi`, `hasPart`; mais `FailureMode`
-  `documentedIn` o documento. Fontes:
-  - tabela `servicos` (times, linguagem, banco) e `estatisticas_banco` dos cenários (tabelas e quem usa cada uma);
-  - logs dos cenários, por regex: pedidos-api `consumesApi` pagamentos-api (`POST /pagamentos`) e auth-api
-    (validação de token); pagamentos-api `dependsOn` PagaFácil (`POST /v2/cobrancas`); auth-api `dependsOn`
-    idp.loja.internal (JWKS); pedidos-api e estoque-worker `dependsOn` a fila estoque-reservas;
-  - histórico de incidentes **com `cenario IS NULL`**: as linhas 17 a 24 da tabela `incidentes` trazem a causa exata
-    dos 8 cenários e são o gabarito da avaliação.
-  O Enriquecimento entrega a vizinhança do serviço afetado (até 2 passos). Relação nova vista numa investigação vai no
-  `Finding` e só é gravada como fato pelo caminho de escrita. Base para o relatório: PRAXIS (arXiv 2512.22113), GALA
-  (arXiv 2508.12472), EoG (arXiv 2601.17915) e RCA bancário com grafo de conhecimento (arXiv 2411.13017); só os
-  resumos foram lidos.
+- Instalação, notebook, CLI, interface web, `langgraph dev`, Testador A2A como servidor, modo produção, avaliação e comparação de Reflexion: `README.md`.
+- Validação ponta a ponta em 8 passos: `specs/006-etapa2-multiagente/quickstart.md`.
+- Verificação rápida, sem chave e sem rede: `pytest -q`, `ruff check .` e `ruff format --check .`.
 
-### Parte 3
+## Dependências externas
 
-- A2A: **`a2a-sdk` de verdade** (Aula 4 §1.4). O Testador é um servidor A2A: Agent Card em
-  `/.well-known/agent-card.json` com a skill `verify_hypothesis`, um `AgentExecutor` que chama o grafo do testador e
-  um `TaskStore`. O nó `tester_a2a` (depois do Consenso, fora do Supervisor) é o cliente (`A2ACardResolver`,
-  `create_client`, `send_message`); em caso de empate após o debate, dispara 1 chamada A2A por hipótese empatada. A tarefa segue o
-  ciclo `submitted → working → completed/failed`, e `input-required` quando a hipótese chega sem evidência para
-  checar. Dois modos: por padrão o cliente chama a app Starlette em memória com `httpx.ASGITransport(app=app)` (sem
-  porta, reproduzível); para a demonstração, o mesmo servidor sobe por HTTP com `uvicorn`. Com
-  `a2a-sdk` 1.4.1, a API da Aula 4 funciona como está, o `ASGITransport` funciona, e o `AgentInterface` precisa de
-  `protocol_version="1.0"` para o Card ficar conforme a especificação.
-- ACP: conclusão negativa (não há transação econômica entre agentes internos).
-- 3.3: saída estruturada em Pydantic (`Task`, `Finding`, `IncidentAnalysis`) e streaming do fluxo multiagente sobre o
-  SSE que já existe: `stream_mode="updates"` mostra cada delegação e cada achado, `"messages"` mostra os tokens.
-- 3.4: checkpoint humano com `interrupt(payload)` no nó de autorização e `Command(resume=...)` com aprovar, editar ou
-  rejeitar (Aula 4 §4). Editado, volta ao auditor antes de gravar. O mesmo mecanismo pergunta ao engenheiro quando o
-  Testador reprova pela segunda vez ou devolve `unverifiable`: ele confirma a causa provável, dá uma pista ou
-  encerra como inconclusivo.
-- 3.5, double-texting: **enfileirar**. Mensagem que chega com investigação em andamento no mesmo `thread_id` espera
-  a atual terminar: um `asyncio.Lock` por `thread_id`, como a estratégia `queue` do `MultitaskAgentController` da
-  Aula 5 §1.3, que funciona fora do `langgraph dev`.
-- 3.6: guardrails em camadas (máscara de segredos, moderação, NLU contra injeção e pedido de ação, ferramentas só de
-  leitura na investigação, auditor antes de gravar, parada em código com teto de rodadas) e a análise escrita de
-  autonomia, decepção e responsabilização com evidência do próprio sistema (Aula 5 §3): leitura é autônoma e escrita
-  exige humano; a checagem de fatos do auditor e a trilha do consenso mostram quando um agente afirma o que a evidência
-  não sustenta; cada gravação tem trajetória, trace no LangSmith e quem aprovou.
+- **Supabase local**, só no modo produção: `supabase start` para subir e `supabase stop` para parar. Precisa de Docker e da CLI (`supabase-bin`, AUR). A carga é feita por `scripts/load_supabase.py`.
+- **LangSmith**, região US, plano gratuito com cerca de 5 mil traces por mês. O tracing fica desligado por padrão em todo o projeto. O envio de dataset e experimento exige `--real`, `ENVIAR_LANGSMITH=1`, `LANGSMITH_API_KEY` e confirmação.
+- **Chaves**: só no `.env`, que não vai para o Git. Recriar a partir do `.env.example` (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `LANGSMITH_API_KEY`, `GITHUB_TOKEN` e as variáveis do Supabase). Sem chave, tudo roda em modo `dummy`, com modelos falsos nos testes.
 
-### Parte 4
+## Pendências para o Rafael
 
-- Deploy: **LangGraph Platform com `langgraph dev`**, com um `langgraph.json` apontando para a factory do grafo do
-  topo; dá assistants, threads e runs de verdade. Grátis com uma chave do LangSmith; o servidor é de desenvolvimento, e
-  o relatório diz que é "pronto para implantação". `langgraph up` e o serviço hospedado ficam de fora (licença ou
-  custo). LangServe descartado: descontinuado em 18/11/2024, e o próprio README recomenda a LangGraph Platform.
-- **Fica o LangSmith**, sem Phoenix. A rubrica pede LangSmith.
-- 4.3: **Supabase local com pgvector** (`supabase start`, em Docker, sem conta e sem custo; os dados não saem da
-  máquina). No modo produção, o vector store da memória e o dos documentos usam o Postgres do Supabase com pgvector, e o
-  `PostgresSaver` usa o mesmo banco. No modo dummy, que é o padrão, FAISS e vector store em memória. A CLI do Supabase
-  não está instalada; existe no AUR como `supabase-bin` (3.7.0-1).
-- Avaliação: ampliar o dataset da fase 4 (`agent/evaluation.py`) com especialistas esperados e veredito do testador
-  por cenário, mais casos de barreira e de HITL. Três granularidades (Aula 6 §4): resposta (causa certa), passo (cada
-  `Finding` correto no seu domínio, avaliado isolado, e o testador decidindo certo) e trajetória (`any_order`,
-  `in_order` e `exact_match` sobre os especialistas chamados, sem laço inútil, handoffs válidos, parada certa).
-  Avaliadores heurísticos, LLM-as-judge (fidelidade à evidência) e amostra humana. A rubrica é binária (l.93).
-- 4.6: um erro real achado no trace do LangSmith ao rodar o dataset, corrigido e promovido ao dataset de regressão,
-  com a comparação V1 contra V2 (Aula 6 §4.4). É independente do 5.5.
-
-### Parte 5
-
-- 5.1, padrão de cada mecanismo de coordenação: entrada, **Agent Router** (Aula 7 §1); delegação na investigação,
-  **Supervisor** hierárquico; estado compartilhado, o estado do grafo que o supervisor controla, com checkpointer (não é
-  Blackboard: os especialistas só devolvem `Finding`); divergência entre especialistas, **Consenso** ponderado;
-  verificação cruzada, testador TDG via A2A; escrita na memória, HITL e auditor. Swarm e Contract-Net não entram: os
-  especialistas são fixos por domínio, sem leilão de tarefa nem passagem livre entre agentes.
-- 5.2, parte reconstruída: o passo 5 de `agent/pipeline.py` escolhe o fluxo com `if intent in fixed_items`, um if/else
-  disfarçado de roteador. Ele vira o Agent Router de verdade: saída estruturada, whitelist de rotas e fallback.
-- 5.3, **consenso ponderado** (Aula 7 §6), com os dois nós da aula: `evaluate` (sem LLM) e `debate` (chamada LLM de
-  revisão de voto por especialista, recebendo `{specialist, own_finding, peer_arguments}`, sem re-executar
-  ferramentas nem a Chain de Código). Se a coleta fechou com apenas 1 hipótese (sem divergência), `evaluate` pula o
-  debate e envia direto ao Testador A2A. Havendo divergência, os três especialistas votam: cada `Finding` traz
-  `hypothesis` (um `FailureMode`) e `confidence`, e o placar de cada hipótese é `Σ wᵢ·cᵢ`. O peso é a **autoridade no
-  domínio**: 1.0 quando a hipótese é do domínio do especialista e 0.5 fora dele. Domínios: Dados, `banco_lento` e
-  `pool_conexoes`; Código, `deploy_com_bug` e `configuracao`; Observabilidade, `dependencia_externa`, `rate_limit`,
-  `certificado` e `vazamento_memoria`. Se a margem entre a primeira e a segunda hipótese, no placar normalizado, ficar
-  abaixo de `tolerance = 0.15`, há rodada de debate, até `max_rounds=5` (o valor da Aula 7 §6). Persistindo a
-  divergência, o nó `tester_a2a` envia uma chamada A2A por hipótese empatada e a que passar vence. Pesos, notas e justificativas de cada rodada
-  ficam no estado. Divergência natural nos dados onde um deploy causa sintoma de outro domínio: `pool_esgotado`
-  (deploy reduziu o pool de 20 para 10), `vazamento_memoria` (deploy com cache sem limite) e `env_var_faltando`. O
-  `banco_lento_com_deploy` é o teste da armadilha: o lock do `REINDEX` começa às 15:40:30, antes do deploy das 15:45,
-  e o diff só corrige o texto do e-mail.
-- 5.4: **Instruction Fidelity Auditing** (Aula 8 §1) antes do Registrador, nos dois caminhos de escrita
-  (`record_episode` e `record_fact`): confere se o que vai ser gravado é o que o humano confirmou e o que a evidência
-  sustenta. Em `PASS`, segue ao Registrador; em `FAIL`, a gravação é recusada e o motivo volta ao
-  engenheiro (sem laço). É código novo; o `agent/auditor.py` atual audita a análise e a trajetória da investigação
-  (coerência, checagem de fatos, trajetória e `no_writes`) e é a base dele.
-- 5.5: a versão anterior é o agente da Etapa 1 (`create_agent` com todas as ferramentas), tratado como **monólito**. O
-  diagnóstico segue as três rachaduras da Aula 8 §3 com evidência: ponto único de falha (a falha é injetada fora do
-  `_observation` de `agent/tools.py`, que já transforma exceção de ferramenta em texto; por exemplo, timeout do
-  LLM), acoplamento (um prompt para todos os domínios) e sobrecarga cognitiva (escolha de ferramenta medida no
-  dataset). O redesenho hierárquico é o supervisor com os especialistas em `AgentTool`.
-- 5.6: **pattern-first com o Testador em dois frameworks, LangGraph e Google ADK** (Aula 8 §5). O núcleo (o runner que
-  executa as checagens) é Python puro e igual nas duas versões; muda só o adaptador. Os dois ficam atrás do mesmo
-  servidor A2A, então o supervisor não percebe a troca. Conferido no `google-adk` 2.17.1 do PyPI: tem `AgentTool`,
-  fala com modelo da OpenAI pelo `LiteLlm` (extra `extensions`), tem A2A no extra `a2a` (`a2a-sdk` <2) e pede Python
-  >=3.11.
-
-## Em aberto
-
-- Instalar a CLI do Supabase (`supabase-bin`, AUR) na hora de implementar a 4.3.
-
-## Fora do git
-
-`.env` (recriar com `OPENAI_API_KEY`) e o relatório técnico em `docs/relatorio.*` e PDF, que o `.gitignore` deixa de fora.
+- Revisar o notebook e o relatório.
+- Colar no relatório os prints marcados `PREENCHER` (experimentos e traces do LangSmith, `langgraph dev` com o assistant `incident_agent`, interface web em streaming e com a resposta final). Os links do LangSmith são privados, por isso entram como print.
+- Gerar o PDF do relatório e entregá-lo no Moodle.
+- Gravar o vídeo seguindo `docs/roteiro-video.md` e subir no Google Drive.
+- Fazer o commit do que está solto (`tasks.md` e `docs/roteiro-video.md`) e o push da branch `etapa-2-multiagente`, que ainda não tem upstream. O README cita a branch `etapa-1-monolito`; ela precisa estar no remoto para o link valer.
+- Merge da `etapa-2-multiagente` para a `main`, depois da revisão.

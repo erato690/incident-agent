@@ -429,6 +429,6 @@ célula apontada e saída.
 - A Fatia 1 já escrita em `agent/multiagent/` (contratos, topologia, histórico, `AgentTool`, especialistas,
   9 testes) é o ponto de partida e será conciliada com esta spec pelo `/speckit-converge`.
 - Identificadores do código em inglês, com os termos de `docs/glossario.md`; documentação, texto mostrado ao usuário e dados em português.
-- A versão monolítica fica na branch local `etapa-1-monolito`, que serve de evidência ao diagnóstico do 5.5;
+- A versão monolítica fica na branch `etapa-1-monolito`, que serve de evidência ao diagnóstico do 5.5;
   publicar essa branch é um push e depende de confirmação do Rafael.
 - A CLI do Supabase (`supabase-bin`, AUR) só é necessária para o modo produção.
