@@ -4,8 +4,9 @@ As regras usam o PyTestArch (estilo ArchUnit): o grafo de imports vem do código
 bibliotecas externas incluídas (`exclude_external_libraries=False`), então `import langgraph`
 dentro do domínio aparece como aresta e reprova o teste.
 
-- `domain/`: regras puras; só stdlib, pydantic, contratos, outros módulos do domínio e a lista
-  explícita `DOMAIN_ALLOWED` (helpers do projeto que o domínio já usa).
+- `domain/`: regras puras; só stdlib, pydantic, contratos e outros módulos do domínio. A fonte de
+  dados entra pela porta `LogSource` de `contracts.py`; nada da raiz de `agent/` (kernel
+  compartilhado com a Etapa 1) é importado.
 - `contracts.py`: só stdlib, pydantic e `agent.schemas`.
 - `adapters/<framework>/`: podem importar domínio e contratos, nunca outro framework, salvo as
   arestas de `ALLOWED_ADAPTER_EDGES`, cada uma presa a um módulo: só `a2a/server.py` compõe as duas
@@ -37,7 +38,7 @@ ADAPTERS = f"{MULTI}.adapters"
 
 STDLIB = sorted(sys.stdlib_module_names)
 THIRD_PARTY_OK = ["pydantic"]
-DOMAIN_ALLOWED = [CONTRACTS, f"{TOP}.auditor", f"{TOP}.shop"]
+DOMAIN_ALLOWED = [CONTRACTS]
 CONTRACTS_ALLOWED = [f"{TOP}.schemas"]
 
 FORBIDDEN_FRAMEWORKS = ["langgraph", "google.adk", "a2a", "fastapi", "sqlite3"]

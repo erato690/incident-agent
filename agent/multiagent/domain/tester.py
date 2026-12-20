@@ -9,15 +9,17 @@ from datetime import datetime
 from typing import Any
 
 from agent.multiagent.contracts import (
+    METRICS,
     CheckResult,
     ChecksPlan,
     FailureMode,
     FalsifiableCheck,
+    LogSource,
+    SourceError,
     TesterResult,
     TesterVerdict,
 )
 from agent.multiagent.domain.consensus import DOMAIN_AUTHORITY
-from agent.shop import METRICS, ShopError, ShopSource
 
 # Devolve o diff do serviço (texto) ou None quando não há diff disponível.
 DiffSource = Callable[[str | None], str | None]
@@ -29,7 +31,7 @@ def _result(check: FalsifiableCheck, status: str, evidence: str) -> CheckResult:
     )
 
 
-def _log_contains(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
+def _log_contains(check: FalsifiableCheck, source: LogSource) -> CheckResult:
     """Passa se alguma linha de log do serviço contém o trecho esperado."""
     if not check.target:
         return _result(check, "untestable", "Check without text to search for.")
@@ -42,7 +44,7 @@ def _log_contains(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
     return _result(check, "failed", f"No log line contains '{check.target}'.")
 
 
-def _metric_above(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
+def _metric_above(check: FalsifiableCheck, source: LogSource) -> CheckResult:
     """Passa se o máximo da série da métrica ultrapassa o limiar."""
     if not check.target or check.threshold is None:
         return _result(check, "untestable", "Check without metric or threshold.")
@@ -54,13 +56,13 @@ def _metric_above(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
     return _result(check, status, f"{check.target} max {peak} (threshold {check.threshold}).")
 
 
-def _symptom_start(source: ShopSource) -> str | None:
+def _symptom_start(source: LogSource) -> str | None:
     """Horário do primeiro log de aviso ou erro de qualquer serviço."""
     times = [item["horario"] for item in source.logs(None)["logs"] if item["nivel"] != "INFO"]
     return min(times, key=datetime.fromisoformat) if times else None
 
 
-def _deploy_before_symptom(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
+def _deploy_before_symptom(check: FalsifiableCheck, source: LogSource) -> CheckResult:
     """Passa se existe deploy do serviço anterior ao primeiro sinal de problema."""
     symptom = _symptom_start(source)
     if symptom is None:
@@ -97,7 +99,7 @@ def _table_anomaly(table: dict) -> str | None:
     return None
 
 
-def _anomalous_database(check: FalsifiableCheck, source: ShopSource) -> CheckResult:
+def _anomalous_database(check: FalsifiableCheck, source: LogSource) -> CheckResult:
     """Passa se alguma tabela do serviço está com operação em andamento ou varredura anômala."""
     if not check.service:
         return _result(check, "untestable", "Check without service.")
@@ -111,7 +113,7 @@ def _anomalous_database(check: FalsifiableCheck, source: ShopSource) -> CheckRes
 
 
 def _run_one(
-    check: FalsifiableCheck, source: ShopSource, diff_source: DiffSource | None
+    check: FalsifiableCheck, source: LogSource, diff_source: DiffSource | None
 ) -> CheckResult:
     if check.kind == "log_contains":
         return _log_contains(check, source)
@@ -147,7 +149,7 @@ def _gap(results: list[CheckResult]) -> str | None:
 
 
 def run_checks(
-    plan: ChecksPlan, source: ShopSource, diff_source: DiffSource | None = None
+    plan: ChecksPlan, source: LogSource, diff_source: DiffSource | None = None
 ) -> TesterResult:
     """Executa as checagens do plano sobre `source` e devolve o resultado com o veredito.
 
@@ -158,7 +160,7 @@ def run_checks(
     for check in plan.checks:
         try:
             results.append(_run_one(check, source, diff_source))
-        except ShopError as error:
+        except SourceError as error:
             results.append(_result(check, "untestable", f"Data source failed: {error}"))
     return TesterResult(
         hypothesis=plan.hypothesis,
@@ -221,7 +223,7 @@ def evidence_gate(
 CODE_HYPOTHESES = DOMAIN_AUTHORITY["code"]
 
 
-def _answerable(check: FalsifiableCheck, source: ShopSource, hypothesis: str) -> bool:
+def _answerable(check: FalsifiableCheck, source: LogSource, hypothesis: str) -> bool:
     """Falso só para erro do plano: métrica que não existe, serviço sem banco, ou checagem de
     deploy/diff para uma hipótese que não é de código (um deploy não a confirma nem a refuta)."""
     if check.kind in ("deploy_before_symptom", "diff_contains"):
@@ -233,12 +235,12 @@ def _answerable(check: FalsifiableCheck, source: ShopSource, hypothesis: str) ->
             return False
         try:
             return bool(check.service and source.database_stats(check.service)["tabelas"])
-        except ShopError:
+        except SourceError:
             return True
     return True
 
 
-def prune_plan(plan: ChecksPlan, source: ShopSource) -> tuple[list[FalsifiableCheck], list[str]]:
+def prune_plan(plan: ChecksPlan, source: LogSource) -> tuple[list[FalsifiableCheck], list[str]]:
     """Separa as checagens que os dados podem responder das que o Testador inventou.
 
     Métrica fora do catálogo, `anomalous_database` (só vale para `banco_lento`, e para serviço com
@@ -257,7 +259,7 @@ def prune_plan(plan: ChecksPlan, source: ShopSource) -> tuple[list[FalsifiableCh
 
 
 def run_pruned_checks(
-    plan: ChecksPlan, source: ShopSource, diff_source: DiffSource | None = None
+    plan: ChecksPlan, source: LogSource, diff_source: DiffSource | None = None
 ) -> TesterResult:
     """`run_checks` depois de `prune_plan`; sem checagem restante, não verificável com a lacuna."""
     kept, dropped = prune_plan(plan, source)

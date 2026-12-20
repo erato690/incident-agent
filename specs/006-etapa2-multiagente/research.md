@@ -288,6 +288,10 @@ abertos e decisões que dependem do Rafael.
   sem referência e `__pycache__` velhos.
 - **Motivo**: corrige o que contradiz o princípio pattern-first (regra no domínio, framework e dados como
   camada externa) sem risco para a entrega; a raiz fora das camadas fica como limitação declarada.
+- **Execução**: a porta é `LogSource` (Protocol), com `SourceError` e `METRICS`, em `contracts.py`; o
+  `ShopSource` concreto continua em `agent/shop.py`, no kernel compartilhado, e satisfaz a porta de forma
+  estrutural (`ShopError` herda de `SourceError`). Os helpers de texto do auditor estão em
+  `domain/text.py`.
 
 ## Pontos técnicos resolvidos pelo plano
 

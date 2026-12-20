@@ -23,19 +23,10 @@ from pathlib import Path
 
 import httpx
 
+from agent.multiagent.contracts import METRICS, SourceError
 from agent.settings import get_settings
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "dados_dummy" / "cenarios"
-METRICS = (
-    "requisicoes",
-    "erros_5xx",
-    "latencia_p95",
-    "cpu",
-    "memoria",
-    "reinicios",
-    "conexoes_db",
-    "fila_mensagens",
-)
 # Tags do incident-shop (`git tag` do repositório, em ordem de lançamento por serviço). O
 # JSON gravado só tem os deploys da janela do cenário; daqui sai a versão anterior.
 KNOWN_TAGS = (
@@ -51,7 +42,7 @@ KNOWN_TAGS = (
 )
 
 
-class ShopError(RuntimeError):  # noqa: N818 - nome de domínio em português
+class ShopError(SourceError):  # noqa: N818 - nome de domínio em português
     """Falha ao consultar a loja, com mensagem legível para o modelo."""
 
 

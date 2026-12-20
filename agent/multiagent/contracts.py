@@ -245,6 +245,37 @@ class TesterRequest(BaseModel):
     )
 
 
+METRICS: tuple[str, ...] = (
+    "requisicoes",
+    "erros_5xx",
+    "latencia_p95",
+    "cpu",
+    "memoria",
+    "reinicios",
+    "conexoes_db",
+    "fila_mensagens",
+)
+
+
+class SourceError(RuntimeError):
+    """Fonte de dados indisponível ou consulta rejeitada; o domínio captura este tipo."""
+
+
+class LogSource(Protocol):
+    """Porta de dados do Testador: logs, métricas, deploys e estatísticas de banco por cenário.
+
+    `agent.shop.ShopSource` a satisfaz (estrutural); falhas sobem como `SourceError`.
+    """
+
+    def logs(self, service: str | None, level_name: str | None = None) -> dict: ...
+
+    def metrics(self, service: str | None, metric: str | None = None) -> list[dict]: ...
+
+    def deploys(self, service: str | None = None) -> list[dict]: ...
+
+    def database_stats(self, service: str) -> dict: ...
+
+
 class Tester(Protocol):
     """Interface do Testador: duas implementações reais (LangGraph e Google ADK) e o cliente A2A.
 

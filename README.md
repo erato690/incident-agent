@@ -179,6 +179,8 @@ specs/006-etapa2-multiagente/   spec, plano, contratos, pesquisa e registro de t
 docs/                   desenho, glossário, imagens e avaliação
 ```
 
+O teste de arquitetura (`tests/test_architecture.py`) cobre `agent/multiagent/`: o domínio importa só stdlib, pydantic, contratos e outros módulos do domínio (a fonte de dados entra pela porta `LogSource`), a infra não importa adaptadores e um framework não importa outro. Os módulos da raiz de `agent/` são o kernel compartilhado com a Etapa 1 (memória, auditor, post-mortem, ações, ferramentas, SQL, recuperação, loja), fora das camadas e do teste.
+
 ## Documentos
 
 - Desenho do sistema: `docs/desenho-etapa2/index.html`.

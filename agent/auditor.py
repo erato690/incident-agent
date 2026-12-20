@@ -7,6 +7,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable, RunnableLambda
 
 from agent.labels import FALLACY_LABEL, VERDICT_LABEL, label
+from agent.multiagent.domain.text import normalize, present
 from agent.schemas import (
     Assertion,
     AssertionList,
@@ -78,28 +79,15 @@ _VERSION = re.compile(r"v?\d+(?:\.\d+)+")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 
-_TIME_OF_DAY = re.compile(r"(?<![\d:])(\d{1,2})(?:h|:)(\d{2})(?![\d])")
-
-
-def _normalize(text: str) -> str:
-    """Caixa, vírgula decimal e horário (9h10, 09h10, 9:10 -> 09:10) num formato só."""
-    text = re.sub(r"(?<=\d),(?=\d)", ".", text.casefold())
-    return _TIME_OF_DAY.sub(lambda m: f"{int(m.group(1)):02d}:{m.group(2)}", text)
-
-
 def _source(trajectory: list[TrajectoryStep], message: str = "") -> str:
     """Fonte da verdade: observações das ferramentas e o que o próprio engenheiro escreveu."""
     texts = [p.observation for p in trajectory if p.observation] + [message or ""]
-    return _normalize("\n".join(texts))
-
-
-def _present(pattern: str, source: str) -> bool:
-    return re.search(rf"(?<![\w.]){re.escape(pattern)}(?![\w]|\.\d)", source) is not None
+    return normalize("\n".join(texts))
 
 
 def _status_version(value: str, source: str) -> str:
     service, _, version = value.rpartition("/")
-    if _present(value, source) or (not service and _present(version, source)):
+    if present(value, source) or (not service and present(version, source)):
         return "confirmed"
     if service:
         others = re.search(rf"{re.escape(service)}[/\s:@-]+{_VERSION.pattern}", source)
@@ -140,13 +128,13 @@ def _status_number(value: str, source: str) -> str:
 
 
 def _status(assertion: Assertion, source: str) -> str:
-    value = _normalize(assertion.value.strip())
+    value = normalize(assertion.value.strip())
     if assertion.key == "version":
         return _status_version(value, source)
     if assertion.key == "number":
         return _status_number(value, source)
     if assertion.key in ("time", "table", "service"):
-        return "confirmed" if _present(value, source) else "unverified"
+        return "confirmed" if present(value, source) else "unverified"
     return "unverified"
 
 

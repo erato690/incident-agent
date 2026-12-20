@@ -7,7 +7,7 @@ enxutos entram no pedido para que ele não invente métrica, tabela ou deploy.
 import json
 from typing import Any
 
-from agent.shop import ShopError, ShopSource
+from agent.multiagent.contracts import LogSource, SourceError
 
 CHECK_KINDS = """Check kinds (use exactly these; each runs in Python over the recorded data):
 - log_contains: target = a literal text; passes if any log line of the service contains it
@@ -61,7 +61,7 @@ def system_text(has_diff: bool) -> str:
     return SYSTEM_TEMPLATE.format(kinds=CHECK_KINDS.format(diff_note=note))
 
 
-def describe_data(source: ShopSource, service: str | None) -> str:
+def describe_data(source: LogSource, service: str | None) -> str:
     """Texto com o que a fonte realmente tem: métricas e unidades, tabelas, deploys e logs."""
     metrics = "; ".join(_metric_line(item) for item in source.metrics(service)) or "none"
     tables = _tables(source, service)
@@ -83,12 +83,12 @@ def _metric_line(item: dict[str, Any]) -> str:
     )
 
 
-def _tables(source: ShopSource, service: str | None) -> str:
+def _tables(source: LogSource, service: str | None) -> str:
     if not service:
         return "unknown service"
     try:
         names = [t["tabela"] for t in source.database_stats(service)["tabelas"]]
-    except ShopError:
+    except SourceError:
         names = []
     return ", ".join(names) or "none (the service has no database)"
 
@@ -104,7 +104,7 @@ def human_values(
     service: str | None,
     window: str | None,
     findings: list[dict[str, Any]],
-    source: ShopSource,
+    source: LogSource,
 ) -> dict[str, str]:
     """Valores de `HUMAN_TEMPLATE` para uma hipótese (iguais nas duas implementações)."""
     return {

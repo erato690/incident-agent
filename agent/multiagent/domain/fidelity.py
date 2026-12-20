@@ -3,8 +3,8 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from agent.auditor import _normalize, _present
 from agent.multiagent.contracts import FactEvidence, FidelityAuditorVerdict
+from agent.multiagent.domain.text import normalize, present
 
 _TEXT_FIELDS = ("summary", "fact", "text")
 
@@ -21,7 +21,7 @@ def _proposal_text(proposal: Any) -> str | None:
 
 
 def _same(a: str, b: str) -> bool:
-    return " ".join(_normalize(a).split()) == " ".join(_normalize(b).split())
+    return " ".join(normalize(a).split()) == " ".join(normalize(b).split())
 
 
 def _fail(constraint: str, reason: str) -> FidelityAuditorVerdict:
@@ -44,10 +44,10 @@ def _divergence(proposal: Any, confirmed: Mapping[str, Any]) -> FidelityAuditorV
 
 
 def _has_evidence(fact: str, evidence: Sequence[FactEvidence]) -> bool:
-    wanted = " ".join(_normalize(fact).split())
+    wanted = " ".join(normalize(fact).split())
     for item in evidence:
-        seen = " ".join(_normalize(item.fact).split())
-        if _present(wanted, seen) or _present(seen, wanted):
+        seen = " ".join(normalize(item.fact).split())
+        if present(wanted, seen) or present(seen, wanted):
             return True
     return False
 

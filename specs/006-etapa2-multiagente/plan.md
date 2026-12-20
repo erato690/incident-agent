@@ -87,7 +87,7 @@ agent/
 │   ├── domain/             # núcleo pattern-first, Python puro, sem import de framework
 │   │   ├── consensus.py    # peso de autoridade, placar, margem, vencedora ou empate, has_votes
 │   │   ├── tester.py       # runner das checagens (run_pruned_checks), veredito em código, evidence_gate, pick_result
-│   │   ├── tester_prompt.py # texto do Testador para o LLM, igual nas duas implementações; recebe o objeto da fonte de dados (ShopSource, permitido em DOMAIN_ALLOWED)
+│   │   ├── tester_prompt.py # texto do Testador para o LLM, igual nas duas implementações; recebe a fonte de dados pela porta LogSource de contracts.py
 │   │   ├── stopping.py     # continuar coleta, completar votos, escalar, tetos
 │   │   ├── fidelity.py     # checagens do auditor de fidelidade
 │   │   ├── review.py       # status da causa e regras da análise final
