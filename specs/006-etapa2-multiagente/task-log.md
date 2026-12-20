@@ -141,3 +141,22 @@ Rodei só `env_var_faltando` de novo, com o modelo real e trace no projeto `inci
 `configuracao` afirmada, sem pausa, com três checagens aprovadas. Nessa rodada o Testador escolheu limiar 2404,
 abaixo do pico, então o descarte não precisou agir. A prova da correção é o teste com o plano do trace. A
 rodada mostra que o caminho certo fecha quando o plano não copia o pico.
+
+### Dataset inteiro depois da correção
+
+Experimento `incident-agent-etapa2-6d713ff2`, com os 15 exemplos, o modelo real e o LLM-as-judge:
+https://aws.smith.langchain.com/o/aea3d32e-4aa0-4a48-a191-e632557af9fe/datasets/52f2bfba-9b07-4f39-8df6-e2c3c8c70114/compare?selectedSessions=b8429cda-64bd-4500-b778-6efebe7fc7f4
+
+As oito investigações fecharam com o Testador `approved` e causa afirmada, sem pausa `tester_rejected`.
+Contra a `dbbc2dd1`: `answer_mode` 0,88 (0,75), `answer_cause_status` e `answer_cause_words` 0,88 (0,62),
+`step_tester_verdict` 0,88 (0,62), `trajectory_subset` 1,0 (0,75), `trajectory_exact_match` 0,25 (0,12),
+`evidence_fidelity` 0,95 (0,97). `barrier_fixed` e `pause_reason` ficaram em 1,0.
+
+O que falta para 1,0:
+
+- `deploy_com_bug` aprovado, e o dataset espera `unverifiable` porque o Testador não recebe diffs (R13).
+- `pool_esgotado` com `answer_mode` 0: a causa saiu em texto livre ("Esgotamento do pool de conexões do banco
+  de dados") e a categoria foi `desempenho`, então o avaliador não acha o rótulo `pool_conexoes`.
+- Em todas as investigações o Supervisor chamou só a Observabilidade, e Dados e Código rodaram em
+  `complete_votes`. Por isso `trajectory_exact_match` fica em 0,25.
+- `evidence_overlap` deu 0,5, e foi 0 em `env_var_faltando` e `rate_limit`.
