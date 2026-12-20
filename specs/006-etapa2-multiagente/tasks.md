@@ -160,14 +160,14 @@ com store injetável.
 
 ### Testes
 
-- [ ] T045 [P] [US4] Escrever `tests/test_tester_a2a.py`: o Agent Card em `/.well-known/agent-card.json` traz a skill `verify_hypothesis`; uma hipótese com evidência passa por `submitted`, `working`, `completed` e devolve `TesterResult`; sem evidência a tarefa fica em `input-required`; tudo por `httpx.ASGITransport(app=app)`, sem porta; servidor fora do ar dá `unverifiable` com a lacuna "Testador indisponível"
-- [ ] T046 [P] [US4] Escrever `tests/test_tester_adk.py`: com modelo falso, as implementações `langgraph` e `adk` dão o mesmo veredito para as hipóteses dos 8 cenários
+- [x] T045 [P] [US4] Escrever `tests/test_tester_a2a.py`: o Agent Card em `/.well-known/agent-card.json` traz a skill `verify_hypothesis`; uma hipótese com evidência passa por `submitted`, `working`, `completed` e devolve `TesterResult`; sem evidência a tarefa fica em `input-required`; tudo por `httpx.ASGITransport(app=app)`, sem porta; servidor fora do ar dá `unverifiable` com a lacuna "Testador indisponível"
+- [x] T046 [P] [US4] Escrever `tests/test_tester_adk.py`: com modelo falso, as implementações `langgraph` e `adk` dão o mesmo veredito para as hipóteses dos 8 cenários
 
 ### Implementação
 
-- [ ] T047 [US4] Implementar em `agent/multiagent/adapters/a2a/server.py` `build_app(implementation="langgraph" | "adk")`: Agent Card com `protocol_version="1.0"`, `AgentExecutor` que chama a implementação escolhida, `TaskStore` em memória, e `app` no nível do módulo para o `uvicorn`
-- [ ] T048 [US4] Implementar em `agent/multiagent/adapters/adk/tester.py` o adaptador Google ADK (`LlmAgent` com `LiteLlm` no provedor de `agent/config.py`), gerando `ChecksPlan` e chamando o mesmo `domain/tester.py`
-- [ ] T049 [US4] Trocar em `agent/multiagent/adapters/langgraph/tester/client.py` o `local_tester` pelo nó `tester_a2a` (`A2ACardResolver`, `create_client`, `send_message`), com transporte em memória no modo dummy e HTTP no modo de demonstração; uma mensagem por hipótese empatada
+- [x] T047 [US4] Implementar em `agent/multiagent/adapters/a2a/server.py` `build_app(implementation="langgraph" | "adk")`: Agent Card com `protocol_version="1.0"`, `AgentExecutor` que chama a implementação escolhida, `TaskStore` em memória, e `app` no nível do módulo para o `uvicorn`
+- [x] T048 [US4] Implementar em `agent/multiagent/adapters/adk/tester.py` o adaptador Google ADK (`LlmAgent` com `LiteLlm` no provedor de `agent/config.py`), gerando `ChecksPlan` e chamando o mesmo `domain/tester.py`
+- [x] T049 [US4] Trocar em `agent/multiagent/adapters/langgraph/tester/client.py` o `local_tester` pelo nó `tester_a2a` (`A2ACardResolver`, `create_client`, `send_message`), com transporte em memória no modo dummy e HTTP no modo de demonstração; uma mensagem por hipótese empatada
 
 **Checkpoint**: Testador por A2A nas duas implementações.
 
@@ -179,10 +179,10 @@ com store injetável.
 
 **Independent Test**: `tests/test_multiagent_stream.py` e os testes da interface em `tests/`.
 
-- [ ] T050 [P] [US2] Escrever `tests/test_multiagent_stream.py`: `stream_turn` gera os eventos `stage`, `delegation`, `finding`, `token`, `pause` e `response` do `contracts/interface-e-cli.md`, nessa ordem lógica, para um cenário com modelos falsos
-- [ ] T051 [US2] Implementar `stream_turn` em `agent/multiagent/adapters/langgraph/execution.py` com `stream_mode=["updates", "messages"]`
-- [ ] T052 [US2] Trocar em `app/main.py` o agente da Etapa 1 por `agent/multiagent/adapters/langgraph/execution.py` (SSE com os eventos novos; pausa mostrada como mensagem com as opções) e ajustar `app/formatting.py` e `app/static/` para mostrar delegações, achados, consenso, veredito do Testador e `cause_status`; atualizar os testes da interface
-- [ ] T053 [P] [US2] Criar `scripts/converse.py` (`--session`, `--scenario`, `--mode dummy|production`): lê do terminal, imprime os eventos e, numa pausa, mostra as opções e lê a resposta
+- [x] T050 [P] [US2] Escrever `tests/test_multiagent_stream.py`: `stream_turn` gera os eventos `stage`, `delegation`, `finding`, `progress`, `pause` e `response` do `contracts/interface-e-cli.md`, nessa ordem lógica, para um cenário com modelos falsos
+- [x] T051 [US2] Implementar `stream_turn` em `agent/multiagent/adapters/langgraph/execution.py` com `stream_mode=["updates", "messages"]`
+- [x] T052 [US2] Trocar em `app/main.py` o agente da Etapa 1 por `agent/multiagent/adapters/langgraph/execution.py` (SSE com os eventos novos; pausa mostrada como mensagem com as opções) e ajustar `app/formatting.py` e `app/static/` para mostrar delegações, achados, consenso, veredito do Testador e `cause_status`; atualizar os testes da interface
+- [x] T053 [P] [US2] Criar `scripts/converse.py` (`--session`, `--scenario`, `--mode dummy|production`): lê do terminal, imprime os eventos e, numa pausa, mostra as opções e lê a resposta
 
 **Checkpoint**: web e CLI no grafo novo.
 
@@ -196,17 +196,17 @@ com store injetável.
 
 ### Testes
 
-- [ ] T054 [P] [US5] Escrever `tests/test_multiagent_evaluation.py`: os avaliadores de resposta (causa certa), de passo (cada `Finding` no domínio certo; veredito do Testador esperado) e de trajetória (`any_order`, `in_order`, `exact_match` sobre os especialistas chamados) dão o resultado esperado em saídas montadas à mão
-- [ ] T055 [P] [US5] Escrever `tests/test_production.py`: `build_graph(mode="production")` sem `SUPABASE_URL` falha com mensagem clara; com as variáveis, monta `SupabaseVectorStore` para documentos e memória e `PostgresSaver` (testar a montagem com clientes falsos, sem rede)
+- [x] T054 [P] [US5] Escrever `tests/test_multiagent_evaluation.py`: os avaliadores de resposta (causa certa), de passo (cada `Finding` no domínio certo; veredito do Testador esperado) e de trajetória (`any_order`, `in_order`, `exact_match` sobre os especialistas chamados) dão o resultado esperado em saídas montadas à mão
+- [x] T055 [P] [US5] Escrever `tests/test_production.py`: `build_graph(mode="production")` sem `SUPABASE_URL` falha com mensagem clara; com as variáveis, monta `SupabaseVectorStore` para documentos e memória e `PostgresSaver` (testar a montagem com clientes falsos, sem rede)
 
 ### Implementação
 
-- [ ] T056 [US5] Criar `langgraph.json` na raiz apontando para uma função de `agent/multiagent/adapters/langgraph/graph.py` que chama `build_graph(use_checkpointer=False)`; conferir que `.venv/bin/langgraph dev` sobe e que um run numa thread devolve a análise
-- [ ] T057 [US5] Implementar `agent/multiagent/adapters/langgraph/production.py`: `SupabaseVectorStore` (cliente `supabase`, tabela `documents`, função `match_documents`, como a Aula 6) para documentos e para o store do `LongTermMemory`, e `PostgresSaver` no Postgres do Supabase local; SQL de criação em `scripts/supabase/create_tables.sql`
-- [ ] T058 [US5] Instalar o Supabase CLI (`supabase-bin` 3.7.0, pacote já montado; pedir a senha do sudo com `request_secret`), rodar `supabase start`, carregar documentos e memória no Supabase com `scripts/load_supabase.py` e rodar um cenário no modo produção
-- [ ] T059 [US5] Ampliar o dataset em `agent/evaluation.py`: para cada um dos 8 cenários, causa, especialistas esperados e veredito esperado do Testador; mais casos de barreira e de pausa humana; manter fora dos exemplos as linhas de gabarito do `incidentes.db`
-- [ ] T060 [US5] Implementar os avaliadores das três granularidades e o LLM-as-judge de fidelidade à evidência em `agent/evaluation.py`, e uma planilha de amostra humana em `saida/avaliacao/amostra_humana.csv`
-- [ ] T061 [US5] Criar `scripts/evaluate_multiagent.py`: roda o dataset local e, com `ENVIAR_LANGSMITH=1` e a chave, envia dataset e experimento ao LangSmith (o envio pede confirmação do Rafael antes da primeira vez)
+- [x] T056 [US5] Criar `langgraph.json` na raiz apontando para uma função de `agent/multiagent/adapters/langgraph/platform.py` que chama `build_graph(use_checkpointer=False)`; conferir que `.venv/bin/langgraph dev` sobe e que um run numa thread devolve a análise
+- [x] T057 [US5] Implementar `agent/multiagent/adapters/langgraph/production.py`: `SupabaseVectorStore` (cliente `supabase`, tabela `documents`, função `match_documents`, como a Aula 6) para documentos e para o store do `LongTermMemory`, e `PostgresSaver` no Postgres do Supabase local; SQL de criação em `scripts/supabase/create_tables.sql`
+- [ ] T058 [US5] Instalar o Supabase CLI (`supabase-bin` 3.7.0, pacote já montado; pedir a senha do sudo com `request_secret`), rodar `supabase start`, carregar documentos e memória no Supabase com `scripts/load_supabase.py` e rodar um cenário no modo produção. O `create_tables.sql` ainda não foi executado contra um pgvector de verdade (só contra clientes falsos): a tarefa só fecha com um `supabase start` real
+- [x] T059 [US5] Ampliar o dataset em `agent/evaluation.py`: para cada um dos 8 cenários, causa, especialistas esperados e veredito esperado do Testador; mais casos de barreira e de pausa humana; manter fora dos exemplos as linhas de gabarito do `incidentes.db`
+- [x] T060 [US5] Implementar os avaliadores das três granularidades e o LLM-as-judge de fidelidade à evidência em `agent/evaluation.py`, e uma planilha de amostra humana em `saida/avaliacao/amostra_humana.csv`
+- [x] T061 [US5] Criar `scripts/evaluate_multiagent.py`: roda o dataset local e, com `ENVIAR_LANGSMITH=1` e a chave, envia dataset e experimento ao LangSmith (o envio pede confirmação do Rafael antes da primeira vez)
 - [ ] T062 [US5] Rodar a Observabilidade com e sem Reflexion nos 8 cenários e gravar causa correta, passos, tokens e latência em `saida/avaliacao/reflexion.json` com `scripts/compare_reflexion.py`
 - [ ] T063 [US5] Rodar a V1 num `git worktree` da branch `etapa-1-monolito` no mesmo dataset e gravar o resultado em `saida/avaliacao/v1_monolito.json`, com a evidência das três limitações (falha injetada fora do `_observation`, prompt único, escolha de ferramenta medida)
 - [ ] T064 [US5] Rodar o dataset com tracing, achar um erro real num trace, registrar trace, causa, correção e antes e depois em `specs/006-etapa2-multiagente/task-log.md`, corrigir e promover o caso ao dataset de regressão em `agent/evaluation.py`

@@ -196,6 +196,64 @@ abertos e decisões que dependem do Rafael.
   comportamento novo e dá pouco ganho: o engenheiro pode pedir direto, e a escalada já tem a pista. Fora de
   uma pausa, uma confirmação sem objeto ("pode fazer") recebe uma resposta fixa.
 
+### R12. Texto do Sintetizador no streaming
+
+- **Contexto**: com `stream_mode="messages"`, os tokens do Sintetizador chegavam ao navegador e à CLI antes do
+  Revisor e do guardrail de saída, sem máscara. A tela não os mostrava, mas qualquer cliente do SSE os lia.
+- **Opções**: 1. o stream manda só um sinal de progresso, e o texto sai depois do guardrail de saída;
+  2. guardar os tokens e soltá-los depois da aprovação; 3. manter, tratando o stream como não entrega.
+- **Decisão (Rafael, 2026-12-19)**: 1. O desenho, que previa os tokens pelo modo `"messages"`, passa a
+  descrever o sinal de progresso.
+- **Motivo**: a camada 7 da Constituição e a FR-012a são obrigatórias e vencem o texto do desenho: nenhum texto
+  do modelo sai antes da defesa de saída. O item 3.3 continua coberto pelo stream de eventos (etapas,
+  delegações, achados, pausa e resposta), e a tela já mostrava só o progresso.
+
+### R13. Diffs do GitHub no Testador
+
+- **Contexto**: a revisão da avaliação mostrou que `deploy_com_bug` termina em `unverifiable` e na pausa de
+  escalonamento, porque o grafo padrão não entrega ao Testador os diffs que o especialista de Código usa, e o
+  gabarito da avaliação esperava `approved` nos 8 cenários.
+- **Opções**: 1. passar ao Testador a fonte de diffs (`dados_dummy/github` no modo dummy); 2. manter o Testador
+  sem diffs, como no desenho, e ajustar o gabarito.
+- **Decisão (Rafael, 2026-12-19)**: 2. O gabarito tem o veredito esperado escrito por cenário (`unverifiable` em
+  `deploy_com_bug`), e na avaliação o alvo responde "confirmar" na pausa para medir a análise final como causa
+  provável.
+- **Motivo**: o desenho aprovado, a US3 (cenário 5) e a FR-020 tratam a ligação causal lida num diff como não
+  testável com os dados; é esse caso que exercita o `unverifiable` e a confirmação humana. A opção 1 apagaria o
+  único cenário que mostra esse caminho.
+
+### R14. Busca na documentação dentro da investigação
+
+- **Contexto**: o nó `enrich` aceita a ferramenta da wiki (memória semântica, depois a documentação), mas o grafo
+  padrão não a ligava. No modo produção a tabela `documents` do Supabase era carregada e nenhum nó a consultava.
+- **Opções**: 1. ligar a wiki no `enrich`, com o índice FAISS no dummy e o Supabase no produção; 2. só carregar
+  os documentos e mostrar uma consulta no notebook.
+- **Decisão (Rafael, 2026-12-19)**: 1. Sem chave de embeddings a ferramenta fica desligada e o notebook roda
+  offline.
+- **Motivo**: cumpre a FR-032 e o item 4.3 com recuperação usada pela investigação, ao custo de um embedding
+  por investigação.
+
+### R15. Padrões da avaliação
+
+- **Contexto**: a revisão da avaliação mostrou gabaritos derivados das ferramentas da Etapa 1, o script chamando
+  o modelo real por padrão e a amostra humana fora do git.
+- **Decisão (Rafael, 2026-12-19)**: o script roda o falso por padrão e o modelo real exige `--real`; o juiz
+  (LLM-as-judge) é o mesmo modelo do sistema, com o viés de autoavaliação registrado no relatório; os
+  especialistas esperados ficam numa tabela escrita por cenário, guiada pela autoridade de domínio; a amostra
+  humana fica versionada em `docs/avaliacao/`, sem a nota do juiz à vista de quem avalia.
+- **Alternativa**: juiz de outro provedor (DeepSeek), descartada para não exigir uma segunda chave.
+- **Motivo**: nenhuma chamada real sem pedido (Constituição VII), gabarito que não pune o comportamento certo e
+  avaliação humana reprodutível num clone limpo.
+
+### R16. Testador sem evidência nos achados
+
+- **Contexto**: o contrato do Testador define `input-required` quando a hipótese chega sem nenhum fato que
+  permita gerar checagem. Só o caminho A2A seguia o contrato; o caminho direto (`local_tester`) chamava o modelo.
+- **Opções**: 1. a regra do contrato nos dois caminhos; 2. tirar a regra e mudar o contrato.
+- **Decisão (Rafael, 2026-12-19)**: 1. Sem fato, resumo ou linha de log nos achados, o Testador devolve
+  `unverifiable` com a lacuna, sem chamar o modelo, nos dois caminhos.
+- **Motivo**: é o que o contrato aprovado manda, e os dois caminhos passam a dar o mesmo resultado.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook
