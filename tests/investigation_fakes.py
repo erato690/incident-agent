@@ -198,9 +198,11 @@ def build_graph(
     synth: FakeSynth | None = None,
     checkpointer: Any = None,
     pause_screen: Any = None,
+    tester: Any = None,
 ):
     """Subgrafo de investigação completo com tudo falso e o cenário gravado; `pause_screen` é a
-    triagem do texto da pausa de escalada (None = só o padrão fixo de injeção)."""
+    triagem do texto da pausa de escalada (None = só o padrão fixo de injeção); `tester` é o nó do
+    Testador já construído (None = `build_local_tester`, sem A2A)."""
     tools = specialists.tools()
     return build_investigation_graph(
         enrich=build_enrich_node(TopologyGraph()),
@@ -209,7 +211,7 @@ def build_graph(
         query_memory=build_query_memory_node(memory),
         complete_votes=build_complete_votes_node(tools),
         debate=make_debate_node(debate or FakeDebate({})),
-        tester=build_local_tester(planner, ShopSource.recorded(scenario)),
+        tester=tester or build_local_tester(planner, ShopSource.recorded(scenario)),
         synthesize=build_synthesize_node(synth or FakeSynth()),
         review=build_review_node(auditor=(auditor or FakeAuditor(True)).runnable()),
         escalation_pause=build_escalation_pause(pause_screen),

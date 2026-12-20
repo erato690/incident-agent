@@ -17,6 +17,7 @@ from typing import Any
 from langchain_core.runnables import RunnableLambda
 
 from agent.evaluation_multiagent import SCENARIO_MODES, ClaimCheck, FidelityJudgement
+from agent.multiagent.adapters.langgraph.tester import build_tester_a2a
 from agent.multiagent.contracts import (
     FAILURE_MODES,
     ChecksPlan,
@@ -28,6 +29,7 @@ from agent.multiagent.contracts import (
 )
 from agent.multiagent.domain.consensus import DOMAIN_AUTHORITY
 from agent.schemas import Hypothesis, IncidentAnalysis, TrajectoryStep
+from agent.settings import TesterSettings, get_settings
 from agent.shop import ShopSource
 from tests.entry_fakes import FakeInputGuardrail, FakeRouter, make_graph
 from tests.hitl_fakes import FakeRecorderLLM, new_memory, resolver
@@ -239,11 +241,19 @@ class FakeJudge:
 def investigation_for(scenario: str, prompts: list[str] | None = None):
     """Subgrafo de investigação completo, roteirizado para o cenário. Os prompts que chegam aos
     modelos falsos (Testador e sintetizador) vão para `prompts`."""
+    planner = ScenarioPlanner(scenario, prompts)
+    # O dataset passa pelo A2A em memória como o sistema real, para pegar erro de integração como
+    # o do checkpointer herdado do grafo pai. `url` vazio ignora TESTER__URL do ambiente.
+    settings = get_settings().model_copy(
+        update={"tester": TesterSettings(implementation="langgraph", url=None)}
+    )
+    tester = build_tester_a2a(planner, ShopSource.recorded(scenario), settings=settings)
     return build_graph(
         scenario,
         FakeSpecialists(scripted_findings(scenario)),
         FakeSupervisor(*supervisor_steps(scenario)),
-        ScenarioPlanner(scenario, prompts),
+        planner,
+        tester=tester,
         debate=FakeDebate({}),
         synth=ScenarioSynth(scenario, prompts),  # type: ignore[arg-type]
     )
