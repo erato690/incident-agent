@@ -174,3 +174,21 @@ def test_record_history_window_follows_the_configured_turns() -> None:
         "Engineer: m3",
         "Engineer: m4",
     ]
+
+
+def test_default_investigation_gives_the_data_specialist_query_sql(monkeypatch) -> None:
+    # desenho aprovado: o especialista de Dados tem query_database_stats e query_sql
+    from agent.multiagent.adapters.langgraph import graph as graph_module
+
+    seen: dict = {}
+    original = graph_module.build_specialists_agent_tools
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(graph_module, "build_specialists_agent_tools", spy)
+    build_default_investigation(MagicMock(), settings=_settings())
+    database = seen.get("sql_database")
+    assert database is not None
+    assert "erro" not in database.execute("SELECT COUNT(*) FROM incidentes").casefold()

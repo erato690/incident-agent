@@ -74,6 +74,7 @@ from agent.multiagent.infra.topology import build_topology_graph
 from agent.prompts import build_memory_resolution
 from agent.settings import Settings, get_settings
 from agent.shop import ShopSource
+from agent.sql import SqlDatabase
 
 if TYPE_CHECKING:
     from agent.multiagent.adapters.langgraph.production import ProductionBackends
@@ -276,7 +277,10 @@ def build_default_investigation(
     cfg = settings or get_settings()
     inv = cfg.investigation
     source = ShopSource.recorded(scenario or inv.scenario)
-    tools = build_specialists_agent_tools(llm, source, settings=cfg)
+    # Dados consulta o histórico de incidentes por SQL; o `query_sql` já tira as linhas do gabarito
+    tools = build_specialists_agent_tools(
+        llm, source, settings=cfg, sql_database=SqlDatabase(cfg.paths.database)
+    )
     topology = build_topology_graph(
         cfg.paths.database, cfg.paths.scenarios_dir, cfg.paths.documents_dir
     )
