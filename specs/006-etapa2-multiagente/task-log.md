@@ -89,3 +89,11 @@ O mesmo trace mostrou que o especialista de Dados recebia só `query_database_st
 `query_sql` que o desenho lista para ele (`docs/desenho-etapa2/index.html`, tabela dos especialistas). A
 correção passa `SqlDatabase(cfg.paths.database)` em `build_default_investigation`, com o teste
 `tests/test_multiagent_settings.py::test_default_investigation_gives_the_data_specialist_query_sql`.
+
+## T079: `pause` fora do estado
+
+A T079 pedia "acrescentar `pause`". Nenhum papel do `ROLE_REGISTRY` cita `pause` e nenhum nó gravaria a chave:
+o `HumanPause` vai no payload do `interrupt` e sai em `TurnResponse.pause` (`data-model.md`). Uma chave
+`pause` no `MultiagentState` ficaria sempre vazia, então ela não entrou, e o teste
+`test_role_registry_keys_exist_in_multiagent_state` confere que a chave não existe. O resto da tarefa
+(tirar `unreviewed` e `inconclusive`, `output_keys` dos especialistas como `findings`) está feito.

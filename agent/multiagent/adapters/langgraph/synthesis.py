@@ -172,7 +172,7 @@ def _max_syntheses(state: dict[str, Any]) -> int:
 
 
 def build_review_node(llm: Any = None, auditor: Runnable | None = None) -> Node:
-    """Nó `review`: Auditor como está; grava `audit_review`, `unreviewed` e `analysis.reviewed`."""
+    """Nó `review`: grava `audit_review`; na 2ª reprovação, `analysis.reviewed` vira falso."""
     audit_chain = auditor or build_auditor(llm)
 
     def review(state: dict[str, Any]) -> dict[str, Any]:
@@ -185,7 +185,7 @@ def build_review_node(llm: Any = None, auditor: Runnable | None = None) -> Node:
         final_rejection = not audit.approved and not can_redo_synthesis(
             attempts, max_syntheses=_max_syntheses(state)
         )
-        result: dict[str, Any] = {"audit_review": audit.model_dump(), "unreviewed": final_rejection}
+        result: dict[str, Any] = {"audit_review": audit.model_dump()}
         if final_rejection:
             result["analysis"] = {**state["analysis"], "reviewed": False}
         return result

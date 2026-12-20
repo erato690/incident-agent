@@ -159,13 +159,11 @@ class MultiagentState(TypedDict, total=False):
     human_option: str | None
     used_hint: bool
     pause_note: str | None
-    inconclusive: bool
 
     # Síntese e revisão
     analysis: dict[str, Any] | None
     audit_review: dict[str, Any] | None
     synthesis_attempts: int
-    unreviewed: bool
 
     # Escrita protegida (HITL + Auditor PASS/FAIL) e saída final
     human_owner: str
@@ -242,10 +240,8 @@ PER_INVESTIGATION_RESET: dict[str, Any] = {
     "human_option": None,
     "used_hint": False,
     "pause_note": None,
-    "inconclusive": False,
     "audit_review": None,
     "synthesis_attempts": 0,
-    "unreviewed": False,
 }
 
 

@@ -233,7 +233,7 @@ com store injetável.
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
-- [ ] T072 [P] Atualizar `diagrams/` e `docs/desenho-etapa2/index.html` se a implementação mudou algum nó; reembutir os SVGs com `scripts/diagrams/embed_svgs.py`
+- [x] T072 [P] Atualizar `diagrams/` e `docs/desenho-etapa2/index.html` se a implementação mudou algum nó; reembutir os SVGs com `scripts/diagrams/embed_svgs.py`
 - [ ] T073 [P] Atualizar o `HANDOFF.md` para o estado final (só o estado atual, sem histórico)
 - [x] T074 Rodar o `quickstart.md` do passo 1 ao 8 e corrigir o que falhar
 - [x] T075 Conferir a seção 0 do notebook contra a rubrica: cada um dos 29 itens com célula e saída (SC-001)
@@ -306,10 +306,10 @@ Depois, juntos: T010 domain/consensus.py, T011 domain/tester.py, T012 domain/sto
 ## Phase 11: Convergence
 
 - [x] T076 [US1] No nó `execute` de `agent/multiagent/adapters/langgraph/investigation.py`, montar a `Task` com os argumentos da `tool_call` mais o que vem do estado: `current_hypotheses` (com a lacuna do Testador e a pista humana), `topology_context` e `memory_context`; hoje `AgentTool.as_tool()` em `agent/multiagent/adapters/langgraph/agent_tool.py` só repassa `goal`, `service` e `window`. Teste em `tests/test_multiagent_investigation.py` confere que os quatro chegam ao prompt do especialista per FR-006, FR-020, FR-023, FR-024 (partial)
-- [ ] T077 Fazer o `task_id` do `MessageEnvelope` ligar pedido e resposta: `AgentTool.invoke_isolated` em `agent/multiagent/adapters/langgraph/agent_tool.py` recebe o `task_id` (ou o gera), devolve também o envelope de ida (`supervisor` → especialista, `pending`) e o de volta com o mesmo `task_id`; teste em `tests/test_multiagent_slice1.py` per FR-003 (partial)
+- [x] T077 Fazer o `task_id` do `MessageEnvelope` ligar pedido e resposta: `AgentTool.invoke_isolated` em `agent/multiagent/adapters/langgraph/agent_tool.py` recebe o `task_id` (ou o gera), devolve também o envelope de ida (`supervisor` → especialista, `pending`) e o de volta com o mesmo `task_id`; teste em `tests/test_multiagent_slice1.py` per FR-003 (partial)
 - [x] T078 Levar ao Rafael a decisão sobre o `query_sql` do especialista de Dados (`agent/sql.py`, via `build_tools_by_domain`): hoje ele lê as linhas de `incidentes` com `cenario IS NOT NULL`, que são o gabarito dos 8 cenários. Se ele decidir filtrar, aplicar o filtro (visão ou cláusula fixa `cenario IS NULL`) com teste per Constitution IV, T059 (partial)
-- [ ] T079 Depois da T034, alinhar `ROLE_REGISTRY` em `agent/multiagent/contracts.py` e `MultiagentState` em `agent/multiagent/adapters/langgraph/graph.py` com `data-model.md` e `contracts/grafo-topo.md`: tirar `unreviewed` e `inconclusive`, que repetem `analysis.reviewed` e `analysis.cause_status`; acrescentar `pause`; conferir que cada chave citada em `output_keys` e `shared_memory` existe no estado per FR-003 (partial)
-- [ ] T080 [P] Registrar em `specs/006-etapa2-multiagente/data-model.md` os tipos `Table` e `Document` e a relação `usesTable`, que `agent/multiagent/infra/topology.py` monta e o modelo de dados não lista (ou tirá-los do código) per FR-024 (unrequested)
+- [x] T079 Depois da T034, alinhar `ROLE_REGISTRY` em `agent/multiagent/contracts.py` e `MultiagentState` em `agent/multiagent/adapters/langgraph/graph.py` com `data-model.md` e `contracts/grafo-topo.md`: tirar `unreviewed` e `inconclusive`, que repetem `analysis.reviewed` e `analysis.cause_status`; acrescentar `pause`; conferir que cada chave citada em `output_keys` e `shared_memory` existe no estado per FR-003 (partial)
+- [x] T080 [P] Registrar em `specs/006-etapa2-multiagente/data-model.md` os tipos `Table` e `Document` e a relação `usesTable`, que `agent/multiagent/infra/topology.py` monta e o modelo de dados não lista (ou tirá-los do código) per FR-024 (unrequested)
 
 ---
 

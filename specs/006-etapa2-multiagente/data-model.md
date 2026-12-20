@@ -191,9 +191,20 @@ instruções internas dos prompts.
 `domain/stopping.py`): `round_number` (até 8),
 `tester_rejections` (até 2), `used_hint` (no máximo uma), `synthesis_attempts` (no máximo duas),
 `executed_specialists` (os três antes do consenso). `pause_note` guarda o aviso da pausa humana que
-repete (resposta inválida, texto barrado ou checagem fora do ar); `None` quando não há aviso.
+repete (resposta inválida, texto barrado ou checagem fora do ar); `None` quando não há aviso. O `HumanPause` em curso não fica no estado: vai no payload do
+`interrupt` e sai em `TurnResponse.pause`. Se a análise não passou na revisão, `analysis.reviewed` é falso; a causa afirmada,
+provável ou inconclusiva fica em `analysis.cause_status`.
 
 ## Grafo de topologia
 
-Entidades `Group`, `Component`, `Resource` e `FailureMode`; relações `ownerOf`, `dependsOn`, `consumesApi`,
-`hasPart`, `documentedIn`. Montado sem LLM a cada início; nunca lê `incidentes` com `cenario IS NOT NULL`.
+Entidades `Group`, `Component`, `Resource`, `Table`, `FailureMode` e `Document`; relações `ownerOf`, `dependsOn`,
+`consumesApi`, `hasPart`, `documentedIn` e `usesTable`. Montado sem LLM a cada início; nunca lê `incidentes` com
+`cenario IS NOT NULL`.
+
+| Tipo ou relação | Significado | Quem cria |
+|---|---|---|
+| `Table` | tabela de um banco, com o atributo `database` (nome do banco) | `_load_scenarios`, a partir de `estatisticas_banco.tabelas[].tabela` de cada JSON de cenário |
+| `Document` | arquivo de runbook em `dados/documentos/`, com o nome do arquivo como `id` e `name` | `_load_failure_modes`, um por `FailureMode` cujo arquivo existe (sem a pasta `dados/documentos/`, um por `FailureMode`) |
+| `hasPart` | `Resource` (banco) contém a `Table` | `_load_scenarios` |
+| `usesTable` | o serviço (um `Component` vindo do SQLite) usa a `Table`, com `source="estatisticas_banco"`; só vale para serviços já catalogados, vindos de `estatisticas_banco.tabelas[].servicos` | `_load_scenarios` |
+| `documentedIn` | `FailureMode` documentado pelo `Document` | `_load_failure_modes` |

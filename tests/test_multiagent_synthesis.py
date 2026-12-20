@@ -167,7 +167,7 @@ def test_review_approved_keeps_analysis_reviewed():
     node = build_review_node(auditor=_auditor(_audit(True)))
     result = node(_state(analysis=analysis, synthesis_attempts=1, trajectory=[]))
     assert result["audit_review"]["approved"] is True
-    assert result["unreviewed"] is False
+    assert "unreviewed" not in result
     assert "analysis" not in result  # reviewed segue True (valor da síntese)
     assert route_after_review({**_state(synthesis_attempts=1), **result}) == "end"
 
@@ -177,15 +177,15 @@ def test_review_rejected_once_goes_back_to_synthesize_with_reason():
     state = _state(analysis=_analysis().model_dump(), synthesis_attempts=1, trajectory=[])
     result = node(state)
     assert result["audit_review"]["reasons"] == ["fato sem fonte"]
-    assert result["unreviewed"] is False
+    assert "unreviewed" not in result
     assert route_after_review({**state, **result}) == "synthesize"
 
 
-def test_review_rejected_twice_marks_unreviewed():
+def test_review_rejected_twice_marks_analysis_as_not_reviewed():
     node = build_review_node(auditor=_auditor(_audit(False, ["ainda errado"])))
     state = _state(analysis=_analysis().model_dump(), synthesis_attempts=2, trajectory=[])
     result = node(state)
-    assert result["unreviewed"] is True
+    assert "unreviewed" not in result
     assert result["analysis"]["reviewed"] is False
     assert route_after_review({**state, **result}) == "end"
 
@@ -213,7 +213,7 @@ def test_full_loop_one_redo_then_approved():
             break
     assert state["synthesis_attempts"] == 2
     assert state["analysis"]["summary"] == "Resumo corrigido"
-    assert state["unreviewed"] is False
+    assert state["analysis"]["reviewed"] is True
 
 
 def test_draft_with_status_rules_broken_by_the_model_does_not_crash():

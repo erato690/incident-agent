@@ -166,7 +166,6 @@ def test_reviewer_rejecting_twice_leaves_reviewed_false() -> None:
     result = graph.invoke(initial_state("pedidos-api"))
     assert result["synthesis_attempts"] == 2
     assert result["analysis"]["reviewed"] is False
-    assert result["unreviewed"] is True
 
 
 def test_collection_closing_with_two_specialists_calls_the_third_before_consensus() -> None:
@@ -234,7 +233,14 @@ def test_execute_updates_state_and_answers_every_tool_call() -> None:
     assert update["new_fact"] is True
     assert update["executed_specialists"] == ["data"]
     assert update["findings"][0]["worker"] == "data"
-    assert update["envelopes"][0]["sender"] == "data"
+    request, reply = update["envelopes"]
+    assert (request["sender"], request["recipient"], request["status"]) == (
+        "supervisor",
+        "data",
+        "pending",
+    )
+    assert (reply["sender"], reply["recipient"]) == ("data", "supervisor")
+    assert request["task_id"] == reply["task_id"]
 
 
 def test_enrich_fills_topology_and_wiki_and_resets_counters() -> None:

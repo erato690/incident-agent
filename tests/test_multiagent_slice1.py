@@ -26,6 +26,7 @@ from agent.multiagent import (
     build_topology_graph,
     prepare_history,
 )
+from agent.multiagent.adapters.langgraph.graph import MultiagentState
 from agent.multiagent.infra.topology import DEFAULT_DB_PATH
 from agent.shop import ShopSource
 from agent.sql import SqlDatabase
@@ -110,6 +111,15 @@ def test_authority_weight_and_role_registry():
         assert "shared_memory" in ROLE_REGISTRY[role]
 
 
+def test_role_registry_keys_exist_in_multiagent_state():
+    state_keys = set(MultiagentState.__annotations__)
+    for role, spec in ROLE_REGISTRY.items():
+        for field in ("output_keys", "shared_memory"):
+            assert set(spec[field]) <= state_keys, (role, field)
+    assert {"unreviewed", "inconclusive"}.isdisjoint(state_keys)
+    assert "pause" not in state_keys  # a pausa vai no payload do `interrupt`
+
+
 # --------------------------------------------------------------------------------------
 # Grafo de topologia (sem LLM, sem data leakage de cenario IS NOT NULL)
 # --------------------------------------------------------------------------------------
@@ -187,6 +197,23 @@ def test_history_management_filters_merges_trims_and_preserves_observations():
 # --------------------------------------------------------------------------------------
 
 
+def test_agent_tool_links_request_and_reply_by_task_id():
+    tool = AgentTool(
+        worker="data",
+        tool_name="call_data",
+        description_text="d",
+        executor=lambda task: Finding(worker="data", summary="ok"),
+    )
+    task = Task(worker="data", goal="g")
+    request, reply, _ = tool.invoke_isolated(task, task_id="abc123")
+    assert (request.sender, request.recipient, request.status) == ("supervisor", "data", "pending")
+    assert request.payload["goal"] == "g"
+    assert (reply.sender, reply.recipient, reply.status) == ("data", "supervisor", "done")
+    assert request.task_id == reply.task_id == "abc123"
+    generated, again, _ = tool.invoke_isolated(task)
+    assert generated.task_id == again.task_id != "abc123"
+
+
 def test_agent_tool_isolates_exceptions_and_exposes_clean_schema():
     def _explodes(task: Task) -> Finding:  # noqa: ARG001
         raise TimeoutError("LLM timeout simulado fora de _observacao")
@@ -198,9 +225,11 @@ def test_agent_tool_isolates_exceptions_and_exposes_clean_schema():
         executor=_explodes,
     )
 
-    envelope, finding = failing_tool.invoke_isolated(
+    request, envelope, finding = failing_tool.invoke_isolated(
         Task(worker="observability", goal="Checar logs", service="pedidos-api")
     )
+    assert request.status == "pending"
+    assert request.task_id == envelope.task_id
     assert envelope.status == "error"
     assert finding.status == "failure"
     assert finding.new_fact is False
@@ -421,7 +450,7 @@ def test_build_specialists_agent_tools_integrates_all_three():
     assert set(tools.keys()) == {"observability", "data", "code"}
 
     # Código roda sem LLM em gateway_fora
-    env, found_finding = tools["code"].invoke_isolated(
+    _, env, found_finding = tools["code"].invoke_isolated(
         Task(worker="code", goal="Checar deploys", service="pagamentos-api")
     )
     assert env.status == "done"

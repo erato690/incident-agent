@@ -168,7 +168,6 @@ def build_enrich_node(
             "rejected_hypotheses": [],
             "synthesis_attempts": 0,
             "audit_review": None,
-            "unreviewed": False,
         }
 
     return enrich
@@ -266,9 +265,12 @@ def _task_for(tool: AgentTool, args: dict[str, Any], state: State) -> Any:
     )
 
 
-def _run(tool: AgentTool, args: dict[str, Any], state: State) -> tuple[dict[str, Any], Finding]:
-    envelope, finding = tool.invoke_isolated(_task_for(tool, args, state))
-    return envelope.model_dump(mode="json"), finding
+def _run(
+    tool: AgentTool, args: dict[str, Any], state: State
+) -> tuple[list[dict[str, Any]], Finding]:
+    """Roda o especialista; devolve os envelopes de ida e de volta (mesmo `task_id`) e o achado."""
+    request, reply, finding = tool.invoke_isolated(_task_for(tool, args, state))
+    return [request.model_dump(mode="json"), reply.model_dump(mode="json")], finding
 
 
 def _brief(finding: dict[str, Any]) -> dict[str, Any]:
@@ -277,13 +279,13 @@ def _brief(finding: dict[str, Any]) -> dict[str, Any]:
 
 
 def _collect(
-    runs: list[tuple[dict[str, Any], Finding]], state: State, executed_new: list[str]
+    runs: list[tuple[list[dict[str, Any]], Finding]], state: State, executed_new: list[str]
 ) -> State:
     """Atualização comum de `execute` e `complete_votes` a partir dos especialistas rodados."""
     findings = [finding.model_dump(mode="json") for _, finding in runs]
     executed = [*(state.get("executed_specialists") or []), *executed_new]
     return {
-        "envelopes": [envelope for envelope, _ in runs],
+        "envelopes": [envelope for envelopes, _ in runs for envelope in envelopes],
         "findings": findings,
         "trajectory": [step for _, f in runs for step in _dump_steps(f)],
         "new_fact": any(f.new_fact for _, f in runs),

@@ -2,7 +2,8 @@
 
 Cada especialista (subgrafo compilado com estado privado) é embrulhado por `AgentTool`:
 - `invoke_isolated(tarefa)`: executa em contexto privado, captura qualquer exceção e devolve
-  `(MessageEnvelope, Finding)` com `status="failure"`, sem derrubar o grafo do Supervisor;
+  `(envelope de ida, envelope de volta, Finding)` com o mesmo `task_id` nos dois envelopes; a falha
+  vira `Finding(status="failure")`, sem derrubar o grafo do Supervisor;
 - `as_tool()`: expõe o especialista ao `llm.bind_tools(...)` do Supervisor com argumentos
   estritamente de domínio (metadados do envelope nunca vazam para o LLM).
 """
@@ -54,21 +55,38 @@ class AgentTool:
         task: Task,
         *,
         sender: str = "supervisor",
-    ) -> tuple[MessageEnvelope, Finding]:
-        """Executa o especialista isolado; qualquer exceção vira `Finding(status='failure')`."""
+        task_id: str | None = None,
+    ) -> tuple[MessageEnvelope, MessageEnvelope, Finding]:
+        """Executa o especialista isolado; devolve envelope de ida, de volta e o achado.
+
+        Os dois envelopes compartilham o `task_id` (recebido ou gerado aqui). Qualquer exceção
+        do executor vira `Finding(status='failure')`.
+        """
+        request = MessageEnvelope(
+            sender=sender,
+            recipient=self.worker,
+            status="pending",
+            payload=task.model_dump(mode="json"),
+            **({"task_id": task_id} if task_id else {}),
+        )
+        finding = self._execute_isolated(task)
+        reply = MessageEnvelope(
+            sender=self.worker,
+            recipient=sender,
+            task_id=request.task_id,
+            status="error" if finding.status == "failure" else "done",
+            payload=finding.model_dump(mode="json"),
+        )
+        return request, reply, finding
+
+    def _execute_isolated(self, task: Task) -> Finding:
         try:
             finding = self.executor(task)
             if not isinstance(finding, Finding):
                 finding = Finding.model_validate(finding)
-            envelope = MessageEnvelope(
-                sender=self.worker,
-                recipient=sender,
-                status="error" if finding.status == "failure" else "done",
-                payload=finding.model_dump(mode="json"),
-            )
-            return envelope, finding
+            return finding
         except Exception as error:  # noqa: BLE001 - isolamento explícito do padrão AgentTool
-            failure_finding = Finding(
+            return Finding(
                 worker=self.worker,
                 status="failure",
                 facts=[],
@@ -78,13 +96,6 @@ class AgentTool:
                 summary=f"Especialista '{self.worker}' falhou durante a investigação.",
                 error=f"{type(error).__name__}: {error}",
             )
-            envelope = MessageEnvelope(
-                sender=self.worker,
-                recipient=sender,
-                status="error",
-                payload=failure_finding.model_dump(mode="json"),
-            )
-            return envelope, failure_finding
 
     def build_task(
         self,
@@ -117,8 +128,8 @@ class AgentTool:
             window: str | None = None,
         ) -> str:
             task = self.build_task({"goal": goal, "service": service, "window": window})
-            envelope, _ = self.invoke_isolated(task)
-            return envelope.model_dump_json()
+            _, reply, _ = self.invoke_isolated(task)
+            return reply.model_dump_json()
 
         return StructuredTool.from_function(
             func=_execute_tool,
