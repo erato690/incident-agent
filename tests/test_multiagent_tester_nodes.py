@@ -11,6 +11,7 @@ from agent.multiagent.adapters.langgraph.tester import (
 )
 from agent.multiagent.contracts import ChecksPlan, FalsifiableCheck
 from agent.shop import ShopSource
+from tests.tester_fakes import EVIDENCE
 
 DEPLOY_CHECK = FalsifiableCheck(
     description_text="deploy before symptom", kind="deploy_before_symptom", service="pedidos-api"
@@ -39,14 +40,19 @@ class FakePlanner:
 
 def _state(tied: list[str], **extra: Any) -> dict[str, Any]:
     board = {"winner": None, "tied": tied}
-    return {"consensus": {"scoreboard": board}, "service": "pedidos-api", **extra}
+    return {
+        "consensus": {"scoreboard": board},
+        "service": "pedidos-api",
+        "findings": EVIDENCE,
+        **extra,
+    }
 
 
 def test_adapter_rejects_deploy_hypothesis_when_symptom_precedes_deploy() -> None:
     llm = FakePlanner({"deploy_com_bug": [DEPLOY_CHECK]})
     source = ShopSource.recorded("banco_lento_com_deploy")
     graph = build_tester_graph(llm, source)
-    result = verify_hypothesis(graph, "deploy_com_bug", "pedidos-api")
+    result = verify_hypothesis(graph, "deploy_com_bug", "pedidos-api", findings=EVIDENCE)
     assert result.verdict == "rejected"
     assert result.hypothesis == "deploy_com_bug"
 
@@ -89,7 +95,7 @@ def test_winner_without_tie_is_tested() -> None:
 def test_planner_prompt_lists_real_metrics_tables_and_check_kinds() -> None:
     llm = FakePlanner({"dependencia_externa": [DB_CHECK]})
     graph = build_tester_graph(llm, ShopSource.recorded("gateway_fora"))
-    verify_hypothesis(graph, "dependencia_externa", "pagamentos-api")
+    verify_hypothesis(graph, "dependencia_externa", "pagamentos-api", findings=EVIDENCE)
     prompt = llm.asked[0]
     assert "latencia_p95 (ms: min" in prompt and "max" in prompt
     assert "fila_mensagens" not in prompt.split("Metrics available")[1].split("\n")[0]
@@ -108,6 +114,6 @@ def test_invented_checks_are_dropped_before_running() -> None:
     )
     llm = FakePlanner({"banco_lento": [invented, DB_CHECK]})
     graph = build_tester_graph(llm, ShopSource.recorded("banco_lento_com_deploy"))
-    result = verify_hypothesis(graph, "banco_lento", "pedidos-api")
+    result = verify_hypothesis(graph, "banco_lento", "pedidos-api", findings=EVIDENCE)
     assert result.verdict == "approved"
     assert [c.kind for c in result.checks] == ["anomalous_database"]

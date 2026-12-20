@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -229,6 +229,30 @@ class TesterResult(BaseModel):
         default=None,
         description="O que falhou ou faltou verificar (orienta o Supervisor se reprovado).",
     )
+
+
+class TesterRequest(BaseModel):
+    """Pedido ao Testador: uma hipótese com a evidência dos achados (mensagem do A2A)."""
+
+    hypothesis: FailureMode
+    service: str | None = None
+    window: str | None = None
+    findings: list[dict[str, Any]] = Field(default_factory=list)
+    scenario: str | None = Field(
+        default=None,
+        pattern=r"^[a-z0-9_]+$",
+        description="Cenário da fonte dummy (só nome, sem caminho).",
+    )
+
+
+class Tester(Protocol):
+    """Interface do Testador: duas implementações reais (LangGraph e Google ADK) e o cliente A2A.
+
+    Cada uma recebe a hipótese e devolve o `TesterResult`; o veredito sai sempre do núcleo
+    `domain/tester.py`, nunca do LLM.
+    """
+
+    async def verify(self, request: TesterRequest) -> TesterResult: ...
 
 
 class FidelityAuditorVerdict(BaseModel):

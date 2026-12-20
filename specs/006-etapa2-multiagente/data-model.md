@@ -22,6 +22,10 @@ Funções do núcleo, cada uma com teste próprio:
 | `decide_consensus(scoreboard, round_number)` | `domain/consensus.py` | vencedora se margem ≥ 0.15; debate se abaixo e rodada < 5; empate após 5 |
 | `run_checks(plan, source)` | `domain/tester.py` | roda cada checagem sobre os dados |
 | `derive_verdict(results)` | `domain/tester.py` | alguma falhou: reprovado; todas passaram: aprovado; senão não verificável |
+| `has_evidence(findings)` | `domain/tester.py` | há fato (`facts`), resumo (`summary`) ou linha de log (`main_log_line`) em algum achado |
+| `no_evidence_result(hypothesis)` | `domain/tester.py` | `unverifiable` com a lacuna "sem fato", sem chamar o LLM |
+| `evidence_gate(hypothesis, findings)` | `domain/tester.py` | porta única do Testador: sem evidência, o resultado pronto; senão nada |
+| `run_pruned_checks(plan, source, diff_source)` | `domain/tester.py` | descarta as checagens que os dados não respondem e roda o resto; sem checagem, `unverifiable` |
 | `continue_collection(state)` | `domain/stopping.py` | fato novo e rodada < 8 |
 | `missing_votes(executed)` | `domain/stopping.py` | especialistas que ainda não rodaram |
 | `next_after_tester(verdict, rejections, round_number)` | `domain/stopping.py` | sintetizar, voltar ao Supervisor ou pausar |
@@ -96,6 +100,17 @@ Regras: uma hipótese só, sem debate; margem ≥ 0.15, vence a primeira; abaixo
 - `CheckResult`: `passed`, `failed` ou `untestable`, com a evidência.
 - `TesterResult`: `verdict` derivado em código das checagens: alguma `failed`, `rejected`; todas
   `passed`, `approved`; nenhuma falhou e alguma `untestable`, `unverifiable`. Mais a `gap`.
+
+- `TesterRequest` (contrato): `hypothesis`, `service`, `window`, `findings` (lista de dicionários, os
+  achados já serializados), `scenario` (nome do cenário gravado, só `[a-z0-9_]`). É a mensagem do A2A e
+  a entrada de qualquer implementação.
+- `Tester` (`Protocol`): `async verify(request) -> TesterResult`. Implementam o adaptador LangGraph, o
+  adaptador Google ADK e o cliente A2A.
+- Evidência é ao menos um fato, um resumo ou uma linha de log principal nos achados. Sem ela a hipótese
+  é `unverifiable`, sem chamada ao LLM, com o mesmo resultado no servidor A2A (`input-required`) e na
+  chamada direta.
+- O Testador não recebe o diff do GitHub no grafo padrão: o elo causal que só aparece num diff não é
+  testável e fica `unverifiable` (leva à pausa).
 
 ## Pausa humana
 

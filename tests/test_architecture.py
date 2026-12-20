@@ -7,7 +7,10 @@ dentro do domínio aparece como aresta e reprova o teste.
 - `domain/`: regras puras; só stdlib, pydantic, contratos, outros módulos do domínio e a lista
   explícita `DOMAIN_ALLOWED` (helpers do projeto que o domínio já usa).
 - `contracts.py`: só stdlib, pydantic e `agent.schemas`.
-- `adapters/<framework>/`: podem importar domínio e contratos, nunca outro framework.
+- `adapters/<framework>/`: podem importar domínio e contratos, nunca outro framework, salvo as
+  arestas de `ALLOWED_ADAPTER_EDGES`, cada uma presa a um módulo: só `a2a/server.py` compõe as duas
+  implementações do Testador e só `langgraph/tester/client.py` conversa pelo cliente A2A. O ADK não
+  importa ninguém.
 - `infra/`: acesso a dados; não importa adaptadores.
 
 Fica em `ast` só a regra "todo arquivo pertence a uma camada": ela olha a árvore de arquivos, não
@@ -120,11 +123,36 @@ def _frameworks() -> list[str]:
     return sorted(p.name for p in adapters.iterdir() if p.is_dir() and p.name != "__pycache__")
 
 
+# Único lugar onde um adaptador pode importar outro: quem fala com quem no Testador.
+ALLOWED_ADAPTER_EDGES = {"a2a": {"langgraph", "adk"}, "langgraph": {"a2a"}}
+
+
+def _adapter_modules_except(framework: str, *keep: str) -> list[str]:
+    modules = _modules_in(PACKAGE / "adapters" / framework)
+    return [m for m in modules if m.removeprefix(f"{ROOT.name}.") not in keep]
+
+
+def test_only_the_a2a_server_imports_the_tester_implementations(
+    evaluable: EvaluableArchitecture,
+) -> None:
+    others = [f"{ADAPTERS}.langgraph", f"{ADAPTERS}.adk"]
+    server = "agent.multiagent.adapters.a2a.server"
+    for module in _adapter_modules_except("a2a", server):
+        _never_import(module, others, evaluable)
+
+
+def test_only_the_tester_client_imports_the_a2a_adapter(evaluable: EvaluableArchitecture) -> None:
+    client = "agent.multiagent.adapters.langgraph.tester.client"
+    for module in _adapter_modules_except("langgraph", client):
+        _never_import(module, [f"{ADAPTERS}.a2a"], evaluable)
+
+
 @pytest.mark.parametrize("framework", _frameworks())
 def test_adapter_does_not_import_another_framework(
     framework: str, evaluable: EvaluableArchitecture
 ) -> None:
-    others = [f"{ADAPTERS}.{f}" for f in _frameworks() if f != framework]
+    allowed = ALLOWED_ADAPTER_EDGES.get(framework, set())
+    others = [f"{ADAPTERS}.{f}" for f in _frameworks() if f != framework and f not in allowed]
     if not others:
         pytest.skip("só há um framework em adapters/")
     _never_import(f"{ADAPTERS}.{framework}", others, evaluable)

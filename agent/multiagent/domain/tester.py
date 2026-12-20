@@ -6,10 +6,12 @@ veredito em código: o LLM só propõe as checagens, nunca o resultado.
 
 from collections.abc import Callable
 from datetime import datetime
+from typing import Any
 
 from agent.multiagent.contracts import (
     CheckResult,
     ChecksPlan,
+    FailureMode,
     FalsifiableCheck,
     TesterResult,
     TesterVerdict,
@@ -189,6 +191,31 @@ def no_hypothesis_result(rejected: list[str], previous: TesterResult | None = No
             verdict="rejected", checks=previous.checks, gap=f"{gap} {previous.gap or ''}".strip()
         )
     return TesterResult(verdict="rejected", gap=gap)
+
+
+def has_evidence(findings: list[dict[str, Any]]) -> bool:
+    """Há ao menos um fato, resumo ou linha de log que permita gerar uma checagem."""
+    keys = ("facts", "summary", "main_log_line")
+    return any(finding.get(key) for finding in findings for key in keys)
+
+
+def no_evidence_result(hypothesis: FailureMode | None) -> TesterResult:
+    """Pedido sem evidência: nada a checar, então `unverifiable` com a lacuna explicada."""
+    return TesterResult(
+        hypothesis=hypothesis,
+        verdict="unverifiable",
+        gap="Hipótese sem nenhum fato dos achados para gerar checagens.",
+    )
+
+
+def evidence_gate(
+    hypothesis: FailureMode | None, findings: list[dict[str, Any]]
+) -> TesterResult | None:
+    """Porta única do Testador: sem evidência, o resultado pronto (sem chamar o LLM); senão None.
+
+    Vale nos dois caminhos (servidor A2A e chamada direta), com o mesmo resultado.
+    """
+    return None if has_evidence(findings) else no_evidence_result(hypothesis)
 
 
 CODE_HYPOTHESES = DOMAIN_AUTHORITY["code"]
