@@ -827,3 +827,19 @@ def test_evaluators_run_under_the_installed_langsmith_wrapper() -> None:
     for evaluator in (answer_mode, trajectory_exact_match):
         result = DynamicRunEvaluator(evaluator).evaluate_run(run, example)
         assert result.key == evaluator.__name__ and result.score == 1
+
+
+def test_final_mode_falls_back_to_the_main_cause_when_category_is_free_text() -> None:
+    # com o modelo real a categoria é texto livre; o modo lido é o da causa principal
+    from agent.evaluation_multiagent import _final_mode
+
+    analysis = {
+        "category": "erro",
+        "hypotheses": [
+            {"cause": "banco_lento", "confidence": 0.4},
+            {"cause": "pool_conexoes", "confidence": 0.9},
+        ],
+    }
+    assert _final_mode(analysis, "probable") == "pool_conexoes"
+    assert _final_mode(analysis, "inconclusive") is None
+    assert _final_mode({"category": "erro", "hypotheses": []}, "asserted") is None

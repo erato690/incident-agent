@@ -49,8 +49,9 @@ SCENARIO_MODES: dict[str, str] = {
 # de log ou de métrica, que o cenário gravado responde. `unverifiable` pausa a investigação e o
 # alvo confirma uma vez (causa provável).
 EXPECTED_VERDICTS: dict[str, list[str]] = {
-    # o log do HikariPool ("Connection is not available") responde
-    "pool_esgotado": ["approved"],
+    # o log do HikariPool ("Connection is not available") responde; o deploy que reduziu o pool
+    # de 20 para 10 só aparece no diff, então o nexo causal pode ficar sem teste
+    "pool_esgotado": ["approved", "unverifiable"],
     # lock wait da reindexação nos logs e a operação em andamento nas estatísticas do banco
     "banco_lento_com_deploy": ["approved"],
     # o NullPointerException está nos logs, mas a falta da checagem de cupom nulo só existe no
@@ -61,8 +62,8 @@ EXPECTED_VERDICTS: dict[str, list[str]] = {
     "env_var_faltando": ["approved", "unverifiable"],
     # o log do auth-api traz "certificate has expired"; não há commit, então só o log responde
     "certificado_expirado": ["approved"],
-    # logs de GC alto e OOMKilled (modo de observabilidade, sem checagem de diff)
-    "vazamento_memoria": ["approved"],
+    # logs de GC alto e OOMKilled respondem; o cache sem limite do deploy só aparece no diff
+    "vazamento_memoria": ["approved", "unverifiable"],
     # logs de lentidão, timeout e 502 do PagaFácil; nenhum deploy envolvido
     "gateway_fora": ["approved"],
     # log com 429 e o X-RateLimit-Limit: 100/min do PagaFácil
@@ -199,10 +200,16 @@ def _final_mode(analysis: dict, status: str | None) -> str | None:
 
     Análise inconclusiva (ou ausente) não apresenta causa, então não há modo.
     """
-    category = analysis.get("category")
-    if status == "inconclusive" or category not in FAILURE_MODES:
+    if status == "inconclusive":
         return None
-    return category
+    category = analysis.get("category")
+    if category in FAILURE_MODES:
+        return category
+    # com o modelo real a categoria é texto livre ("erro"); vale a causa principal da análise
+    # (a de maior confiança, como em `main_cause`)
+    main = max(analysis.get("hypotheses") or [{}], key=lambda h: h.get("confidence", 0))
+    cause = main.get("cause")
+    return cause if cause in FAILURE_MODES else None
 
 
 def _finding_view(finding: dict) -> dict:
