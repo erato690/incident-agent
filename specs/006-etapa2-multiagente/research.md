@@ -265,6 +265,30 @@ abertos e decisões que dependem do Rafael.
 - **Motivo**: cobre o que o enunciado pede, sem uma segunda execução com modelo real perto do prazo; o
   redesenho com AgentTool já existe e é a outra metade do item.
 
+### R18. Camadas do domínio e módulos da raiz de `agent/`
+
+- **Contexto**: o Rafael apontou que a estrutura não segue o modelo em camadas que ele quer para o
+  multiagente. `agent/multiagent/` segue o plano (contratos, domínio, infra, adaptadores), mas a raiz de
+  `agent/` tem 21 módulos reaproveitados fora das camadas e do teste de arquitetura, e o domínio importa
+  dois deles: `domain/fidelity.py` usa helpers de `agent/auditor.py`, que carrega LangChain, e
+  `domain/tester.py` e `domain/tester_prompt.py` usam `agent/shop.py`, que é fonte de dados. O
+  `DOMAIN_ALLOWED` da R6 libera os dois.
+- **Opções**:
+  - A. Fechar os dois vazamentos (helpers do auditor no domínio; `ShopSource` como porta em
+    `contracts.py`, com a implementação em `infra/`), tirar `agent.auditor` e `agent.shop` do
+    `DOMAIN_ALLOWED` e documentar a raiz como kernel compartilhado, sem mover os módulos.
+  - B. Mover os 21 módulos inteiros para `infra/`, `adapters/` e `domain/` e estender o teste de
+    arquitetura a todo `agent/` (cerca de 200 imports, notebook rodado de novo).
+  - C. B com cada módulo dividido em regra pura e parte de framework.
+  - D. Só declarar a limitação no relatório.
+- **Recomendação**: A, pelo prazo; o subagente de arquitetura estimou 3 a 5 h para A e 10 a 16 h para B.
+  O Jev não foi consultado (sem `TYPESAFE_API_KEY` na sessão).
+- **Decisão (Rafael, 2026-12-19)**: A. Na mesma rodada, remover as sobras da Etapa 1 que nada referencia:
+  `scripts/rename/`, `scripts/generate_diagrams.py` com as imagens que só ele usa, imagens de `docs/img/`
+  sem referência e `__pycache__` velhos.
+- **Motivo**: corrige o que contradiz o princípio pattern-first (regra no domínio, framework e dados como
+  camada externa) sem risco para a entrega; a raiz fora das camadas fica como limitação declarada.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook
