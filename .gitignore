@@ -24,3 +24,6 @@ docs/*.pdf
 .specify/extensions/
 agentdb.rvf
 agentdb.rvf.idmap.json
+
+# LangGraph Platform (langgraph dev)
+.langgraph_api/

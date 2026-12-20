@@ -6,9 +6,10 @@ import sqlite3
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from langchain_core.messages import BaseMessage, RemoveMessage
+from langchain_core.tools import BaseTool
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import REMOVE_ALL_MESSAGES, add_messages
@@ -59,7 +60,8 @@ from agent.multiagent.adapters.langgraph.synthesis import (
     build_synthesize_node,
     route_after_review,
 )
-from agent.multiagent.adapters.langgraph.tester.client import build_local_tester
+from agent.multiagent.adapters.langgraph.tester.client import build_tester_a2a
+from agent.multiagent.adapters.langgraph.wiki import build_wiki_tool
 from agent.multiagent.adapters.langgraph.writing import (
     build_record_draft_node,
     build_record_pause,
@@ -72,6 +74,9 @@ from agent.multiagent.infra.topology import build_topology_graph
 from agent.prompts import build_memory_resolution
 from agent.settings import Settings, get_settings
 from agent.shop import ShopSource
+
+if TYPE_CHECKING:
+    from agent.multiagent.adapters.langgraph.production import ProductionBackends
 
 RESET = "__reset__"
 
@@ -259,12 +264,14 @@ def build_default_investigation(
     *,
     settings: Settings | None = None,
     pause_screen: PauseScreen | None = None,
+    wiki_tool: BaseTool | None = None,
 ):
     """Subgrafo de investigação sobre o cenário gravado, com o `llm` em todos os papéis.
 
     Cenário, limites de parada, consenso e passos dos especialistas vêm de `settings`
     (None = `get_settings()`); `scenario` sobrescreve o cenário da configuração. A pista na
-    pausa de escalada passa por `pause_screen` (None = só o padrão fixo de injeção).
+    pausa de escalada passa por `pause_screen` (None = só o padrão fixo de injeção). O
+    enriquecimento consulta a documentação por `wiki_tool` (None = sem consulta).
     """
     cfg = settings or get_settings()
     inv = cfg.investigation
@@ -275,6 +282,7 @@ def build_default_investigation(
     )
     enrich = build_enrich_node(
         topology,
+        wiki_tool,
         neighborhood_steps=inv.neighborhood_steps,
         max_rounds=inv.max_rounds,
         max_tester_rejections=inv.max_tester_rejections,
@@ -291,7 +299,7 @@ def build_default_investigation(
         query_memory=build_query_memory_node(memory),
         complete_votes=build_complete_votes_node(tools),
         debate=make_debate_node(llm),
-        tester=build_local_tester(llm, source),
+        tester=build_tester_a2a(llm, source, settings=cfg),
         synthesize=build_synthesize_node(llm),
         review=build_review_node(llm),
         escalation_pause=build_escalation_pause(pause_screen),
@@ -323,11 +331,15 @@ def _sqlite_saver(path: Path | str) -> SqliteSaver:
     return SqliteSaver(sqlite3.connect(file, check_same_thread=False))
 
 
-def _checkpointer(use_checkpointer: bool, mode: str, path: Path | str) -> Any:
+def _checkpointer(
+    use_checkpointer: bool,
+    path: Path | str,
+    production: ProductionBackends | None = None,
+) -> Any:
     if not use_checkpointer:
         return None
-    if mode != "dummy":
-        raise NotImplementedError("checkpointer do modo production (Postgres) ainda não existe")
+    if production is not None:
+        return production.checkpointer
     return _sqlite_saver(path)
 
 
@@ -408,7 +420,7 @@ def _add_record_edges(graph: StateGraph) -> None:
 
 def build_graph(
     use_checkpointer: bool = True,
-    mode: Literal["dummy", "production"] = "dummy",
+    mode: Literal["dummy", "production"] | None = None,
     llm: Any = None,
     *,
     input_guardrail: Any = None,
@@ -429,8 +441,13 @@ def build_graph(
     post-mortem. `use_checkpointer=True` liga o `SqliteSaver` (modo dummy); as dependências
     (guardrails de entrada e saída, Router, moderação, investigação, memória) entram por argumento,
     e o `llm` monta as que faltarem. Os valores que não vêm por argumento (cenário, pastas,
-    teto do histórico, limites da investigação) vêm de `settings` (None = `get_settings()`)."""
+    teto do histórico, limites da investigação) vêm de `settings` (None = `get_settings()`).
+    `mode` None usa o `mode` de `config.yml` (ou da variável MODE). Em production, a `memory`
+    recebida vale no lugar da memória do Supabase; o checkpointer do Postgres vale sempre."""
     cfg = settings or get_settings()
+    production = _production_backends(mode or cfg.mode, use_checkpointer)
+    if production is not None and memory is None:
+        memory = LongTermMemory(production.embeddings, store=production.memory_store)
     guardrail_parts = (input_guardrail, router, output_guardrail, investigation)
     if llm is None and any(part is None for part in guardrail_parts):
         from agent.config import choose_llm
@@ -447,7 +464,12 @@ def build_graph(
         "output_guardrail": output_guardrail or build_output_guardrail(llm),
         "investigation": investigation
         or build_default_investigation(
-            llm, scenario, memory, settings=cfg, pause_screen=pause_screen
+            llm,
+            scenario,
+            memory,
+            settings=cfg,
+            pause_screen=pause_screen,
+            wiki_tool=build_wiki_tool(memory, production),
         ),
         "memory": memory,
         "recorder_llm": model,
@@ -462,8 +484,17 @@ def build_graph(
     _add_paths(graph, parts)
     _add_edges(graph)
     _add_record_edges(graph)
-    return graph.compile(
-        checkpointer=_checkpointer(
-            use_checkpointer, mode, checkpoint_path or cfg.paths.checkpoint_file
-        )
+    saver = _checkpointer(
+        use_checkpointer, checkpoint_path or cfg.paths.checkpoint_file, production
     )
+    return graph.compile(checkpointer=saver)
+
+
+def _production_backends(mode: str, use_checkpointer: bool) -> ProductionBackends | None:
+    """Modo production: Supabase para a memória e `PostgresSaver` no checkpoint (falha clara
+    sem SUPABASE_URL); no dummy, nada, e valem a memória em RAM e o `SqliteSaver`."""
+    if mode != "production":
+        return None
+    from agent.multiagent.adapters.langgraph import production  # fora do caminho dummy
+
+    return production.build_production(use_checkpointer=use_checkpointer)

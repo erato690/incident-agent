@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import (
     AliasChoices,
@@ -165,6 +165,37 @@ class TracingSettings(_Group):
     project: str | None = "incident-agent"
 
 
+class TesterSettings(_Group):
+    """Testador (agente A2A): qual implementação verifica e onde o servidor está.
+
+    `url` é o endereço que o cliente (o nó do grafo) usa; None sobe o servidor em memória, sem
+    porta. `public_url` é o endereço que o servidor anuncia no Agent Card (o a2a-sdk conecta
+    nele); None usa `http://host:port`. `host` e `port` são os do `uvicorn` que serve a app.
+    """
+
+    implementation: Literal["langgraph", "adk"] = "langgraph"
+    url: str | None = None
+    public_url: str | None = None
+    host: str = "127.0.0.1"
+    port: int = Field(default=8001, gt=0, lt=65536)
+
+    @property
+    def announced_url(self) -> str:
+        """Endereço que o Agent Card anuncia."""
+        return self.public_url or f"http://{self.host}:{self.port}"
+
+
+class ProductionSettings(_Group):
+    """Modo produção: nomes das tabelas e funções do Supabase (a URL e as chaves ficam no .env:
+    SUPABASE_URL, SUPABASE_SERVICE_KEY e SUPABASE_DB_URL)."""
+
+    documents_table: str = "documents"
+    documents_query: str = "match_documents"
+    memory_table: str = "memory_documents"
+    memory_query: str = "match_memory_documents"
+    upload_chunk_size: int = Field(default=500, gt=0)
+
+
 class PathsSettings(_Group):
     """Pastas e arquivos; caminho relativo vale a partir da raiz do repositório."""
 
@@ -173,6 +204,7 @@ class PathsSettings(_Group):
     checkpoint_file: Path = Path("saida/checkpoints.sqlite")
     postmortem_dir: Path = Path("saida/postmortem")
     database: Path = Path("dados/incidentes.db")
+    memory_file: Path = Path("dados_dummy/memoria_longo_prazo.json")
     scenarios_dir: Path = Path("dados_dummy/cenarios")
     documents_dir: Path = Path("dados/documentos")
     index_dir: Path = Path("dados/indice_faiss")
@@ -190,6 +222,8 @@ LEGACY_ENV: dict[str, tuple[str, str]] = {
     "LOJA_URL": ("shop", "url"),
     "LANGSMITH_TRACING": ("tracing", "enabled"),
     "LANGSMITH_PROJECT": ("tracing", "project"),
+    "TESTER_A2A_URL": ("tester", "url"),
+    "TESTER_IMPLEMENTATION": ("tester", "implementation"),
 }
 
 
@@ -204,6 +238,7 @@ class Settings(BaseSettings):
         env_ignore_empty=True,
     )
 
+    mode: Literal["dummy", "production"] = "dummy"  # dummy: SQLite e RAM; production: Supabase
     llm: LLMSettings = LLMSettings()
     history: HistorySettings = HistorySettings()
     investigation: InvestigationSettings = InvestigationSettings()
@@ -215,6 +250,8 @@ class Settings(BaseSettings):
     shop: ShopSettings = ShopSettings()
     github: GithubSettings = GithubSettings()
     tracing: TracingSettings = TracingSettings()
+    tester: TesterSettings = TesterSettings()
+    production: ProductionSettings = ProductionSettings()
     paths: PathsSettings = PathsSettings()
 
     # Nomes antigos de variável de ambiente; só recebem o valor e o repassam ao grupo.
@@ -232,6 +269,15 @@ class Settings(BaseSettings):
     )
     legacy_langsmith_project: str | None = Field(
         default=None, validation_alias=AliasChoices("LANGSMITH_PROJECT"), exclude=True, repr=False
+    )
+    legacy_tester_a2a_url: str | None = Field(
+        default=None, validation_alias=AliasChoices("TESTER_A2A_URL"), exclude=True, repr=False
+    )
+    legacy_tester_implementation: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("TESTER_IMPLEMENTATION"),
+        exclude=True,
+        repr=False,
     )
 
     @model_validator(mode="before")
@@ -289,7 +335,7 @@ def _config_path() -> Path:
     return path if path.is_absolute() else ROOT / path
 
 
-def _env_file_path() -> Path | None:
+def env_file_path() -> Path | None:
     raw = os.environ.get(ENV_FILE_ENV_VAR)
     if raw is None:
         return ROOT / ".env"
@@ -299,7 +345,7 @@ def _env_file_path() -> Path | None:
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """Configurações do processo, lidas uma vez (config em INCIDENT_CONFIG ou `config.yml`)."""
-    return load_settings(_config_path(), _env_file_path())
+    return load_settings(_config_path(), env_file_path())
 
 
 def reset_settings_cache() -> None:

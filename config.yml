@@ -2,6 +2,8 @@
 # Prioridade: variável de ambiente > .env > este arquivo > padrão do código.
 # Variáveis de ambiente sobrescrevem com GRUPO__CHAVE, ex.: HISTORY__MAX_TOKENS=6000.
 
+mode: dummy                        # dummy: SQLite e memória em RAM | production: Supabase (a env MODE sobrescreve)
+
 llm:
   provider: openai                 # provedor do chat: openai | deepseek (precisa estar em models)
   temperature: 0.0                 # temperatura do LLM de chat
@@ -86,10 +88,25 @@ tracing:
   enabled: false                   # rastreamento do LangSmith (a seção 5 do notebook liga no envio)
   project: incident-agent          # projeto do LangSmith
 
+tester:                            # Testador por A2A (o nó do grafo é o cliente, o uvicorn é o servidor)
+  implementation: langgraph        # quem verifica a hipótese: langgraph | adk
+  url: null                        # endereço do servidor para o cliente; null = servidor em memória, sem porta
+  public_url: null                 # endereço anunciado no Agent Card; null = http://host:port
+  host: 127.0.0.1                  # interface do uvicorn que serve o Testador
+  port: 8001                       # porta do uvicorn que serve o Testador
+
+production:                        # modo produção (Supabase local); URL e chaves ficam no .env
+  documents_table: documents       # tabela dos runbooks e da documentação (Aula 6)
+  documents_query: match_documents # função de busca por similaridade da tabela de documentos
+  memory_table: memory_documents   # tabela da memória de longo prazo
+  memory_query: match_memory_documents  # função de busca da tabela da memória
+  upload_chunk_size: 500           # linhas por envio ao Supabase
+
 paths:                             # relativos à raiz do repositório
   checkpoint_file: saida/checkpoints.sqlite
   postmortem_dir: saida/postmortem
   database: dados/incidentes.db
+  memory_file: dados_dummy/memoria_longo_prazo.json  # JSON da memória de longo prazo, origem do load_supabase
   scenarios_dir: dados_dummy/cenarios
   documents_dir: dados/documentos
   index_dir: dados/indice_faiss

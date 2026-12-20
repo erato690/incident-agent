@@ -86,7 +86,8 @@ agent/
 │   ├── contracts.py        # Task, Finding, MessageEnvelope, ROLE_REGISTRY (só Pydantic)
 │   ├── domain/             # núcleo pattern-first, Python puro, sem import de framework
 │   │   ├── consensus.py    # peso de autoridade, placar, margem, vencedora ou empate, has_votes
-│   │   ├── tester.py       # runner das checagens, veredito derivado em código, pick_result
+│   │   ├── tester.py       # runner das checagens (run_pruned_checks), veredito em código, evidence_gate, pick_result
+│   │   ├── tester_prompt.py # texto do Testador para o LLM, igual nas duas implementações; recebe o objeto da fonte de dados (ShopSource, permitido em DOMAIN_ALLOWED)
 │   │   ├── stopping.py     # continuar coleta, completar votos, escalar, tetos
 │   │   ├── fidelity.py     # checagens do auditor de fidelidade
 │   │   ├── review.py       # status da causa e regras da análise final
@@ -102,15 +103,17 @@ agent/
 │       │   ├── investigation.py # enriquecimento, memória, dispatch, execute, complete_votes, parada
 │       │   ├── consensus.py    # nós evaluate e debate, chamando domain/consensus.py
 │       │   ├── tester/
-│       │   │   ├── graph.py    # adaptador LangGraph do Testador, chamando domain/tester.py
-│       │   │   └── client.py   # nó tester_a2a, cliente A2A
+│       │   │   ├── graph.py    # adaptador LangGraph do Testador (LangGraphTester), chamando domain/tester.py
+│       │   │   └── client.py   # nós tester_a2a (cliente A2A) e local_tester (chamada direta)
 │       │   ├── synthesis.py    # Sintetizador e Revisor
 │       │   ├── writing.py      # pausa humana, auditor de fidelidade, Registrador, Redator
-│       │   ├── graph.py        # MultiagentState, build_graph(use_checkpointer) e grafo da plataforma
+│       │   ├── graph.py        # MultiagentState, build_graph(use_checkpointer, mode) e subgrafo de investigação
 │       │   ├── execution.py    # stream, fila por thread, conversão para TurnResponse
-│       │   └── production.py   # Supabase e PostgresSaver no modo produção
-│       ├── adk/            # adaptador Google ADK do Testador (tester.py)
-│       └── a2a/            # servidor A2A do Testador (server.py: Agent Card, AgentExecutor, TaskStore)
+│       │   ├── wiki.py         # query_wiki sobre o índice do modo (FAISS local ou documentos do Supabase)
+│       │   ├── platform.py     # platform_graph (langgraph.json) e UnconfiguredChatModel
+│       │   └── production.py   # ProductionBackends, SupabaseStore, DistanceIndex e PostgresSaver
+│       ├── adk/            # adaptador Google ADK do Testador (tester.py: AdkTester)
+│       └── a2a/            # servidor (server.py: Agent Card, AgentExecutor, TaskStore) e cliente (client.py) A2A do Testador
 ├── memory.py, auditor.py, postmortem.py, actions.py, tools.py, moderation.py,
 │   masking.py, sql.py, retrieval.py, evaluation.py, shop.py, github.py, schemas.py   # reaproveitados
 app/main.py                 # chama agent/multiagent/adapters/langgraph/execution.py

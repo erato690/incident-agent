@@ -364,10 +364,14 @@ class LongTermMemory:
 
     @classmethod
     def load(
-        cls, file: Path, embeddings: Embeddings, now: Callable[[], datetime] = datetime.now
+        cls,
+        file: Path,
+        embeddings: Embeddings,
+        now: Callable[[], datetime] = datetime.now,
+        store: VectorStore | None = None,
     ) -> "LongTermMemory":
         """Reinsere (e reembeda) o conteúdo do JSON; arquivo ausente dá memória vazia."""
-        memory = cls(embeddings, file, now)
+        memory = cls(embeddings, file, now, store)
         if not file.exists():
             return memory
         data = json.loads(file.read_text(encoding="utf-8"))

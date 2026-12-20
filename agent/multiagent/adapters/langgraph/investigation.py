@@ -110,6 +110,16 @@ def _guidance(state: State) -> list[str]:
     return lines
 
 
+def _consult_wiki(wiki_tool: BaseTool | None, subject: str, question: str) -> str:
+    """Documentação do assunto; sem ferramenta ou com falha, vazio (o enriquecimento segue)."""
+    if wiki_tool is None:
+        return ""
+    try:
+        return str(wiki_tool.invoke({"subject": subject, "question": question}))
+    except Exception:  # noqa: BLE001 - a wiki é contexto extra, não pode derrubar a investigação
+        return ""
+
+
 # --- enrich (T019) -------------------------------------------------------------------------
 
 
@@ -140,10 +150,7 @@ def build_enrich_node(
 
     def enrich(state: State) -> State:
         service = state.get("service")
-        wiki = ""
-        if wiki_tool is not None and service:
-            question = _message(state)
-            wiki = str(wiki_tool.invoke({"subject": service, "question": question}))
+        wiki = _consult_wiki(wiki_tool, service, _message(state)) if service else ""
         return {
             "topology_context": topology.summarize_neighborhood(service, steps),
             "wiki_context": wiki,
