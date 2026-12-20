@@ -42,7 +42,8 @@ def apply_schema(
     """Roda `create_tables.sql` no Postgres do Supabase e cria as tabelas do checkpointer."""
     connect = connect or connect_postgres
     with connect(db_url) as connection:
-        connection.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
+        # O arquivo tem vários comandos: sem preparar (a conexão prepara tudo, prepare_threshold=0).
+        connection.execute(SCHEMA_FILE.read_text(encoding="utf-8"), prepare=False)
     build_postgres_saver(db_url, connect=connect, saver_cls=saver_cls)
 
 

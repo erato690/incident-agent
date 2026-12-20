@@ -396,7 +396,9 @@ def test_apply_schema_runs_the_sql_and_sets_up_the_checkpointer() -> None:
         def __exit__(self, *_: Any) -> None:
             return None
 
-        def execute(self, sql: str) -> None:
+        def execute(self, sql: str, prepare: bool | None = None) -> None:
+            # vários comandos num arquivo só não podem ir como comando preparado
+            assert prepare is False
             executed.append(sql)
 
     class Saver:
