@@ -133,3 +133,28 @@ def test_project_default_comes_from_settings_without_overwriting(monkeypatch):
     monkeypatch.setenv("LANGSMITH_PROJECT", "outro")
     disable_tracing_by_default()
     assert os.environ["LANGSMITH_PROJECT"] == "outro"
+
+
+def test_async_turns_on_only_inside_block_and_waits(monkeypatch):
+    import asyncio
+
+    waited = []
+    monkeypatch.setattr(tracing, "_wait_for_send", lambda: waited.append(True))
+
+    async def turn():
+        await asyncio.sleep(0)
+        return ls_utils.tracing_is_enabled()
+
+    result, warning = asyncio.run(tracing.with_tracing_async(turn))
+    assert result is True and warning is None and waited == [True]
+    assert not ls_utils.tracing_is_enabled()
+
+
+def test_async_failure_becomes_warning_without_exception():
+    import asyncio
+
+    async def sending():
+        raise ConnectionError("sem rede")
+
+    result, warning = asyncio.run(tracing.with_tracing_async(sending, wait=False))
+    assert result is None and "ConnectionError" in warning
