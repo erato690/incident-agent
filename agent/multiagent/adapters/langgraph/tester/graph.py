@@ -64,7 +64,9 @@ def build_tester_graph(llm: Any, source: ShopSource, diff_source: DiffSource | N
         ["execute_checks", END],
     )
     graph.add_edge("execute_checks", END)
-    return graph.compile()
+    # O Testador é um agente separado, atrás do A2A: não herda o checkpointer do grafo que o
+    # chama (o SqliteSaver do pai não tem métodos assíncronos, e o servidor usa `ainvoke`).
+    return graph.compile(checkpointer=False)
 
 
 def verify_hypothesis(

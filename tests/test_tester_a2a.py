@@ -385,3 +385,35 @@ def test_run_sync_keeps_the_context_variables_in_the_helper_thread() -> None:
         return run_sync(read())
 
     assert asyncio.run(outer()) == "kept"
+
+
+def test_node_inside_a_parent_graph_with_sqlite_checkpointer_still_verifies(tmp_path) -> None:
+    # Erro achado no trace da avaliação real (T064): o grafo do Testador, rodado com `ainvoke`
+    # pelo servidor A2A, herdava o SqliteSaver do grafo pai, que não tem métodos assíncronos;
+    # todas as hipóteses viravam `unverifiable` com "Testador indisponível".
+    import sqlite3
+    from typing import Any as AnyType
+    from typing import TypedDict
+
+    from langgraph.checkpoint.sqlite import SqliteSaver
+    from langgraph.graph import END, START, StateGraph
+
+    class ParentState(TypedDict, total=False):
+        consensus: AnyType
+        findings: AnyType
+        service: AnyType
+        window: AnyType
+        rejected_hypotheses: AnyType
+        tester_verdict: AnyType
+        tester_rejections: AnyType
+
+    llm = FakePlanner({"banco_lento": [DB_CHECK]})
+    parent = StateGraph(ParentState)
+    parent.add_node("tester_a2a", build_tester_a2a(llm, ShopSource.recorded(SCENARIO)))
+    parent.add_edge(START, "tester_a2a")
+    parent.add_edge("tester_a2a", END)
+    saver = SqliteSaver(sqlite3.connect(tmp_path / "c.sqlite", check_same_thread=False))
+    graph = parent.compile(checkpointer=saver)
+    final = graph.invoke(_state(["banco_lento"]), {"configurable": {"thread_id": "t"}})
+    assert "indisponível" not in (final["tester_verdict"].get("gap") or "")
+    assert final["tester_verdict"]["verdict"] == "approved"
