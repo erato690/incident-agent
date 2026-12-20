@@ -97,3 +97,47 @@ o `HumanPause` vai no payload do `interrupt` e sai em `TurnResponse.pause` (`dat
 `pause` no `MultiagentState` ficaria sempre vazia, então ela não entrou, e o teste
 `test_role_registry_keys_exist_in_multiagent_state` confere que a chave não existe. O resto da tarefa
 (tirar `unreviewed` e `inconclusive`, `output_keys` dos especialistas como `findings`) está feito.
+
+## Testador reprovando por limiar igual ao pico
+
+### Como apareceu
+
+No experimento de depois da T064, `env_var_faltando` termina na pausa `tester_rejected` com causa inconclusiva.
+Os logs do `estoque-worker` mostram o `KeyError` de `ESTOQUE_QUEUE_URL` a partir das 16:21:13, depois do deploy
+v1.6.0. A causa certa é `configuracao`.
+
+### O trace
+
+Run raiz `01a29123-95aa-7bfd-b839-8d4f0778fd1e`, no experimento de depois. Observabilidade e Código votam
+`configuracao`, e Dados vota `banco_lento` com estatísticas saudáveis. O consenso fica em `configuracao` com 0,64.
+O plano do Testador tem quatro checagens. Três passam: a linha com `ESTOQUE_QUEUE_URL` no log, `reinicios` acima
+de 0,4 e o deploy antes do sintoma. A quarta é `fila_mensagens > 2405.0`, e o máximo da série é exatamente 2405.0. Ela falha, e uma
+checagem falha basta para reprovar. O Supervisor chama Dados de novo, `banco_lento` também é reprovado, e a
+investigação escala.
+
+### Causa
+
+`metric_above` passa só com o máximo estritamente acima do limiar. O Testador vê o pico nas observações e copiou
+o valor como limiar. Uma checagem assim nunca passa, qualquer que seja a hipótese. O defeito está no plano, e os
+dados não dizem nada contra a hipótese.
+
+### Correção
+
+`prune_plan` descarta, antes de rodar, a checagem `metric_above` cujo limiar é igual ao máximo observado da
+métrica no mesmo serviço e na mesma fonte (`_threshold_not_at_peak` em `agent/multiagent/domain/tester.py`).
+O valor vem dos dados, e não há número fixo. Um limiar acima do pico continua valendo: é uma previsão que os
+dados refutam, e a hipótese continua reprovada. Se todas as checagens caírem, o resultado é `unverifiable`,
+como já era.
+
+Testes em `tests/test_domain_tester.py`: empate descartado, limiar acima do pico mantido e reprovando, limiar
+logo abaixo mantido, plano só com empates não verificável, e
+`test_trace_plan_for_env_var_faltando_approves_configuracao`, que roda o plano do trace sobre a gravação do
+cenário. Sem o descarte o resultado é `rejected`. Com o descarte, ele é `approved`, com três checagens
+aprovadas.
+
+### Rodada com o modelo real
+
+Rodei só `env_var_faltando` de novo, com o modelo real e trace no projeto `incident-agent`. O resultado foi
+`configuracao` afirmada, sem pausa, com três checagens aprovadas. Nessa rodada o Testador escolheu limiar 2404,
+abaixo do pico, então o descarte não precisou agir. A prova da correção é o teste com o plano do trace. A
+rodada mostra que o caminho certo fecha quando o plano não copia o pico.

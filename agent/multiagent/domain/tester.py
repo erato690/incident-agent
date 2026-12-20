@@ -44,14 +44,19 @@ def _log_contains(check: FalsifiableCheck, source: LogSource) -> CheckResult:
     return _result(check, "failed", f"No log line contains '{check.target}'.")
 
 
+def _metric_peak(source: LogSource, service: str | None, metric: str) -> float | None:
+    """Máximo da série da métrica na janela; None quando a série está vazia."""
+    series = source.metrics(service, metric)
+    return max(item["resumo"]["max"] for item in series) if series else None
+
+
 def _metric_above(check: FalsifiableCheck, source: LogSource) -> CheckResult:
     """Passa se o máximo da série da métrica ultrapassa o limiar."""
     if not check.target or check.threshold is None:
         return _result(check, "untestable", "Check without metric or threshold.")
-    series = source.metrics(check.service, check.target)
-    if not series:
+    peak = _metric_peak(source, check.service, check.target)
+    if peak is None:
         return _result(check, "untestable", f"No series for metric '{check.target}'.")
-    peak = max(item["resumo"]["max"] for item in series)
     status = "passed" if peak > check.threshold else "failed"
     return _result(check, status, f"{check.target} max {peak} (threshold {check.threshold}).")
 
@@ -223,13 +228,28 @@ def evidence_gate(
 CODE_HYPOTHESES = DOMAIN_AUTHORITY["code"]
 
 
+def _threshold_not_at_peak(check: FalsifiableCheck, source: LogSource) -> bool:
+    """Falso só se o limiar é igual ao máximo observado; sem série ou com erro, True."""
+    if check.threshold is None:
+        return True
+    try:
+        peak = _metric_peak(source, check.service, check.target or "")
+    except SourceError:
+        return True
+    return peak is None or check.threshold != peak
+
+
 def _answerable(check: FalsifiableCheck, source: LogSource, hypothesis: str) -> bool:
-    """Falso só para erro do plano: métrica que não existe, serviço sem banco, ou checagem de
-    deploy/diff para uma hipótese que não é de código (um deploy não a confirma nem a refuta)."""
+    """Falso só para erro do plano: métrica que não existe, `metric_above` com limiar igual ao
+    máximo observado da métrica no serviço (o plano copiou o pico, e a checagem, que exige máximo
+    estritamente acima, nunca passaria), serviço sem banco, ou checagem de deploy/diff para uma
+    hipótese que não é de código (um deploy não a confirma nem a refuta). Série vazia ou
+    `SourceError` mantém a checagem, para a execução reportar a lacuna. Limiar acima do pico
+    também fica: é previsão que os dados refutam."""
     if check.kind in ("deploy_before_symptom", "diff_contains"):
         return hypothesis in CODE_HYPOTHESES
     if check.kind == "metric_above":
-        return check.target in METRICS
+        return check.target in METRICS and _threshold_not_at_peak(check, source)
     if check.kind == "anomalous_database":
         if hypothesis != "banco_lento":
             return False
@@ -243,7 +263,8 @@ def _answerable(check: FalsifiableCheck, source: LogSource, hypothesis: str) -> 
 def prune_plan(plan: ChecksPlan, source: LogSource) -> tuple[list[FalsifiableCheck], list[str]]:
     """Separa as checagens que os dados podem responder das que o Testador inventou.
 
-    Métrica fora do catálogo, `anomalous_database` (só vale para `banco_lento`, e para serviço com
+    Métrica fora do catálogo, `metric_above` com limiar igual ao máximo observado (nunca
+    passaria), `anomalous_database` (só vale para `banco_lento`, e para serviço com
     tabelas) e checagem de deploy ou diff para hipótese que não é de código não dizem nada sobre
     a hipótese: um banco saudável é o esperado quando o pool da aplicação esgota; descartá-las evita
     reprovar ou deixar não verificável só por erro do plano (um deploy que apenas coincide com o

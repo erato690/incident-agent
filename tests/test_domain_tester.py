@@ -294,3 +294,76 @@ def test_no_hypothesis_keeps_checks_and_gap_of_previous_rejection() -> None:
     assert result.verdict == "rejected"
     assert result.checks == previous.checks
     assert "falhou x" in (result.gap or "") and "pool_conexoes" in (result.gap or "")
+
+
+# --- métrica com limiar no máximo observado (erro do plano) ---------------------------------
+
+
+def _peak(source: ShopSource, service: str, metric: str) -> float:
+    return max(item["resumo"]["max"] for item in source.metrics(service, metric))
+
+
+def _metric(source: ShopSource, offset: float) -> FalsifiableCheck:
+    peak = _peak(source, "pagamentos-api", "latencia_p95")
+    return _check(
+        "metric_above", service="pagamentos-api", target="latencia_p95", threshold=peak + offset
+    )
+
+
+def test_prune_drops_metric_threshold_equal_to_peak(gateway: ShopSource) -> None:
+    degenerate = _metric(gateway, 0)
+    kept, dropped = prune_plan(_plan(degenerate, hypothesis="dependencia_externa"), gateway)
+    assert kept == [] and dropped == [degenerate.description_text]
+
+
+def test_prune_keeps_metric_threshold_above_peak(gateway: ShopSource) -> None:
+    refuting = _metric(gateway, 1)
+    kept, dropped = prune_plan(_plan(refuting, hypothesis="dependencia_externa"), gateway)
+    assert kept == [refuting] and dropped == []
+
+
+def test_metric_threshold_above_peak_still_rejects(gateway: ShopSource) -> None:
+    """Limiar acima do pico é previsão que os dados refutam: continua reprovando."""
+    refuting = _metric(gateway, 1)
+    real = _check("log_contains", service="pagamentos-api", target="HTTP 503")
+    result = run_pruned_checks(_plan(refuting, real, hypothesis="dependencia_externa"), gateway)
+    assert result.verdict == "rejected"
+
+
+def test_prune_keeps_metric_threshold_just_below_peak(gateway: ShopSource) -> None:
+    valid = _metric(gateway, -0.001)
+    kept, dropped = prune_plan(_plan(valid, hypothesis="dependencia_externa"), gateway)
+    assert kept == [valid] and dropped == []
+
+
+def test_pruned_run_with_degenerate_metric_check_still_approves(gateway: ShopSource) -> None:
+    degenerate = _metric(gateway, 0)
+    real = _check("log_contains", service="pagamentos-api", target="HTTP 503")
+    result = run_pruned_checks(_plan(degenerate, real, hypothesis="dependencia_externa"), gateway)
+    assert result.verdict == "approved"
+    assert [c.kind for c in result.checks] == ["log_contains"]
+
+
+def test_pruned_run_with_only_degenerate_checks_is_unverifiable(gateway: ShopSource) -> None:
+    degenerate = _metric(gateway, 0)
+    result = run_pruned_checks(_plan(degenerate, hypothesis="dependencia_externa"), gateway)
+    assert result.verdict == "unverifiable"
+    assert result.checks == []
+    assert degenerate.description_text in (result.gap or "")
+
+
+def test_trace_plan_for_env_var_faltando_approves_configuracao() -> None:
+    """Plano do Testador num trace real: a checagem da fila tinha limiar igual ao máximo (2405.0)
+    e reprovava `configuracao`; descartada como erro do plano, as outras três aprovam."""
+    source = ShopSource.recorded("env_var_faltando")
+    plan = _plan(
+        _check("log_contains", service="estoque-worker", target="ESTOQUE_QUEUE_URL"),
+        _check("metric_above", service="estoque-worker", target="reinicios", threshold=0.4),
+        _check("metric_above", service="estoque-worker", target="fila_mensagens", threshold=2405.0),
+        _check("deploy_before_symptom", service="estoque-worker"),
+        hypothesis="configuracao",
+    )
+    assert run_checks(plan, source).verdict == "rejected"  # sem o descarte
+    result = run_pruned_checks(plan, source)
+    assert result.verdict == "approved"
+    assert [check.status for check in result.checks] == ["passed"] * 3
