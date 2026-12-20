@@ -359,8 +359,9 @@ célula apontada e saída.
   tokens, latência), com a escolha justificada; Plan-and-Execute em Dados é a segunda arquitetura alternativa.
 - **FR-036**: Pelo menos um erro real encontrado num trace ao rodar o dataset MUST ser diagnosticado, corrigido e
   promovido ao dataset de regressão, com a evidência do trace e a comparação antes e depois.
-- **FR-037**: A versão monolítica (branch `etapa-1-monolito`) MUST ser avaliada no mesmo dataset, com as
-  limitações diagnosticadas (ponto único de falha, acoplamento, sobrecarga cognitiva) e evidência de cada uma.
+- **FR-037**: As limitações da versão monolítica (branch `etapa-1-monolito`) MUST ser diagnosticadas por
+  escrito (ponto único de falha, acoplamento, sobrecarga cognitiva), cada uma com a evidência apontada no código
+  dessa branch, ao lado do redesenho hierárquico com AgentTool.
 
 **Entrega (US6)**
 

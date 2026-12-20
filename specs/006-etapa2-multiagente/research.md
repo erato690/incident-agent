@@ -254,6 +254,17 @@ abertos e decisões que dependem do Rafael.
   `unverifiable` com a lacuna, sem chamar o modelo, nos dois caminhos.
 - **Motivo**: é o que o contrato aprovado manda, e os dois caminhos passam a dar o mesmo resultado.
 
+### R17. Evidência do monólito no item 5.5
+
+- **Contexto**: a FR-037 pedia rodar a V1 no mesmo dataset, num `git worktree` da branch `etapa-1-monolito`.
+  O enunciado pede para o item 5.5 as limitações diagnosticadas e o redesenho hierárquico com AgentTool
+  concluído, sem execução da versão anterior.
+- **Opções**: 1. rodar a V1 no worktree nos 8 cenários; 2. diagnóstico escrito com a evidência apontada no
+  código da branch.
+- **Decisão (Rafael, 2026-12-19)**: 2.
+- **Motivo**: cobre o que o enunciado pede, sem uma segunda execução com modelo real perto do prazo; o
+  redesenho com AgentTool já existe e é a outra metade do item.
+
 ## Pontos técnicos resolvidos pelo plano
 
 ### T1. Notebook
