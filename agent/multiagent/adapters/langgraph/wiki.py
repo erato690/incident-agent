@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from dotenv import load_dotenv
 from langchain_core.tools import BaseTool
 
+from agent.actions import build_action_tool
 from agent.memory import LongTermMemory, default_embeddings
 from agent.retrieval import load_index
 from agent.settings import env_file_path, get_settings
@@ -34,12 +35,27 @@ def local_index(folder: Path | None = None) -> Any | None:
     return load_index(folder, default_embeddings())
 
 
+def documents_index(production: ProductionBackends | None = None) -> Any | None:
+    """Índice dos documentos e runbooks: o do Supabase (production) ou o FAISS local (dummy).
+    `None` quando não há índice; a wiki e as ações sugeridas partilham o mesmo."""
+    return production.documents_index if production is not None else local_index()
+
+
 def build_wiki_tool(
-    memory: LongTermMemory | None, production: ProductionBackends | None = None
+    memory: LongTermMemory | None,
+    production: ProductionBackends | None = None,
+    index: Any | None = None,
 ) -> BaseTool | None:
     """`query_wiki` sobre os documentos do Supabase (production) ou do FAISS local (dummy).
-    Sem memória (o fato consultado e gravado mora nela) ou sem índice, `None`."""
+    Sem memória (o fato consultado e gravado mora nela) ou sem índice, `None`. `index` já
+    carregado evita ler o índice outra vez."""
     if memory is None:
         return None
-    index = production.documents_index if production is not None else local_index()
+    index = index if index is not None else documents_index(production)
     return None if index is None else build_wiki_tools(memory, index)[0]
+
+
+def build_action_tool_for(llm: Any, index: Any | None) -> BaseTool | None:
+    """`suggest_action` sobre os runbooks do índice dado; sem índice, `None` e o Sintetizador
+    entrega `suggested_actions` vazio."""
+    return None if index is None else build_action_tool(llm, index)

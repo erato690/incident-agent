@@ -61,7 +61,11 @@ from agent.multiagent.adapters.langgraph.synthesis import (
     route_after_review,
 )
 from agent.multiagent.adapters.langgraph.tester.client import build_tester_a2a
-from agent.multiagent.adapters.langgraph.wiki import build_wiki_tool
+from agent.multiagent.adapters.langgraph.wiki import (
+    build_action_tool_for,
+    build_wiki_tool,
+    documents_index,
+)
 from agent.multiagent.adapters.langgraph.writing import (
     build_record_draft_node,
     build_record_pause,
@@ -266,13 +270,15 @@ def build_default_investigation(
     settings: Settings | None = None,
     pause_screen: PauseScreen | None = None,
     wiki_tool: BaseTool | None = None,
+    action_tool: BaseTool | None = None,
 ):
     """Subgrafo de investigação sobre o cenário gravado, com o `llm` em todos os papéis.
 
     Cenário, limites de parada, consenso e passos dos especialistas vêm de `settings`
     (None = `get_settings()`); `scenario` sobrescreve o cenário da configuração. A pista na
     pausa de escalada passa por `pause_screen` (None = só o padrão fixo de injeção). O
-    enriquecimento consulta a documentação por `wiki_tool` (None = sem consulta).
+    enriquecimento consulta a documentação por `wiki_tool` (None = sem consulta); o Sintetizador
+    monta as `suggested_actions` por `action_tool` (None = sem ações sugeridas).
     """
     cfg = settings or get_settings()
     inv = cfg.investigation
@@ -304,7 +310,7 @@ def build_default_investigation(
         complete_votes=build_complete_votes_node(tools),
         debate=make_debate_node(llm),
         tester=build_tester_a2a(llm, source, settings=cfg),
-        synthesize=build_synthesize_node(llm),
+        synthesize=build_synthesize_node(llm, action_tool),
         review=build_review_node(llm),
         escalation_pause=build_escalation_pause(pause_screen),
     )
@@ -473,7 +479,7 @@ def build_graph(
             memory,
             settings=cfg,
             pause_screen=pause_screen,
-            wiki_tool=build_wiki_tool(memory, production),
+            **_document_tools(llm, memory, production),
         ),
         "memory": memory,
         "recorder_llm": model,
@@ -492,6 +498,18 @@ def build_graph(
         use_checkpointer, checkpoint_path or cfg.paths.checkpoint_file, production
     )
     return graph.compile(checkpointer=saver)
+
+
+def _document_tools(
+    llm: Any, memory: LongTermMemory | None, production: ProductionBackends | None
+) -> dict[str, BaseTool | None]:
+    """Ferramentas sobre o índice de documentos, carregado uma vez: `query_wiki` no
+    enriquecimento e `suggest_action` (runbooks) no Sintetizador, como no desenho aprovado."""
+    index = documents_index(production)
+    return {
+        "wiki_tool": build_wiki_tool(memory, production, index),
+        "action_tool": build_action_tool_for(llm, index),
+    }
 
 
 def _production_backends(mode: str, use_checkpointer: bool) -> ProductionBackends | None:

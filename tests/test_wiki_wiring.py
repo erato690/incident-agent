@@ -3,6 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from langchain_core.documents import Document
@@ -113,7 +114,7 @@ def test_build_graph_passes_the_wiki_tool_to_the_investigation(
     memory, local_index, monkeypatch
 ) -> None:
     seen = _capture_investigation(monkeypatch)
-    make_graph(investigation=None, llm=RunnableLambda(lambda _: None), memory=memory)
+    make_graph(investigation=None, llm=MagicMock(), memory=memory)
     assert seen["wiki_tool"] is not None and seen["wiki_tool"].name == "query_wiki"
 
 
