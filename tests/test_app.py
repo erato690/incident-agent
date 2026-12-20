@@ -113,7 +113,7 @@ def test_app_without_key_shows_warning():
 
     from app.main import create_app
 
-    client = TestClient(create_app(get_agent=lambda: None, key_configured=lambda: False))
+    client = TestClient(create_app(get_runner=lambda scenario: None, key_configured=lambda: False))
     session = client.post("/api/sessoes", json={"scenario": "rate_limit"}).json()
     response = client.post(f"/api/sessoes/{session['id']}/mensagens", json={"text": "oi"})
     assert response.status_code == 503 and "OPENAI_API_KEY" in response.json()["detail"]

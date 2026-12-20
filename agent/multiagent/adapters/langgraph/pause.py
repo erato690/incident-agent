@@ -13,8 +13,13 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from agent.masking import mask
+from agent.multiagent.adapters.langgraph.streaming import mask_data
 from agent.multiagent.contracts import HumanPause, HumanResponse, InputGuardrailVerdict
-from agent.multiagent.domain.guardrails import input_fixed_category, matches_injection
+from agent.multiagent.domain.guardrails import (
+    input_fixed_category,
+    leaks_instructions,
+    matches_injection,
+)
 from agent.multiagent.domain.stopping import MAX_ROUNDS
 
 logger = logging.getLogger(__name__)
@@ -181,3 +186,14 @@ def render_pause(pause: dict[str, Any] | HumanPause) -> str:
         body = _escalation_lines(model.proposal)
     options = [f"- {OPTION_HELP[option]}" for option in model.options]
     return "\n".join([head, *body, "", "Como responder:", *options])
+
+
+def safe_pause(pause: dict[str, Any]) -> dict[str, Any]:
+    """A pausa que vai ao cliente: textos mascarados e, se algum trecho traz as instruções
+    internas, a proposta esvazia (motivo e opções ficam, e o engenheiro ainda responde).
+
+    A checagem é só determinística, sem chamar modelo (FR-012a)."""
+    masked = mask_data(pause)
+    if leaks_instructions(render_pause(masked)):
+        return {**masked, "proposal": {}}
+    return masked

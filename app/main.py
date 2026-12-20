@@ -1,11 +1,10 @@
 """Interface web própria: FastAPI serve o front estático (app/static) e a API do chat.
 
-A API chama o mesmo agente integrado (`agent/integrated_agent.py`), uma sessão por incidente.
-Os passos
-do turno ("masking", "understanding", "investigating", "auditing") chegam por SSE a partir dos
-callbacks do LangChain: um handler entra em todas as execuções do turno por
-`register_configure_hook`,
-sem mudar o agente. Rodar: `uvicorn app.main:app --host 127.0.0.1 --port 8501`."""
+A API chama o grafo multiagente (`agent/multiagent/adapters/langgraph/execution.py`): cada
+sessão é uma `thread_id` do checkpointer e cada cenário tem o seu grafo. Os eventos do turno
+(etapas, delegações, achados, andamento da escrita, pausa humana) chegam ao front por SSE, direto do
+`stream_turn`. A pausa humana é uma mensagem do sistema com as opções; a próxima mensagem da
+sessão é a resposta dela. Rodar: `uvicorn app.main:app --host 127.0.0.1 --port 8501`."""
 
 import asyncio
 import json
@@ -13,7 +12,6 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -22,24 +20,27 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from langchain_core.callbacks import BaseCallbackHandler
-from langchain_core.tracers.context import register_configure_hook
 from pydantic import BaseModel, Field, field_validator
 
-from agent.conversation import open_session as open_local_session
 from agent.schemas import Session, TurnResponse
+from agent.settings import get_settings
 from agent.tracing import disable_tracing_by_default
+from agent.turn_log import TurnLog, TurnLogEntry
 from app.formatting import (
     available_scenarios,
+    cause_status,
     cause_to_confirm,
+    consensus_summary,
     error_message,
+    findings_summary,
     gaps,
     missing_data_items,
+    pause_summary,
     queried_sources,
     questions,
     response_markdown,
     techniques,
-    tool_label,
+    tester_summary,
 )
 
 disable_tracing_by_default()  # o app nunca rastreia no LangSmith
@@ -51,41 +52,8 @@ NO_KEY_TEXT = (
     "Chave de API não encontrada. Configure OPENAI_API_KEY (no .env local ou nas variáveis de "
     "ambiente do servidor) e reinicie o app."
 )
-
-# --- Passos do turno por callback (peça do LangChain, sem mudar o agente) ---
-
-# Nome da execução no pipeline -> (etapa, texto mostrado ao engenheiro)
-STAGES = {
-    "step1_mask": ("masking", "Mascarando dados sensíveis"),
-    "step3_moderation": ("moderating", "Checando a moderação"),
-    "step4_nlu": ("understanding", "Entendendo a pergunta"),
-    "audit": ("auditing", "Auditando a resposta"),
-}
-_progress: ContextVar[BaseCallbackHandler | None] = ContextVar("progresso_turno", default=None)
-register_configure_hook(_progress, inheritable=True)
-
-
-class Progress(BaseCallbackHandler):
-    """Converte o início das etapas e das ferramentas em eventos para o front."""
-
-    def __init__(self, emit_event: Callable[[dict], None]):
-        self._emit = emit_event
-        self._seen: set[str] = set()
-
-    def _once(self, stage: str, text: str) -> None:
-        if stage not in self._seen:
-            self._seen.add(stage)
-            self._emit({"stage": stage, "text": text})
-
-    def on_chain_start(self, serialized, inputs, *, name: str | None = None, **kwargs) -> None:
-        if name in STAGES:
-            self._once(*STAGES[name])
-
-    def on_tool_start(self, serialized, input_str, *, name: str | None = None, **kwargs) -> None:
-        tool_name = name or (serialized or {}).get("name") or "tool_name"
-        self._once("investigating", "Investigando")
-        self._emit({"stage": "querying", "text": f"Consultando {tool_label(tool_name)}"})
-
+# Eventos do `stream_turn` que o front mostra como passos; `response` vira a mensagem final.
+STEP_EVENTS = {"stage", "delegation", "finding", "progress", "pause"}
 
 # --- Modelos da API ---
 
@@ -106,13 +74,14 @@ class NewMessage(BaseModel):
 
 
 class Conversation:
-    """Uma sessão do chat (um incidente) e as mensagens trocadas."""
+    """Uma sessão do chat (um incidente), as mensagens trocadas e o registro dos turnos."""
 
     def __init__(self, session: Session, scenario: dict):
         self.session, self.scenario = session, scenario
         self.title: str | None = None
         self.messages: list[dict] = []
-        self.lock = threading.Lock()
+        self.turn_log = TurnLog()
+        self.lock = asyncio.Lock()  # uma mensagem por vez na sessão (o grafo também enfileira)
 
     def summary(self) -> dict:
         return {
@@ -134,7 +103,12 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _agent_message(response: TurnResponse | None, duration_ms: int, error: str | None) -> dict:
+def _agent_message(
+    response: TurnResponse | None,
+    duration_ms: int,
+    error: str | None,
+    delegations: list[dict] | None = None,
+) -> dict:
     base = {"id": str(uuid4()), "role": "agent", "created_at": _now(), "duration_ms": duration_ms}
     if response is None:
         return {
@@ -156,6 +130,12 @@ def _agent_message(response: TurnResponse | None, duration_ms: int, error: str |
         "gaps": gaps(response),
         "cause_to_confirm": cause_to_confirm(response),
         "techniques": techniques(response),
+        "cause_status": cause_status(response),
+        "consensus": consensus_summary(response),
+        "tester": tester_summary(response),
+        "findings": findings_summary(response),
+        "delegations": delegations or [],
+        "pause": pause_summary(response),
     }
 
 
@@ -166,29 +146,40 @@ def _key_in_env() -> bool:
     return bool(os.getenv("OPENAI_API_KEY") or os.getenv("DEEPSEEK_API_KEY"))
 
 
-def _default_agent() -> Callable[[], Any]:
-    """Monta o agente integrado na primeira mensagem (o import do app não exige chave)."""
-    lock, stored_value = threading.Lock(), {}
+def _default_runners() -> Callable[[str], Any]:
+    """Um `TurnRunner` por cenário, montado na primeira mensagem dele (o import do app não exige
+    chave). O modelo e a memória de longo prazo são um só para todos os cenários."""
+    lock, shared, runners = threading.Lock(), {}, {}
 
-    def get():
+    def get(scenario: str):
         with lock:
-            if "agent" not in stored_value:
+            if scenario not in runners:
                 from agent.config import choose_llm
-                from agent.integrated_agent import build_integrated_agent
+                from agent.multiagent.adapters.langgraph.execution import build_runner, dummy_memory
 
-                stored_value["agent"] = build_integrated_agent(choose_llm())
-            return stored_value["agent"]
+                if not shared:
+                    shared["llm"] = choose_llm()
+                    if get_settings().mode == "dummy":  # no produção a memória é a do Supabase
+                        shared["memory"] = dummy_memory()
+                runners[scenario] = build_runner(scenario, **shared)
+            return runners[scenario]
 
     return get
 
 
+def _sse(name: str, data: Any) -> str:
+    return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
 def create_app(
-    get_agent: Callable[[], Any] | None = None,
+    get_runner: Callable[[str], Any] | None = None,
     key_configured: Callable[[], bool] = _key_in_env,
 ) -> FastAPI:
-    get_agent = get_agent or _default_agent()
+    """`get_runner(cenário)` devolve o `TurnRunner` (ou um falso): `execute_turn`, `stream_turn`."""
+    get_runner = get_runner or _default_runners()
     scenarios = {c["id"]: c for c in available_scenarios(SCENARIOS_DIR)}
     conversations: dict[str, Conversation] = {}
+    running: set[asyncio.Task] = set()  # turnos em andamento, vivos sem o cliente
     app = FastAPI(title="Agente de incidentes", docs_url="/api/docs", redoc_url=None)
 
     @app.middleware("http")
@@ -208,28 +199,48 @@ def create_app(
         if not key_configured():
             raise HTTPException(503, NO_KEY_TEXT)
 
-    def _turn(
-        conversation: Conversation, text: str, emit_event: Callable[[dict], None] | None
+    def _open_turn(conversation: Conversation, text: str) -> float:
+        """Guarda a mensagem do engenheiro e devolve o instante em que o turno começou."""
+        conversation.messages.append(
+            {"id": str(uuid4()), "role": "engineer", "text": text, "created_at": _now()}
+        )
+        if conversation.title is None and text != POSTMORTEM_REQUEST:
+            conversation.title = text[:60]
+        return time.perf_counter()
+
+    def _close_turn(
+        conversation: Conversation,
+        text: str,
+        started: float,
+        response: TurnResponse | None,
+        error: str | None,
+        delegations: list[dict] | None = None,
     ) -> dict:
-        """Roda um turno do agente (bloqueante) e guarda as duas mensagens na sessão."""
-        with conversation.lock:
-            conversation.messages.append(
-                {"id": str(uuid4()), "role": "engineer", "text": text, "created_at": _now()}
-            )
-            if conversation.title is None and text != POSTMORTEM_REQUEST:
-                conversation.title = text[:60]
-            token = _progress.set(Progress(emit_event)) if emit_event else None
-            start = time.perf_counter()
+        """Guarda a mensagem do agente (resposta ou erro) e atualiza serviço e registro."""
+        duration = int((time.perf_counter() - started) * 1000)
+        message = _agent_message(response, duration, error, delegations)
+        conversation.messages.append(message)
+        if response is not None:
+            session = conversation.session
+            if response.analysis is not None and response.analysis.service:
+                session.service = response.analysis.service
+            session.turns += 1
+            entry = TurnLogEntry.from_response(session.session_id, text, response, duration)
+            conversation.turn_log.add(entry)
+        return message
+
+    async def _turn(conversation: Conversation, text: str) -> dict:
+        """Um turno inteiro (sem eventos): bloqueia até o grafo terminar ou parar numa pausa."""
+        async with conversation.lock:
+            started = _open_turn(conversation, text)
+            runner = get_runner(conversation.scenario["id"])
             try:
-                response, error = get_agent().turn(conversation.session, text), None
+                response = await runner.execute_turn(conversation.session.session_id, text)
+                return _close_turn(conversation, text, started, response, None)
             except Exception as exception_value:  # falha inesperada: texto legível, sem pilha
-                response, error = None, error_message(exception_value)
-            finally:
-                if token is not None:
-                    _progress.reset(token)
-            message = _agent_message(response, int((time.perf_counter() - start) * 1000), error)
-            conversation.messages.append(message)
-            return message
+                return _close_turn(
+                    conversation, text, started, None, error_message(exception_value)
+                )
 
     @app.get("/", include_in_schema=False)
     def page():
@@ -260,10 +271,9 @@ def create_app(
     def create_session(request: NewSession):
         if request.scenario not in scenarios:
             raise HTTPException(422, f"Cenário desconhecido: {request.scenario}")
-        if key_configured():
-            session = get_agent().open_session(request.scenario)
-        else:
-            session = open_local_session(request.scenario)
+        session = Session(
+            session_id=str(uuid4()), created_at=datetime.now(), scenario=request.scenario
+        )
         conversation = Conversation(session, scenarios[request.scenario])
         conversations[session.session_id] = conversation
         return conversation.complete()
@@ -273,49 +283,62 @@ def create_app(
         return _conversation(session_id).complete()
 
     @app.post("/api/sessoes/{session_id}/mensagens")
-    def send(session_id: str, request: NewMessage):
+    async def send(session_id: str, request: NewMessage):
         conversation = _conversation(session_id)
         _require_key()
-        return _turn(conversation, request.text, None)
+        return await _turn(conversation, request.text)
 
     @app.post("/api/sessoes/{session_id}/mensagens/stream")
     async def send_with_steps(session_id: str, request: NewMessage):
         conversation = _conversation(session_id)
         _require_key()
-        queue: asyncio.Queue = asyncio.Queue()
-        loop = asyncio.get_running_loop()
 
-        def emit_event(event: dict) -> None:
-            loop.call_soon_threadsafe(queue.put_nowait, ("step", event))
-
-        async def work():
-            message = await asyncio.to_thread(_turn, conversation, request.text, emit_event)
-            await queue.put(("error" if message["error"] else "response", message))
+        async def run_turn(queue: asyncio.Queue) -> None:
+            """O turno inteiro, fora do ciclo da conexão: se o cliente desiste, ele termina e
+            grava a resposta do agente na conversa (a pausa aparece ao reabrir a sessão)."""
+            try:
+                async with conversation.lock:
+                    text = request.text
+                    started = _open_turn(conversation, text)
+                    response, error, delegations = None, None, []
+                    try:
+                        runner = get_runner(conversation.scenario["id"])
+                        session_id = conversation.session.session_id
+                        async for event in runner.stream_turn(session_id, text):
+                            name, data = event["event"], event["data"]
+                            if name == "response":
+                                response = TurnResponse.model_validate(data)
+                            elif name in STEP_EVENTS:
+                                delegations += [data] if name == "delegation" else []
+                                queue.put_nowait(_sse(name, data))
+                    except Exception as exception_value:  # falha inesperada: texto legível
+                        error = error_message(exception_value)
+                    message = _close_turn(conversation, text, started, response, error, delegations)
+                    queue.put_nowait(_sse("error" if error else "response", message))
+            finally:
+                queue.put_nowait(None)
 
         async def events():
-            task = asyncio.create_task(work())
-            while True:
-                name, data = await queue.get()
-                yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-                if name != "step":
-                    break
-            await task
+            queue: asyncio.Queue = asyncio.Queue()
+            task = asyncio.create_task(run_turn(queue))
+            running.add(task)  # referência forte até o fim, mesmo sem leitor
+            task.add_done_callback(running.discard)
+            while (chunk := await queue.get()) is not None:
+                yield chunk
 
         headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
         return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
 
     @app.post("/api/sessoes/{session_id}/postmortem")
-    def postmortem(session_id: str):
+    async def postmortem(session_id: str):
         conversation = _conversation(session_id)
         _require_key()
-        return _turn(conversation, POSTMORTEM_REQUEST, None)
+        return await _turn(conversation, POSTMORTEM_REQUEST)
 
     @app.get("/api/sessoes/{session_id}/analise")
     def analysis(session_id: str):
-        _conversation(session_id)
-        if not key_configured():
-            return []
-        turns = get_agent().turn_log.list_all(session_id)
+        conversation = _conversation(session_id)
+        turns = conversation.turn_log.list_all(session_id)
         return [t.model_dump(mode="json") for t in turns]
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

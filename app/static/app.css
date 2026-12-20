@@ -292,3 +292,8 @@ details[open] > summary { margin-bottom: 6px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Time de especialistas e pausa humana */
+.team ul { margin: 6px 0; padding-left: 18px; }
+.team p { margin: 6px 0; }
+.alert-question .chips { margin-top: 8px; }

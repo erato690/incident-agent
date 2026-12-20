@@ -135,8 +135,11 @@ async function api(path, options = {}) {
   return response.json();
 }
 
-// Envia a mensagem e lê os passos por SSE (fetch + leitor; EventSource não aceita POST).
-async function sendWithSteps(sessionId, text, onStep) {
+// Eventos do turno que mostram andamento; "response" e "error" trazem a mensagem final.
+const STEP_EVENTS = ["stage", "delegation", "finding", "progress", "pause"];
+
+// Envia a mensagem e lê os eventos por SSE (fetch + leitor; EventSource não aceita POST).
+async function sendWithSteps(sessionId, text, onEvent) {
   const response = await fetch(`/api/sessoes/${sessionId}/mensagens/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -166,7 +169,7 @@ async function sendWithSteps(sessionId, text, onStep) {
         if (i > 0) fields[line.slice(0, i)] = line.slice(i + 2);
       }
       const eventData = JSON.parse(fields.data || "{}");
-      if (fields.event === "step") onStep(eventData);
+      if (STEP_EVENTS.includes(fields.event)) onEvent(fields.event, eventData);
       else return eventData; // "response" ou "error": a mensagem final do agente
     }
   }
@@ -209,7 +212,7 @@ function causeBlock(analysis, message) {
   const [topHypothesis, ...others] = analysis.hypotheses;
   const pct = Math.round(topHypothesis.confidence * 100);
   const section = el("section", {},
-    el("h3", {}, "Causa provável"),
+    el("h3", {}, analysis.cause_status === "inconclusive" ? "Hipótese principal (sem confirmação)" : "Causa provável"),
     el("p", { class: "cause" }, topHypothesis.cause),
     el("div", { class: "confidence" },
       el("span", { class: "bar", role: "img", "aria-label": `Confiança de ${pct}%` }, el("span", { style: `width:${pct}%` })),
@@ -233,6 +236,94 @@ function causeBlock(analysis, message) {
     section.append(details);
   }
   return section;
+}
+
+const CAUSE_STATUS_CLASS = { asserted: "chip-ok", probable: "chip-medium", inconclusive: "chip-error" };
+
+function causeStatusChip(status) {
+  if (!status) return null;
+  return el("span", { class: `chip ${CAUSE_STATUS_CLASS[status.status] || ""}`, title: "Status da causa, decidido pelo sistema a partir do veredito do Testador" },
+    `Causa ${status.label}`);
+}
+
+// Causa provável: o que foi verificado e o que falta. Inconclusiva: as lacunas.
+function verificationBlocks(analysis) {
+  const blocks = [];
+  const listOf = (title, items) => el("section", {}, el("h3", {}, title), el("ul", {}, items.map((i) => el("li", {}, i))));
+  if (analysis.verified && analysis.verified.length) blocks.push(listOf("Verificado", analysis.verified));
+  if (analysis.unverified && analysis.unverified.length) blocks.push(listOf("Não verificado", analysis.unverified));
+  if (analysis.gaps && analysis.gaps.length) blocks.push(listOf("Lacunas", analysis.gaps));
+  return blocks;
+}
+
+const TESTER_CLASS = { approved: "chip-ok", rejected: "chip-error", unverifiable: "chip-medium" };
+const CHECK_CLASS = { passed: "chip-ok", failed: "chip-error", untestable: "chip-medium" };
+
+// O trabalho do time: delegações do Supervisor, achados, consenso e veredito do Testador.
+function teamBlock(message) {
+  const findings = message.findings || [];
+  const delegations = message.delegations || [];
+  if (!findings.length && !message.consensus && !message.tester) return null;
+  const details = el("details", { class: "team" }, el("summary", {}, `Como o time chegou aqui (${findings.length} achados)`));
+  if (delegations.length) {
+    details.append(el("p", { class: "source" }, `O Supervisor chamou: ${delegations.map((d) => WORKER_NAME[d.worker] || d.worker).join(", ")}.`));
+  }
+  if (findings.length) {
+    details.append(el("ul", {}, findings.map((f) => el("li", {},
+      el("strong", {}, f.label), f.failed ? " falhou. " : ` · ${f.hypothesis ? f.hypothesis.replaceAll("_", " ") : "sem hipótese"} (${Math.round(f.confidence * 100)}%). `,
+      el("span", { class: "muted" }, f.summary)))));
+  }
+  const consensus = message.consensus;
+  if (consensus) {
+    const winner = consensus.winner ? consensus.winner.replaceAll("_", " ") : "empate (vai ao Testador)";
+    details.append(el("p", {}, el("strong", {}, "Consenso: "), `${winner}, margem ${Number(consensus.margin || 0).toFixed(2)} em ${consensus.rounds} ${consensus.rounds === 1 ? "rodada" : "rodadas"}.`));
+  }
+  const tester = message.tester;
+  if (tester) {
+    details.append(el("p", {}, el("strong", {}, "Testador: "), chip(tester.label, TESTER_CLASS[tester.verdict] || "")));
+    if (tester.checks.length) {
+      details.append(el("ul", { class: "techniques" }, tester.checks.map((c) =>
+        el("li", {}, chip(c.label, CHECK_CLASS[c.status] || ""), el("strong", {}, c.text), el("span", { class: "muted" }, c.evidence || "")))));
+    }
+    if (tester.gap) details.append(el("p", { class: "source" }, `Faltou verificar: ${tester.gap}`));
+  }
+  return details;
+}
+
+// Pausa humana: a pergunta do sistema como mensagem; as opções sem texto viram botões.
+const PAUSE_REPLY = { approve: "aprovar", reject: "rejeitar", close: "encerrar", confirm: "confirmar" };
+const PAUSE_BUTTON = { approve: "Aprovar", reject: "Rejeitar", close: "Encerrar como inconclusiva", confirm: "Confirmar a causa provável" };
+const PAUSE_TEXT_PREFIX = { edit: ["Editar", "editar: "], hint: ["Dar uma pista", "pista: "] };
+
+const PAUSE_TITLE = { record_cause: "Confirme a gravação.", record_fact: "Confirme a gravação." };
+
+// Só a pergunta mais recente da sessão aceita resposta; as antigas já foram respondidas.
+function isOpenPause(message) {
+  const messages = state.current ? state.current.messages : [];
+  return messages[messages.length - 1] === message;
+}
+
+function pauseBlock(message) {
+  const pause = message.pause;
+  const open = isOpenPause(message);
+  const buttons = el("div", { class: "chips" });
+  for (const option of pause.options) {
+    if (PAUSE_REPLY[option]) {
+      const button = el("button", { type: "button", class: "button small" }, PAUSE_BUTTON[option]);
+      button.disabled = !open;
+      button.addEventListener("click", () => { if (!state.sending) sendMessage(PAUSE_REPLY[option]); });
+      buttons.append(button);
+    } else if (PAUSE_TEXT_PREFIX[option]) {
+      const [label, prefix] = PAUSE_TEXT_PREFIX[option];
+      const button = el("button", { type: "button", class: "button small" }, label);
+      button.disabled = !open;
+      button.addEventListener("click", () => { $("input").value = prefix; adjustHeight(); updateSendButton(); $("input").focus(); });
+      buttons.append(button);
+    }
+  }
+  return el("div", { class: "alert alert-question", role: "status" },
+    el("div", { class: "alert-head" }, icon("question"),
+      el("div", {}, el("strong", {}, PAUSE_TITLE[pause.reason] || "Preciso de uma decisão sua."), markdown(message.response.fixed.text), buttons)));
 }
 
 function actionsBlock(analysis) {
@@ -388,6 +479,13 @@ function agentCard(message) {
       el("div", {}, el("p", {}, el("strong", {}, "O auditor reprovou esta resposta. "), r.warning),
         reasons.length ? el("ul", {}, reasons.map((m) => el("li", {}, m))) : null)));
   }
+  if (r.route === "pause" && message.pause) {
+    card.append(pauseBlock(message));
+    const team = teamBlock(message);
+    if (team) card.append(team);
+    card.append(el("footer", { class: "card-footer" }, el("span", {}, `${formatTime(message.created_at)} · ${formatSeconds(message.duration_ms || 0)}`)));
+    return card;
+  }
   card.append(...questionsBlock(message));
   const gapsNode = gapsBlock(message);
   if (gapsNode) card.append(gapsNode);
@@ -396,9 +494,13 @@ function agentCard(message) {
     const a = r.analysis;
     card.append(el("div", { class: "chips" },
       chip(`Severidade ${SEVERITY_LABEL[a.severity] || a.severity}`, a.severity === "alta" || a.severity === "critica" ? "chip-error" : a.severity === "media" ? "chip-medium" : ""),
-      chip(a.category)));
+      chip(a.category),
+      causeStatusChip(message.cause_status)));
     card.append(el("p", {}, a.summary));
     card.append(causeBlock(a, message));
+    card.append(...verificationBlocks(a));
+    const team = teamBlock(message);
+    if (team) card.append(team);
     if (a.next_steps && a.next_steps.length) {
       card.append(el("section", {}, el("h3", {}, "Próximos passos"), el("ol", {}, a.next_steps.map((p) => el("li", {}, p)))));
     }
@@ -507,6 +609,21 @@ async function newConversation() {
   $("input").focus();
 }
 
+const WORKER_NAME = { observability: "Observabilidade", data: "Dados", code: "Código" };
+
+// Texto de um passo do turno: etapa, delegação do Supervisor, achado de um especialista ou pausa.
+function eventText(name, data) {
+  if (name === "stage" || name === "progress") return data.text;
+  if (name === "delegation") return `Supervisor chamou o especialista de ${WORKER_NAME[data.worker] || data.worker}`;
+  if (name === "finding") {
+    const who = WORKER_NAME[data.worker] || data.worker;
+    if (data.status === "failure") return `${who} não conseguiu investigar`;
+    return `${who}: ${data.hypothesis ? data.hypothesis.replaceAll("_", " ") : "sem hipótese"}${data.confidence ? ` (${Math.round(data.confidence * 100)}%)` : ""}`;
+  }
+  if (name === "pause") return "Aguardando a sua decisão";
+  return null;
+}
+
 function typingIndicator() {
   const steps = el("ol", { class: "steps", "aria-label": "Passos da investigação" });
   const node = el("div", { class: "msg msg-agent", "aria-busy": "true" },
@@ -521,8 +638,12 @@ function typingIndicator() {
     steps.append(el("li", { class: "current" }, el("span", { class: "step-mark", "aria-hidden": "true" }, "•"), text));
     scrollToEnd();
   };
+  const addEvent = (name, data) => {
+    const text = eventText(name, data);
+    if (text) addStep(text);
+  };
   addStep("Recebendo a mensagem");
-  return { node, addStep };
+  return { node, addStep, addEvent };
 }
 
 function lastEngineerText() {
@@ -588,7 +709,7 @@ async function sendTurn(text) {
   scrollToEnd(true);
   announce("Mensagem enviada. O agente está investigando.");
   try {
-    const response = await sendWithSteps(sessionId, text, (step) => typing.addStep(step.text));
+    const response = await sendWithSteps(sessionId, text, (name, data) => typing.addEvent(name, data));
     state.current = await api(`/api/sessoes/${sessionId}`);
     const last = state.current.messages[state.current.messages.length - 1] || response;
     typing.node.replaceWith(messageNode(last));
