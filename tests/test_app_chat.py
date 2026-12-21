@@ -1,145 +1,147 @@
 """Funções puras de apoio à API do chat (sem chave)."""
 
-from agente.schemas import (
-    AnaliseIncidente,
-    AnaliseNLU,
-    Auditoria,
-    Hipotese,
-    PassoTrajetoria,
-    RespostaTurno,
+from agent.schemas import (
+    Audit,
+    Hypothesis,
+    IncidentAnalysis,
+    NluAnalysis,
+    TrajectoryStep,
+    TurnResponse,
 )
-from app.formatacao import (
-    dados_faltantes,
-    fontes_consultadas,
-    mensagem_erro,
-    rotulo_ferramenta,
+from app.formatting import (
+    error_message,
+    missing_data_items,
+    queried_sources,
+    tool_label,
 )
 
 
-def _resposta(**campos) -> RespostaTurno:
-    return RespostaTurno.model_validate(
-        {"rota": "investigacao", "moderacao": {"status": "ok"}, **campos}
+def _response(**fields) -> TurnResponse:
+    return TurnResponse.model_validate(
+        {"route": "investigation", "moderation": {"status": "ok"}, **fields}
     )
 
 
-def _analise(falta: str | None = None) -> AnaliseIncidente:
-    return AnaliseIncidente(
-        severidade="critica",
-        categoria="banco",
-        resumo="r",
-        hipoteses=[
-            Hipotese(causa="a", confianca=0.8, evidencia="e"),
-            Hipotese(
-                causa="b",
-                confianca=0.2,
-                evidencia=None if falta else "e2",
-                evidencia_insuficiente=falta is not None,
-                dado_que_falta=falta,
+def _analysis(missing: str | None = None) -> IncidentAnalysis:
+    return IncidentAnalysis(
+        severity="critica",
+        category="banco",
+        summary="r",
+        hypotheses=[
+            Hypothesis(cause="a", confidence=0.8, evidence="e"),
+            Hypothesis(
+                cause="b",
+                confidence=0.2,
+                evidence=None if missing else "e2",
+                insufficient_evidence=missing is not None,
+                missing_item=missing,
             ),
         ],
-        proximos_passos=["p"],
+        next_steps=["p"],
     )
 
 
-def test_dados_faltantes_so_do_nlu_e_da_principal():
-    nlu = AnaliseNLU.model_construct(dado_faltante="Nome do serviço afetado")
-    resposta = _resposta(analise=_analise("métricas do pool"))
-    resposta.nlu = nlu
+def test_missing_data_only_from_nlu_and_main():
+    nlu = NluAnalysis.model_construct(missing_data="Nome do serviço afetado")
+    response = _response(analysis=_analysis("métricas do pool"))
+    response.nlu = nlu
     # o dado da hipótese secundária não vira pergunta; o do NLU sim
-    assert dados_faltantes(resposta) == ["Nome do serviço afetado"]
-    assert dados_faltantes(_resposta(analise=_analise("métricas do pool"))) == []
+    assert missing_data_items(response) == ["Nome do serviço afetado"]
+    assert missing_data_items(_response(analysis=_analysis("métricas do pool"))) == []
 
 
-def test_fontes_e_passos():
-    passos = [
-        PassoTrajetoria(ferramenta="buscar_logs", duracao_ms=5, tamanho=1),
-        PassoTrajetoria(ferramenta="buscar_logs", duracao_ms=6, tamanho=1, reserva=True),
-        PassoTrajetoria(ferramenta="x", duracao_ms=1, tamanho=1, erro="falhou"),
+def test_sources_and_steps():
+    steps = [
+        TrajectoryStep(tool_name="search_logs", duration_ms=5, size=1),
+        TrajectoryStep(tool_name="search_logs", duration_ms=6, size=1, fallback=True),
+        TrajectoryStep(tool_name="x", duration_ms=1, size=1, error="falhou"),
     ]
-    assert fontes_consultadas(_resposta(trajetoria=passos)) == ["logs da loja", "x"]
-    assert rotulo_ferramenta("consultar_sql") == "histórico de incidentes (SQL)"
+    assert queried_sources(_response(trajectory=steps)) == ["logs da loja", "x"]
+    assert tool_label("query_sql") == "histórico de incidentes (SQL)"
 
 
-def test_mensagem_erro_so_primeira_linha():
-    texto = mensagem_erro(RuntimeError("timeout\nlinha 2"))
-    assert "RuntimeError: timeout" in texto and "linha 2" not in texto
+def test_error_message_first_line_only():
+    text = error_message(RuntimeError("timeout\nlinha 2"))
+    assert "RuntimeError: timeout" in text and "linha 2" not in text
 
 
-def test_selo_do_texto_copiado_traz_o_veredito():
-    from app.formatacao import selo_auditoria
+def test_copied_text_seal_brings_verdict():
+    from app.formatting import audit_badge
 
-    resposta = _resposta(auditoria=Auditoria(aprovada=False, veredito="refuta"))
-    assert selo_auditoria(resposta) == "auditada: reprovada (veredito: refuta)"
+    response = _response(audit=Audit(approved=False, verdict="refutes"))
+    assert audit_badge(response) == "auditada: reprovada (veredito: refuta)"
 
 
-def _analise_com_dado(dado, insuficiente=True):
-    return AnaliseIncidente(
-        severidade="alta",
-        categoria="c",
-        resumo="r",
-        hipoteses=[
-            Hipotese(
-                causa="a",
-                confianca=0.5,
-                evidencia=None if insuficiente else "e",
-                evidencia_insuficiente=insuficiente,
-                dado_que_falta=dado,
+def _analysis_with_data(datum, insufficient=True):
+    return IncidentAnalysis(
+        severity="alta",
+        category="c",
+        summary="r",
+        hypotheses=[
+            Hypothesis(
+                cause="a",
+                confidence=0.5,
+                evidence=None if insufficient else "e",
+                insufficient_evidence=insufficient,
+                missing_item=datum,
             ),
-            Hipotese(causa="b", confianca=0.1, evidencia="e2"),
+            Hypothesis(cause="b", confidence=0.1, evidence="e2"),
         ],
-        proximos_passos=["p"],
+        next_steps=["p"],
     )
 
 
-def test_perguntas_separam_dado_de_fato_da_wiki_e_lacunas():
-    from app.formatacao import lacunas, perguntas
+def test_questions_separate_data_from_wiki_fact_and_gaps():
+    from app.formatting import gaps, questions
 
-    wiki = PassoTrajetoria(
-        ferramenta="consultar_wiki",
-        duracao_ms=1,
-        tamanho=1,
-        observacao="NÃO ENCONTRADO: pergunte ao engenheiro o limite do provedor de SMS",
+    wiki = TrajectoryStep(
+        tool_name="query_wiki",
+        duration_ms=1,
+        size=1,
+        observation="NÃO ENCONTRADO: pergunte ao engenheiro o limite do provedor de SMS",
     )
-    resposta = _resposta(
-        analise=_analise_com_dado("limite contratado com o provedor de SMS"), trajetoria=[wiki]
+    response = _response(
+        analysis=_analysis_with_data("limite contratado com o provedor de SMS"), trajectory=[wiki]
     )
-    assert perguntas(resposta) == [
-        {"texto": "limite contratado com o provedor de SMS", "tipo": "fato"}
+    assert questions(response) == [
+        {"text": "limite contratado com o provedor de SMS", "kind": "fact"}
     ]
-    nlu = _resposta(analise=_analise_com_dado(None, insuficiente=False))
-    nlu.nlu = AnaliseNLU.model_construct(dado_faltante="qual serviço foi afetado")
-    assert perguntas(nlu) == [{"texto": "qual serviço foi afetado", "tipo": "dado"}]
-    lacuna = _resposta(analise=_analise_com_dado("Lacuna: uso do disco (nenhuma ferramenta traz)"))
-    assert perguntas(lacuna) == [] and lacunas(lacuna) == ["uso do disco (nenhuma ferramenta traz)"]
+    nlu = _response(analysis=_analysis_with_data(None, insufficient=False))
+    nlu.nlu = NluAnalysis.model_construct(missing_data="qual serviço foi afetado")
+    assert questions(nlu) == [{"text": "qual serviço foi afetado", "kind": "datum"}]
+    gap = _response(analysis=_analysis_with_data("Lacuna: uso do disco (nenhuma ferramenta traz)"))
+    assert questions(gap) == [] and gaps(gap) == ["uso do disco (nenhuma ferramenta traz)"]
 
 
-def test_causa_a_confirmar_so_no_pedido_de_post_mortem_sem_confirmacao():
-    from agente.integrado import CATEGORIA_SEM_CONFIRMACAO, TEXTO_SEM_CONFIRMACAO
-    from agente.schemas import RespostaFixa
-    from app.formatacao import causa_a_confirmar
-
-    texto = TEXTO_SEM_CONFIRMACAO.format(
-        causa="pool_max de 20 para 10", confianca=0.9, evidencia="e"
+def test_cause_to_confirm_only_on_postmortem_request_without_confirmation():
+    from agent.multiagent.adapters.langgraph.writing import (
+        CATEGORY_WITHOUT_CONFIRMATION,
+        NO_CONFIRMATION_TEXT,
     )
-    pedido = _resposta(
-        rota="fixa", fixa=RespostaFixa(texto=texto, camada=2, categoria=CATEGORIA_SEM_CONFIRMACAO)
+    from agent.schemas import FixedResponse
+    from app.formatting import cause_to_confirm
+
+    text = NO_CONFIRMATION_TEXT.format(cause="pool_max de 20 para 10", confidence=0.9, evidence="e")
+    request = _response(
+        route="fixed",
+        fixed=FixedResponse(text=text, layer=2, category=CATEGORY_WITHOUT_CONFIRMATION),
     )
-    assert causa_a_confirmar(pedido) == "pool_max de 20 para 10"
-    outra = _resposta(rota="fixa", fixa=RespostaFixa(texto="Olá", camada=1, categoria="saudacao"))
-    assert causa_a_confirmar(outra) is None
+    assert cause_to_confirm(request) == "pool_max de 20 para 10"
+    other = _response(route="fixed", fixed=FixedResponse(text="Olá", layer=1, category="greeting"))
+    assert cause_to_confirm(other) is None
 
 
-def test_texto_copiado_e_api_trazem_as_quatro_tecnicas():
-    from agente.schemas import ChecagemTrajetoria, VereditoCoerencia
-    from app.formatacao import markdown_resposta, tecnicas
+def test_copied_text_and_api_bring_four_techniques():
+    from agent.schemas import CoherenceVerdict, TrajectoryCheck
+    from app.formatting import response_markdown, techniques
 
-    auditoria = Auditoria(
-        aprovada=True,
-        veredito="apoia",
-        trajetoria=ChecagemTrajetoria(itens=[], aprovada=True),
-        coerencia=VereditoCoerencia(veredito="apoia", e_coerente=True, justificativa="j"),
+    audit = Audit(
+        approved=True,
+        verdict="supports",
+        trajectory=TrajectoryCheck(items=[], approved=True),
+        coherence=CoherenceVerdict(verdict="supports", is_coherent=True, justification="j"),
     )
-    resposta = _resposta(analise=_analise(), auditoria=auditoria)
-    assert [t["tecnica"] for t in tecnicas(resposta)][0] == "Auditoria de trajetória"
-    texto = markdown_resposta(resposta)
-    assert "Auditoria de trajetória: ok" in texto and "Inferência lógica (NLI): ok" in texto
+    response = _response(analysis=_analysis(), audit=audit)
+    assert [t["technique"] for t in techniques(response)][0] == "Auditoria de trajetória"
+    text = response_markdown(response)
+    assert "Auditoria de trajetória: ok" in text and "Inferência lógica (NLI): ok" in text

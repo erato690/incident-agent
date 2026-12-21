@@ -1,43 +1,32 @@
 """Os prompts de sistema ficam em inglês e terminam pedindo resposta em português."""
 
-from agente.agente_react import PEDIDO_JSON, SISTEMA_AGENTE, SISTEMA_REGISTRO
-from agente.chains import _DESTINOS_CLASSICOS, prompt_analise, prompt_resumo
-from agente.classico import FORMATO_CLASSICO
-from agente.prompts import (
-    SISTEMA_AVALIACAO,
-    SISTEMA_INVESTIGACAO,
-    SISTEMA_NLU,
-    SISTEMA_RESOLUCAO,
-    respostas_fixas,
+from agent.prompts import (
+    SYSTEM_EVALUATION,
+    SYSTEM_INVESTIGATION,
+    SYSTEM_NLU,
+    SYSTEM_RESOLUTION,
+    fixed_responses,
 )
 
-FECHO = "Always answer in Brazilian Portuguese."
+CLOSING = "Always answer in Brazilian Portuguese."
 
 
-def test_cada_prompt_de_sistema_termina_pedindo_portugues():
-    textos = [SISTEMA_NLU, SISTEMA_INVESTIGACAO, SISTEMA_AGENTE.rstrip(), FORMATO_CLASSICO]
-    textos += [PEDIDO_JSON, prompt_analise.messages[0].prompt.template]
-    textos += [SISTEMA_RESOLUCAO, SISTEMA_AVALIACAO, SISTEMA_REGISTRO.rstrip()]
-    textos += [prompt_resumo.messages[0].prompt.template]
-    for texto in textos:
-        assert texto.rstrip().endswith(FECHO)
+def test_each_system_prompt_ends_asking_for_portuguese():
+    texts = [SYSTEM_NLU, SYSTEM_INVESTIGATION, SYSTEM_RESOLUTION, SYSTEM_EVALUATION]
+    for text in texts:
+        assert text.rstrip().endswith(CLOSING)
 
 
-def test_prompts_dos_destinos_classicos_pedem_portugues():
-    for destino in _DESTINOS_CLASSICOS:
-        assert FECHO in destino["prompt_template"]
+def test_fixed_responses_stay_in_portuguese():
+    for key, model_name in fixed_responses.items():
+        text = model_name.format()
+        assert CLOSING not in text, key
+        assert any(letter in text for letter in "ãçõéáíêó") or "Olá" in text or "só" in text
 
 
-def test_respostas_fixas_seguem_em_portugues():
-    for chave, modelo in respostas_fixas.items():
-        texto = modelo.format()
-        assert FECHO not in texto, chave
-        assert any(letra in texto for letra in "ãçõéáíêó") or "Olá" in texto or "só" in texto
+def test_nlu_treats_history_question_as_investigation():
+    assert "compare_incident, never out_of_scope" in SYSTEM_NLU
 
 
-def test_nlu_trata_pergunta_de_historico_como_investigacao():
-    assert "comparar_incidente, never fora_do_escopo" in SISTEMA_NLU
-
-
-def test_nlu_post_mortem_e_gerar_relatorio_nao_pedido_de_acao():
-    assert 'post-mortem desse incidente" -> gerar_relatorio' in SISTEMA_NLU
+def test_nlu_postmortem_and_generate_report_not_action_request():
+    assert 'post-mortem desse incidente" -> generate_report' in SYSTEM_NLU

@@ -4,114 +4,116 @@ import json
 import py_compile
 from pathlib import Path
 
-from agente.registro import RegistroTurno
-from agente.schemas import (
-    AcaoSugerida,
-    AnaliseIncidente,
-    Auditoria,
-    Hipotese,
-    PassoTrajetoria,
-    RespostaFixa,
-    RespostaTurno,
+from agent.schemas import (
+    Audit,
+    FixedResponse,
+    Hypothesis,
+    IncidentAnalysis,
+    SuggestedAction,
+    TrajectoryStep,
+    TurnResponse,
 )
-from app.formatacao import cenarios_disponiveis, linhas_registro, markdown_resposta
+from agent.turn_log import TurnLogEntry
+from app.formatting import available_scenarios, response_markdown, turn_log_rows
 
-RAIZ = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent
 
 
-def _analise() -> AnaliseIncidente:
-    return AnaliseIncidente(
-        severidade="alta",
-        categoria="banco",
-        resumo="Timeouts no pedidos-api.",
-        hipoteses=[
-            Hipotese(causa="Deploy v3.2.1", confianca=0.8, evidencia="deploy às 15:40"),
-            Hipotese(causa="Pool esgotado", confianca=0.3, evidencia="pool=0"),
+def _analysis() -> IncidentAnalysis:
+    return IncidentAnalysis(
+        severity="alta",
+        category="banco",
+        summary="Timeouts no pedidos-api.",
+        hypotheses=[
+            Hypothesis(cause="Deploy v3.2.1", confidence=0.8, evidence="deploy às 15:40"),
+            Hypothesis(cause="Pool esgotado", confidence=0.3, evidence="pool=0"),
         ],
-        proximos_passos=["Verificar deploy"],
-        acoes_sugeridas=[
-            AcaoSugerida(acao="Reverter o deploy", motivo="Coincide com o início", risco="medio")
+        next_steps=["Verificar deploy"],
+        suggested_actions=[
+            SuggestedAction(
+                action="Reverter o deploy", reason="Coincide com o início", risk="medium"
+            )
         ],
     )
 
 
-def _resposta(**campos) -> RespostaTurno:
-    base = {"rota": "investigacao", "moderacao": {"status": "ok"}}
-    return RespostaTurno.model_validate({**base, **campos})
+def _response(**fields) -> TurnResponse:
+    base = {"route": "investigation", "moderation": {"status": "ok"}}
+    return TurnResponse.model_validate({**base, **fields})
 
 
-def test_markdown_analise_aprovada():
-    texto = markdown_resposta(_resposta(analise=_analise(), auditoria=Auditoria(aprovada=True)))
-    assert "alta" in texto and "Deploy v3.2.1" in texto and "80%" in texto
-    assert "deploy às 15:40" in texto
-    assert "Reverter o deploy (sugerida, não executada)" in texto
-    assert "auditada: aprovada" in texto
+def test_markdown_approved_analysis():
+    text = response_markdown(_response(analysis=_analysis(), audit=Audit(approved=True)))
+    assert "alta" in text and "Deploy v3.2.1" in text and "80%" in text
+    assert "deploy às 15:40" in text
+    assert "Reverter o deploy (sugerida, não executada)" in text
+    assert "auditada: aprovada" in text
 
 
-def test_markdown_aviso_e_reprovada():
-    texto = markdown_resposta(
-        _resposta(
-            analise=_analise(),
-            aviso="Hora divergente",
-            auditoria=Auditoria(aprovada=False, motivos=["hora"]),
+def test_markdown_warning_and_rejected():
+    text = response_markdown(
+        _response(
+            analysis=_analysis(),
+            warning="Hora divergente",
+            audit=Audit(approved=False, reasons=["hora"]),
         )
     )
-    assert texto.startswith("> **ATENÇÃO:** Hora divergente")
-    assert "auditada: reprovada" in texto
+    assert text.startswith("> **ATENÇÃO:** Hora divergente")
+    assert "auditada: reprovada" in text
 
 
-def test_markdown_fixa_e_erro():
-    fixa = markdown_resposta(
-        _resposta(rota="fixa", fixa=RespostaFixa(texto="Olá!", camada=1, categoria="saudacao"))
+def test_markdown_fixed_and_error():
+    fixed = response_markdown(
+        _response(route="fixed", fixed=FixedResponse(text="Olá!", layer=1, category="greeting"))
     )
-    assert "Olá!" in fixa and "não auditada" in fixa
-    erro = markdown_resposta(_resposta(rota="erro", erro="falhou"))
-    assert "**Erro:** falhou" in erro
+    assert "Olá!" in fixed and "não auditada" in fixed
+    error = response_markdown(_response(route="error", error="falhou"))
+    assert "**Erro:** falhou" in error
 
 
-def test_linhas_registro():
-    reg = RegistroTurno(
+def test_turn_log_rows():
+    log_entry = TurnLogEntry(
         session_id="abcdef123456",
-        pergunta="p",
-        rota="investigacao",
-        resposta="r",
-        ferramentas=["buscar_logs", "consultar_banco"],
-        auditoria_aprovada=False,
-        duracao_ms=1200,
-        trajetoria=[PassoTrajetoria(ferramenta="buscar_logs", duracao_ms=5, tamanho=10)],
+        question="p",
+        route="investigation",
+        response="r",
+        tools=["search_logs", "query_database_stats"],
+        audit_approved=False,
+        duration_ms=1200,
+        trajectory=[TrajectoryStep(tool_name="search_logs", duration_ms=5, size=10)],
     )
-    linha = linhas_registro([reg])[0]
-    assert linha["sessão"] == "abcdef12"
-    assert linha["ferramentas"] == "buscar_logs, consultar_banco"
-    assert linha["auditoria"] == "reprovada" and linha["duração (ms)"] == 1200
-    assert len(linha["hora"]) == 8
+    line = turn_log_rows([log_entry])[0]
+    assert line["sessão"] == "abcdef12"
+    assert line["ferramentas"] == "search_logs, query_database_stats"
+    assert line["auditoria"] == "reprovada" and line["duração (ms)"] == 1200
+    assert len(line["hora"]) == 8
 
 
-def test_cenarios_disponiveis(tmp_path):
+def test_available_scenarios(tmp_path):
     (tmp_path / "a.json").write_text(
         json.dumps({"cenario": {"id": "a", "titulo": "Zeta", "servico": "s"}}), encoding="utf-8"
     )
     (tmp_path / "b.json").write_text(
         json.dumps({"cenario": {"id": "b", "titulo": "Alfa", "servico": "s"}}), encoding="utf-8"
     )
-    assert [c["id"] for c in cenarios_disponiveis(tmp_path)] == ["b", "a"]
+    assert [c["id"] for c in available_scenarios(tmp_path)] == ["b", "a"]
 
 
-def test_cenarios_reais():
-    ids = {c["id"] for c in cenarios_disponiveis(RAIZ / "dados_dummy" / "cenarios")}
+def test_real_scenarios():
+    ids = {c["id"] for c in available_scenarios(ROOT / "dados_dummy" / "cenarios")}
     assert "banco_lento_com_deploy" in ids
 
 
-def test_app_web_compila():
-    py_compile.compile(str(RAIZ / "app" / "main.py"), doraise=True)
+def test_web_app_compiles():
+    py_compile.compile(str(ROOT / "app" / "main.py"), doraise=True)
 
 
-def test_app_sem_chave_mostra_aviso():
+def test_app_without_key_shows_warning():
     from fastapi.testclient import TestClient
 
-    from app.main import criar_app
+    from app.main import create_app
 
-    cliente = TestClient(criar_app(obter_agente=lambda: None, chave_configurada=lambda: False))
-    sessao = cliente.post("/api/sessoes", json={"cenario": "rate_limit"}).json()
-    resposta = cliente.post(f"/api/sessoes/{sessao['id']}/mensagens", json={"texto": "oi"})
-    assert resposta.status_code == 503 and "OPENAI_API_KEY" in resposta.json()["detail"]
+    client = TestClient(create_app(get_runner=lambda scenario: None, key_configured=lambda: False))
+    session = client.post("/api/sessoes", json={"scenario": "rate_limit"}).json()
+    response = client.post(f"/api/sessoes/{session['id']}/mensagens", json={"text": "oi"})
+    assert response.status_code == 503 and "OPENAI_API_KEY" in response.json()["detail"]

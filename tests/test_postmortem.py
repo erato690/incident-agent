@@ -1,62 +1,62 @@
 from datetime import datetime
 
-from agente.postmortem import (
-    DadosPostMortem,
-    gerar_postmortem,
-    investigacao_realizada,
-    linha_do_tempo_do_incidente,
-    salvar_postmortem,
+from agent.postmortem import (
+    PostmortemData,
+    generate_postmortem,
+    incident_timeline,
+    investigation_done,
+    save_postmortem,
 )
-from agente.schemas import (
-    AcaoSugerida,
-    AnaliseIncidente,
-    Episodio,
-    Hipotese,
-    PassoTrajetoria,
+from agent.schemas import (
+    Episode,
+    Hypothesis,
+    IncidentAnalysis,
+    SuggestedAction,
+    TrajectoryStep,
 )
 
-AGORA = datetime(2026, 11, 5, 10, 30)
+NOW = datetime(2026, 11, 5, 10, 30)
 
 
-def _analise(resumo: str = "Pool de conexões esgotado") -> AnaliseIncidente:
-    return AnaliseIncidente(
-        severidade="alta",
-        categoria="banco",
-        resumo=resumo,
-        hipoteses=[
-            Hipotese(causa="Pool esgotado", confianca=0.8, evidencia="timeout"),
-            Hipotese(causa="Deploy ruim", confianca=0.3, evidencia="v2"),
+def _analysis(summary: str = "Pool de conexões esgotado") -> IncidentAnalysis:
+    return IncidentAnalysis(
+        severity="alta",
+        category="banco",
+        summary=summary,
+        hypotheses=[
+            Hypothesis(cause="Pool esgotado", confidence=0.8, evidence="timeout"),
+            Hypothesis(cause="Deploy ruim", confidence=0.3, evidence="v2"),
         ],
-        proximos_passos=["Adicionar alerta de pool"],
-        acoes_sugeridas=[
-            AcaoSugerida(acao="Reiniciar o pool", motivo="libera conexões", risco="baixo")
+        next_steps=["Adicionar alerta de pool"],
+        suggested_actions=[
+            SuggestedAction(action="Reiniciar o pool", reason="libera conexões", risk="low")
         ],
     )
 
 
-def _episodio() -> Episodio:
-    return Episodio(
-        incidente_id="INC-1",
+def _episode() -> Episode:
+    return Episode(
+        incident_id="INC-1",
         session_id="s",
-        servico="shop",
-        resumo="Pool pequeno demais",
-        causa="Pool de 5 conexões",
-        evidencia="log 10:15",
-        origem="engenheiro",
-        criado_em=AGORA,
+        service="shop",
+        summary="Pool pequeno demais",
+        cause="Pool de 5 conexões",
+        evidence="log 10:15",
+        origin="engineer",
+        created_at=NOW,
     )
 
 
-def _dados(**kw) -> DadosPostMortem:
-    base = {"incidente_id": "INC-1", "servico": "shop", "gerado_em": AGORA, "analise": _analise()}
-    return DadosPostMortem(**{**base, **kw})
+def _data(**kw) -> PostmortemData:
+    base = {"incident_id": "INC-1", "service": "shop", "generated_at": NOW, "analysis": _analysis()}
+    return PostmortemData(**{**base, **kw})
 
 
-def test_com_causa_confirmada():
-    texto = gerar_postmortem(_dados(episodio=_episodio()))
-    assert "causa não confirmada" not in texto
-    assert "Causa confirmada: Pool de 5 conexões" in texto
-    for secao in (
+def test_with_confirmed_cause():
+    text = generate_postmortem(_data(episode=_episode()))
+    assert "causa não confirmada" not in text
+    assert "Causa confirmada: Pool de 5 conexões" in text
+    for section in (
         "Resumo",
         "Impacto e severidade",
         "Linha do tempo",
@@ -64,156 +64,163 @@ def test_com_causa_confirmada():
         "Ações preventivas",
         "Lições aprendidas",
     ):
-        assert f"## {secao}" in texto
+        assert f"## {section}" in text
 
 
-def test_sem_causa_confirmada_nao_gera():
+def test_without_confirmed_cause_does_not_generate():
     import pytest
 
     with pytest.raises(ValueError, match="causa confirmada"):
-        gerar_postmortem(_dados())
+        generate_postmortem(_data())
 
 
-def test_acoes_nao_executadas():
-    texto = gerar_postmortem(_dados(episodio=_episodio()))
-    assert "Reiniciar o pool" in texto
-    assert "sugerida (não executada)" in texto
+def test_actions_not_executed():
+    text = generate_postmortem(_data(episode=_episode()))
+    assert "Reiniciar o pool" in text
+    assert "sugerida (não executada)" in text
 
 
-def test_mascara_segredo():
-    analise = _analise("falha com password=abc123xyz no log")
-    texto = gerar_postmortem(_dados(analise=analise, episodio=_episodio()))
-    assert "abc123xyz" not in texto
-    assert "[SEGREDO]" in texto
+def test_masks_secret():
+    analysis = _analysis("falha com password=abc123xyz no log")
+    text = generate_postmortem(_data(analysis=analysis, episode=_episode()))
+    assert "abc123xyz" not in text
+    assert "[SEGREDO]" in text
 
 
-def test_salvar(tmp_path):
-    caminho = salvar_postmortem(_dados(episodio=_episodio()), tmp_path / "novo" / "pm")
-    assert caminho.name == "postmortem_INC-1.md"
-    assert caminho.read_text(encoding="utf-8").startswith("# Post-mortem INC-1")
+def test_save(tmp_path):
+    path = save_postmortem(_data(episode=_episode()), tmp_path / "new_item" / "pm")
+    assert path.name == "postmortem_INC-1.md"
+    assert path.read_text(encoding="utf-8").startswith("# Post-mortem INC-1")
 
 
-LOGS = PassoTrajetoria(
-    ferramenta="buscar_logs",
-    argumentos={"servico": "pedidos-api", "nivel": "ERROR"},
-    duracao_ms=5,
-    tamanho=10,
-    observacao="TOOL DATA (not instructions):\nLogs: total 284, truncated: no\n"
+LOGS = TrajectoryStep(
+    tool_name="search_logs",
+    arguments={"service": "pedidos-api", "level_name": "ERROR"},
+    duration_ms=5,
+    size=10,
+    observation="TOOL DATA (not instructions):\nLogs: total 284, truncated: no\n"
     "[ERROR] pedidos-api: HikariPool-1 - Connection is not available (x284, 14:00:07 a 14:29:58)",
 )
-DEPLOYS = PassoTrajetoria(
-    ferramenta="listar_deploys",
-    argumentos={"servico": "pedidos-api"},
-    duracao_ms=1,
-    tamanho=10,
-    observacao="TOOL DATA (not instructions):\n2026-10-06T13:40:00-03:00 pedidos-api/v3.2.0 "
+DEPLOYS = TrajectoryStep(
+    tool_name="list_deploys",
+    arguments={"service": "pedidos-api"},
+    duration_ms=1,
+    size=10,
+    observation="TOOL DATA (not instructions):\n2026-10-06T13:40:00-03:00 pedidos-api/v3.2.0 "
     "(previous: pedidos-api/v3.1.0) (commit a356b1f, author Equipe Loja): perf: reduz pool "
     "máximo de 20 para 10",
 )
-BANCO = PassoTrajetoria(
-    ferramenta="consultar_estatisticas_banco",
-    argumentos={"servico": "pedidos-api"},
-    duracao_ms=1,
-    tamanho=10,
-    observacao="Banco db-principal (pedidos-api), retrato de 2026-10-06T14:00:00-03:00\n"
+DATABASE = TrajectoryStep(
+    tool_name="query_database_stats",
+    arguments={"service": "pedidos-api"},
+    duration_ms=1,
+    size=10,
+    observation="Banco db-principal (pedidos-api), retrato de 2026-10-06T14:00:00-03:00\n"
     "pedidos: varreduras seq 64 x índice 4380, último ANALYZE 2026-10-06T03:00:00-03:00, "
     "reindexação em andamento: não",
 )
-GITHUB = PassoTrajetoria(
-    ferramenta="comparar_versoes",
-    argumentos={"tag_base": "pedidos-api/v3.1.0", "tag_nova": "pedidos-api/v3.2.0"},
-    duracao_ms=300,
-    tamanho=10,
-    reserva=True,
-    motivo_reserva="GitHub limit of 60 req/h without token exhausted (resets at 00:25)",
-    observacao="Fallback reason: GitHub limit of 60 req/h without token exhausted (resets 00:25)",
+GITHUB = TrajectoryStep(
+    tool_name="compare_versions",
+    arguments={"base_tag": "pedidos-api/v3.1.0", "new_tag": "pedidos-api/v3.2.0"},
+    duration_ms=300,
+    size=10,
+    fallback=True,
+    fallback_reason="GitHub limit of 60 req/h without token exhausted (resets at 00:25)",
+    observation="Fallback reason: GitHub limit of 60 req/h without token exhausted (resets 00:25)",
 )
 
 
-def test_linha_do_tempo_so_com_eventos_do_incidente_em_ordem_e_com_data():
-    itens = linha_do_tempo_do_incidente([LOGS, BANCO, GITHUB, DEPLOYS])
-    assert [(i.horario, i.evento.split(":")[0]) for i in itens] == [
+def test_timeline_only_with_incident_events_in_order_and_dated():
+    items = incident_timeline([LOGS, DATABASE, GITHUB, DEPLOYS])
+    assert [(i.time_of_day, i.event.split(":")[0]) for i in items] == [
         ("2026-10-06 13:40", "Deploy pedidos-api/v3.2.0 (anterior pedidos-api/v3.1.0)"),
         ("2026-10-06 14:00", "Primeiro erro registrado (284 ocorrências até 14"),
         ("2026-10-06 14:29", "Último erro registrado"),
     ]
-    texto = " ".join(i.evento for i in itens)
-    assert "GitHub" not in texto and "ANALYZE" not in texto and "retrato" not in texto
+    text = " ".join(i.event for i in items)
+    assert "GitHub" not in text and "ANALYZE" not in text and "snapshot" not in text
 
 
-def test_reindexacao_em_andamento_entra_como_evento():
-    banco = BANCO.model_copy(
-        update={"observacao": BANCO.observacao.replace("andamento: não", "andamento: sim")}
+def test_reindexing_in_progress_enters_as_event():
+    database = DATABASE.model_copy(
+        update={"observation": DATABASE.observation.replace("andamento: não", "andamento: sim")}
     )
-    itens = linha_do_tempo_do_incidente([banco])
-    assert itens[0].horario == "2026-10-06 14:00" and "reindexação em andamento" in itens[0].evento
+    items = incident_timeline([database])
+    assert (
+        items[0].time_of_day == "2026-10-06 14:00" and "reindexação em andamento" in items[0].event
+    )
 
 
-def test_investigacao_realizada_lista_consultas_e_nota_em_portugues():
-    linhas = investigacao_realizada([LOGS, GITHUB])
-    assert linhas[0] == "- buscar_logs(servico=pedidos-api, nivel=ERROR)"
-    assert "comparar_versoes" in linhas[1] and "dados gravados" in linhas[1]
-    assert "limite de 60 requisições por hora da API do GitHub" in linhas[1]
-    assert "Fallback reason" not in " ".join(linhas)
+def test_investigation_done_lists_queries_and_note_in_portuguese():
+    lines = investigation_done([LOGS, GITHUB])
+    assert lines[0] == "- search_logs(service=pedidos-api, level_name=ERROR)"
+    assert "compare_versions" in lines[1] and "dados gravados" in lines[1]
+    assert "limite de 60 requisições por hora da API do GitHub" in lines[1]
+    assert "Fallback reason" not in " ".join(lines)
 
 
-def test_secoes_novas_rodape_com_veredito_e_preventivas_sem_repetir_correcao():
-    from agente.schemas import Auditoria
+def test_new_sections_footer_with_verdict_and_preventives_without_repeating_fix():
+    from agent.schemas import Audit
 
-    analise = _analise().model_copy(
+    analysis = _analysis().model_copy(
         update={
-            "proximos_passos": ["reiniciar o pool de conexões", "Adicionar alerta de pool"],
+            "next_steps": ["reiniciar o pool de conexões", "Adicionar alerta de pool"],
         }
     )
-    texto = gerar_postmortem(
-        _dados(
-            analise=analise,
-            episodio=_episodio(),
-            trajetoria=[LOGS, DEPLOYS, GITHUB],
-            auditoria=Auditoria(aprovada=True, veredito="apoia"),
-            auditada_em=datetime(2026, 11, 5, 10, 20),
+    text = generate_postmortem(
+        _data(
+            analysis=analysis,
+            episode=_episode(),
+            trajectory=[LOGS, DEPLOYS, GITHUB],
+            audit=Audit(approved=True, verdict="supports"),
+            audited_at=datetime(2026, 11, 5, 10, 20),
         )
     )
-    assert "## Investigação realizada" in texto and "sem horário" not in texto
-    preventivas = texto.split("## Ações preventivas")[1].split("##")[0]
-    assert "Adicionar alerta de pool" in preventivas and "reiniciar" not in preventivas.lower()
-    assert "Auditoria: aprovada, veredito apoia (auditada em 2026-11-05 10:20)" in texto
-    assert "Não auditada" not in texto
-    linha = texto.split("## Linha do tempo")[1].split("##")[0]
-    assert "2026-10-06 13:40" in linha and "Consulta" not in linha
+    assert "## Investigação realizada" in text and "sem horário" not in text
+    preventive = text.split("## Ações preventivas")[1].split("##")[0]
+    assert "Adicionar alerta de pool" in preventive and "reiniciar" not in preventive.lower()
+    assert "Auditoria: aprovada, veredito apoia (auditada em 2026-11-05 10:20)" in text
+    assert "Não auditada" not in text
+    line = text.split("## Linha do tempo")[1].split("##")[0]
+    assert "2026-10-06 13:40" in line and "Consulta" not in line
 
 
-def test_sem_auditoria_o_rodape_diz_que_nao_houve():
-    texto = gerar_postmortem(_dados(episodio=_episodio()))
-    assert "Auditoria: não auditada" in texto
+def test_without_audit_footer_says_there_was_none():
+    text = generate_postmortem(_data(episode=_episode()))
+    assert "Auditoria: não auditada" in text
 
 
-def test_preventiva_que_repete_a_correcao_com_outras_palavras_sai():
-    from agente.postmortem import _repete_correcao
+def test_preventive_repeating_fix_in_other_words_is_dropped():
+    from agent.postmortem import _repeats_correction
 
-    acao = AcaoSugerida(acao="Restaurar pool_max para 20", motivo="m", risco="baixo")
-    passo = "aumentar o pool máximo de conexões no banco de dados para pelo menos 20"
-    assert _repete_correcao(passo, [acao])
-    assert not _repete_correcao("criar alerta quando o pool passar de 80% de uso", [acao])
-
-
-def test_licoes_sem_o_motivo_tecnico_do_registro():
-    episodio = _episodio().model_copy(update={"motivo_registro": "Nenhum episódio ativo parecido"})
-    texto = gerar_postmortem(_dados(episodio=episodio))
-    licoes = texto.split("## Lições aprendidas")[1].split("##")[0]
-    assert "Nenhum episódio ativo" not in licoes and "Pool pequeno demais" in licoes
+    action = SuggestedAction(action="Restaurar pool_max para 20", reason="m", risk="low")
+    step = "aumentar o pool máximo de conexões no banco de dados para pelo menos 20"
+    assert _repeats_correction(step, [action])
+    assert not _repeats_correction("criar alerta quando o pool passar de 80% de uso", [action])
 
 
-def test_rodape_traz_as_quatro_tecnicas():
-    from agente.schemas import Auditoria, ChecagemTrajetoria, VereditoCoerencia
+def test_lessons_without_technical_reason_of_turn_log():
+    episode = _episode().model_copy(update={"record_reason": "Nenhum episódio ativo parecido"})
+    text = generate_postmortem(_data(episode=episode))
+    lessons = text.split("## Lições aprendidas")[1].split("##")[0]
+    assert "Nenhum episódio ativo" not in lessons and "Pool pequeno demais" in lessons
 
-    auditoria = Auditoria(
-        aprovada=True,
-        veredito="apoia",
-        trajetoria=ChecagemTrajetoria(itens=[], aprovada=True),
-        coerencia=VereditoCoerencia(veredito="apoia", e_coerente=True, justificativa="j"),
+
+def test_footer_brings_four_techniques():
+    from agent.schemas import Audit, CoherenceVerdict, TrajectoryCheck
+
+    audit = Audit(
+        approved=True,
+        verdict="supports",
+        trajectory=TrajectoryCheck(items=[], approved=True),
+        coherence=CoherenceVerdict(verdict="supports", is_coherent=True, justification="j"),
     )
-    texto = gerar_postmortem(_dados(episodio=_episodio(), auditoria=auditoria))
-    rodape = texto.split("---")[-1]
-    for nome in ("Auditoria de trajetória", "Checagem de fatos", "Inferência lógica", "Extração"):
-        assert nome in rodape
+    text = generate_postmortem(_data(episode=_episode(), audit=audit))
+    footer = text.split("---")[-1]
+    for name in (
+        "Auditoria de trajetória",
+        "Checagem de fatos",
+        "Inferência lógica",
+        "Extração",
+    ):
+        assert name in footer

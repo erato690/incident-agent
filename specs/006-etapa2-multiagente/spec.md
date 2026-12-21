@@ -8,10 +8,10 @@
 
 **Input**: User description: "Etapa 2 do incident-agent: sistema multiagente em LangGraph (feature
 006-etapa2-multiagente), cobrindo as Partes 1 a 5 do enunciado em
-specs/notas/enunciado-langgraph-multiagente.md. Fonte das decisões: HANDOFF.md seção 'Decisões tomadas' e
+specs/notas/enunciado-langgraph-multiagente.md. Fonte das decisões:
 docs/desenho-etapa2/index.html. O agente da Etapa 1 deixa de existir na main e fica só na branch
-etapa-1-monolito; os componentes reaproveitados (memoria.py, auditor.py, postmortem.py, acoes.py, ferramentas,
-barreiras, dados_dummy) evoluem. A Fatia 1 já escrita em agente/multiagente/ será conciliada depois com
+etapa-1-monolito; os componentes reaproveitados (memory.py, auditor.py, postmortem.py, actions.py, tools,
+barreiras, dados_dummy) evoluem. A Fatia 1 já escrita em agent/multiagent/ será conciliada depois com
 speckit-converge. Entrega: segunda 21/12/2026 23:59, com notebook por seção e índice rubrica→célula como na
 Etapa 1, relatório PDF e vídeo."
 
@@ -24,7 +24,7 @@ três especialistas por domínio (Observabilidade, Dados e Código), um consenso
 um Testador que tenta derrubar a hipótese vencedora, um Sintetizador que escreve a análise e um Revisor que a
 confere. Escrever na memória de longo prazo exige aprovação humana e passa por um auditor de fidelidade.
 
-O desenho completo, com o motivo de cada decisão, está em `HANDOFF.md` ("Decisões tomadas") e em
+O desenho completo, com o motivo de cada decisão, está em
 `docs/desenho-etapa2/index.html`. Esta spec diz o que o sistema faz e como se comprova; o plano diz como.
 
 A rubrica (29 itens binários, `specs/notas/enunciado-langgraph-multiagente.md`) nomeia tecnologias
@@ -49,7 +49,7 @@ exigência da avaliação, não escolha de implementação.
 | 3.3 saída estruturada e streaming | US1, FR-009 |
 | 3.4 checkpoint humano exercitado | US3, FR-019 a FR-021 |
 | 3.5 double-texting | US2, FR-013 |
-| 3.6 guardrails e análise ética | US2, US6, FR-012, FR-043 |
+| 3.6 guardrails e análise ética | US2, US6, FR-012, FR-012a, FR-043 |
 | 4.1 deployment | US5, FR-030 |
 | 4.2 LangSmith | US5, FR-031 |
 | 4.3 vector store de produção | US5, FR-032 |
@@ -186,8 +186,8 @@ com a outra implementação e comparar os vereditos nos 8 cenários.
 
 O avaliador do curso vê o sistema implantável num servidor de desenvolvimento com assistants, threads e runs,
 todo instrumentado no LangSmith, com um dataset próprio de sistema multiagente avaliado em três granularidades.
-Vê também as comparações que a rubrica pede (com e sem Reflexion, monólito contra hierárquico) e um erro real
-encontrado num trace, corrigido e promovido ao dataset de regressão.
+Vê também a comparação com e sem Reflexion, o diagnóstico escrito do monólito ao lado do redesenho hierárquico
+e um erro real encontrado num trace, corrigido e promovido ao dataset de regressão.
 
 **Why this priority**: cobre a Parte 4 inteira e parte da 1 e da 5, mas só tem o que medir depois de US1 a US3.
 
@@ -205,8 +205,9 @@ desenvolvimento e fazer um run numa thread.
    documentado com o trace, a causa, a correção e a comparação antes e depois.
 4. **Given** os 8 cenários, **When** o especialista de Observabilidade roda com e sem Reflexion, **Then** a
    comparação mostra causa correta, passos, tokens e latência de cada versão.
-5. **Given** a versão monolítica da branch `etapa-1-monolito`, **When** ela roda o mesmo dataset, **Then** o
-   resultado fica registrado ao lado do sistema hierárquico, com as limitações diagnosticadas.
+5. **Given** o código da versão monolítica na branch `etapa-1-monolito`, **When** o diagnóstico é escrito,
+   **Then** cada limitação (ponto único de falha, acoplamento, sobrecarga cognitiva) aponta o arquivo e o trecho
+   dessa branch, ao lado do redesenho hierárquico com AgentTool.
 
 ---
 
@@ -268,7 +269,7 @@ célula apontada e saída.
   seguido de autocrítica (Reflexion) com no máximo 3 iterações. Dados MUST usar Plan-and-Execute, encerrando em
   1 passo quando o banco está normal. Código MUST ser uma cadeia fixa sem laço.
 - **FR-005**: Quando os especialistas divergirem, o sistema MUST resolver por consenso ponderado: placar
-  `Σ peso × confiança`, peso 1.0 dentro do domínio do especialista e 0.5 fora, debate quando a margem
+  `Σ weight × confidence`, peso 1.0 dentro do domínio do especialista e 0.5 fora, debate quando a margem
   normalizada for menor que 0.15, até 5 rodadas. Votos, pesos e justificativas de cada rodada MUST ficar no
   estado.
 - **FR-006**: Um Testador MUST transformar a hipótese vencedora em checagens falsificáveis, executadas por
@@ -288,19 +289,33 @@ célula apontada e saída.
   ponto em que parou, inclusive no meio de uma pausa humana.
 - **FR-011**: O histórico enviado aos modelos MUST ser filtrado e cortado para caber na janela de contexto,
   preservando as observações das ferramentas.
-- **FR-012**: As barreiras da entrada (máscara de segredos, mensagem vazia, moderação e NLU) MUST continuar
-  respondendo de forma fixa, sem chamar agentes, a conteúdo proibido, pedido de ação, injeção, saudação e fora
-  do escopo.
+- **FR-012**: A entrada MUST ter guardrails em camadas, antes de qualquer agente. Primeiro as barreiras
+  determinísticas, sem modelo: máscara de segredos, mensagem vazia, padrões fixos de injeção e moderação.
+  Depois o guardrail de entrada, um LLM que lê o histórico inteiro da conversa junto com a mensagem e
+  a classifica como benigna, injeção, ataque espalhado em vários turnos, conteúdo proibido, pedido de ação ou
+  sofrimento; ele decide entre seguir, recusa neutra ou resposta segura com encaminhamento a uma pessoa. Toda
+  recusa é resposta fixa, sem chamar agentes. Se o guardrail de entrada falhar, o turno MUST terminar com
+  resposta fixa.
+- **FR-012a**: A resposta da investigação MUST passar pelo guardrail de saída antes da entrega: os segredos
+  são mascarados de novo e o guardrail de saída barra vazamento das instruções internas e ordem para executar ação em
+  produção, trocando a resposta por um texto seguro. Se o guardrail de saída falhar, a resposta MUST ser
+  trocada pelo texto seguro.
 - **FR-013**: Uma mensagem que chegar com investigação em andamento na mesma sessão MUST esperar a atual terminar
   (enfileirar).
-- **FR-014**: A escolha do fluxo, hoje um if/else por intenção, MUST virar um Agent Router de fato: saída
-  estruturada, lista fixa de rotas permitidas e rota de fallback.
+- **FR-014**: A escolha do fluxo MUST ser um Agent Router de fato: saída estruturada, lista fixa de rotas
+  permitidas e rota de fallback. O Router também extrai da mensagem o serviço (herdado da conversa quando a
+  mensagem não cita nenhum) e a janela de tempo; saudação e pedido fora do escopo recebem resposta fixa pela
+  rota de fallback.
 - **FR-015**: O post-mortem MUST continuar sendo gerado por template, só a pedido e só com causa confirmada.
 
 **Decisão humana e auditoria (US3)**
 
 - **FR-019**: Antes de gravar causa ou fato na memória de longo prazo, o sistema MUST pausar e mostrar o que vai
   gravar; o engenheiro MUST poder aprovar, editar ou rejeitar, e a execução MUST seguir a partir da resposta.
+  O texto livre da resposta a uma pausa (a edição e a pista) MUST passar pelas mesmas barreiras de uma
+  mensagem, a moderação e o guardrail de entrada com o histórico, logo depois que a pausa retoma; texto barrado
+  ou checagem que falha MUST repetir a pausa, sem gravar nem enviar o texto. As opções fechadas não passam por
+  essa checagem.
 - **FR-020**: Na segunda reprovação do Testador, ao chegar a 8 rodadas, ou quando o Testador devolver não
   verificável, o sistema MUST pausar e perguntar ao engenheiro, mostrando hipóteses, placar e lacunas. O
   engenheiro MUST poder confirmar a causa provável (só no caso não verificável), dar uma pista (uma única vez
@@ -345,8 +360,9 @@ célula apontada e saída.
   tokens, latência), com a escolha justificada; Plan-and-Execute em Dados é a segunda arquitetura alternativa.
 - **FR-036**: Pelo menos um erro real encontrado num trace ao rodar o dataset MUST ser diagnosticado, corrigido e
   promovido ao dataset de regressão, com a evidência do trace e a comparação antes e depois.
-- **FR-037**: A versão monolítica (branch `etapa-1-monolito`) MUST ser avaliada no mesmo dataset, com as
-  limitações diagnosticadas (ponto único de falha, acoplamento, sobrecarga cognitiva) e evidência de cada uma.
+- **FR-037**: As limitações da versão monolítica (branch `etapa-1-monolito`) MUST ser diagnosticadas por
+  escrito (ponto único de falha, acoplamento, sobrecarga cognitiva), cada uma com a evidência apontada no código
+  dessa branch, ao lado do redesenho hierárquico com AgentTool.
 
 **Entrega (US6)**
 
@@ -390,8 +406,8 @@ célula apontada e saída.
 - **SC-001**: Os 29 itens da rubrica têm, cada um, uma célula do notebook ou um trecho do relatório que o
   demonstra, apontados na seção 0.
 - **SC-002**: O notebook roda do início ao fim num clone limpo, sem chave, sem erro.
-- **SC-003**: No dataset dos 8 cenários, o sistema hierárquico acerta a causa em pelo menos tantos cenários
-  quanto a versão monolítica.
+- **SC-003**: No dataset dos 8 cenários, o sistema hierárquico acerta a causa em todos no modo dummy, e o
+  resultado com o modelo real fica registrado por cenário.
 - **SC-004**: Pelo menos um cenário mostra a coordenação mudando o resultado: uma hipótese errada de um
   especialista é reprovada pelo Testador e a análise final aponta outra causa.
 - **SC-005**: O checkpoint humano é exercitado nas três respostas (aprovar, editar, rejeitar) e aparece no
@@ -408,11 +424,11 @@ célula apontada e saída.
 
 - Fontes de dados só de `dados_dummy` (cenários, índice FAISS, `incidentes.db`), como o enunciado pede
   ("alternativas dummy funcionais").
-- A interface web existente (`app/`) continua e passa a chamar o grafo novo; a CLI é a alternativa para o vídeo.
+- A interface web existente (`app/`) chama o grafo novo; a CLI é a alternativa para o vídeo.
 - O notebook da Etapa 1 depende do código que sai da `main` e não roda mais nela; o notebook desta etapa é novo.
-- A Fatia 1 já escrita em `agente/multiagente/` (contratos, topologia, histórico, `AgentTool`, especialistas,
+- A Fatia 1 já escrita em `agent/multiagent/` (contratos, topologia, histórico, `AgentTool`, especialistas,
   9 testes) é o ponto de partida e será conciliada com esta spec pelo `/speckit-converge`.
-- Nomes de domínio em português, como na Etapa 1; inglês só no que vem das bibliotecas ou dos padrões da aula.
-- A versão monolítica roda a partir da branch `etapa-1-monolito` para a comparação; publicar essa branch é um
-  push e depende de confirmação do Rafael.
-- A CLI do Supabase (`supabase-bin`, AUR) ainda não está instalada e só é necessária para o modo produção.
+- Identificadores do código em inglês, com os termos de `docs/glossario.md`; documentação, texto mostrado ao usuário e dados em português.
+- A versão monolítica fica na branch `etapa-1-monolito`, no repositório remoto, e serve de evidência ao
+  diagnóstico do 5.5.
+- A CLI do Supabase (`supabase-bin`, AUR) só é necessária para o modo produção.

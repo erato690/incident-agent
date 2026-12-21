@@ -6,17 +6,17 @@ from pathlib import Path
 import httpx
 import pytest
 
-from agente.github import (
-    MARCA_RESERVA,
-    ComparacaoVersoes,
-    ErroComparacao,
-    comparar_versoes,
-    nome_reserva,
-    resumir_comparacao,
+from agent.github import (
+    FALLBACK_MARK,
+    ComparisonError,
+    VersionComparison,
+    compare_versions,
+    fallback_name,
+    summarize_comparison,
 )
-from tests.fakes import cliente_http, resposta_json
+from tests.fakes import http_client, response_json
 
-BASE, NOVA = "pagamentos-api/v2.13.4", "pagamentos-api/v2.14.0"
+BASE, NEW = "pagamentos-api/v2.13.4", "pagamentos-api/v2.14.0"
 API = {
     "total_commits": 1,
     "commits": [
@@ -39,117 +39,131 @@ API = {
 }
 
 
-def _reserva(tmp_path: Path) -> Path:
-    (tmp_path / nome_reserva(BASE, NOVA)).write_text(json.dumps(API), encoding="utf-8")
+def _fallback(tmp_path: Path) -> Path:
+    (tmp_path / fallback_name(BASE, NEW)).write_text(json.dumps(API), encoding="utf-8")
     return tmp_path
 
 
-def test_nome_reserva_troca_barra():
-    assert nome_reserva(BASE, NOVA) == "pagamentos-api__v2.13.4...pagamentos-api__v2.14.0.json"
+def test_fallback_name_replaces_slash():
+    assert fallback_name(BASE, NEW) == "pagamentos-api__v2.13.4...pagamentos-api__v2.14.0.json"
 
 
-def test_url_usa_barra_literal_e_resume(tmp_path):
-    vistas = []
+def test_url_uses_literal_slash_and_summarizes(tmp_path):
+    seen_requests = []
 
-    def resp(requisicao: httpx.Request):
-        vistas.append(requisicao)
-        return resposta_json(API)
+    def resp(http_request: httpx.Request):
+        seen_requests.append(http_request)
+        return response_json(API)
 
-    comparacao = comparar_versoes(BASE, NOVA, cliente_http(resp), raiz_reserva=tmp_path)
-    assert str(vistas[0].url) == (
+    comparison = compare_versions(BASE, NEW, http_client(resp), fallback_root=tmp_path)
+    assert str(seen_requests[0].url) == (
         "https://api.github.com/repos/erato690/incident-shop/compare/"
         "pagamentos-api/v2.13.4...pagamentos-api/v2.14.0"
     )
-    assert isinstance(comparacao, ComparacaoVersoes) and comparacao.reserva is False
-    assert comparacao.commits[0].mensagem == "feat: cupom" and comparacao.commits[0].autor == "ana"
-    assert "email" not in comparacao.commits[0].model_dump()
+    assert isinstance(comparison, VersionComparison) and comparison.fallback is False
+    assert comparison.commits[0].message == "feat: cupom" and comparison.commits[0].author == "ana"
+    assert "email" not in comparison.commits[0].model_dump()
     assert (
-        comparacao.arquivos[0].nome == "src/Pagamento.java"
-        and len(comparacao.arquivos[0].trecho) <= 800
+        comparison.files[0].name == "src/Pagamento.java" and len(comparison.files[0].snippet) <= 800
     )
 
 
-def test_token_opcional_no_cabecalho(tmp_path, monkeypatch):
-    vistas = []
-    cliente = cliente_http(lambda requisicao: (vistas.append(requisicao), resposta_json(API))[1])
+def test_optional_token_in_header(tmp_path, monkeypatch):
+    seen_requests = []
+    client = http_client(
+        lambda http_request: (seen_requests.append(http_request), response_json(API))[1]
+    )
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    comparar_versoes(BASE, NOVA, cliente, raiz_reserva=tmp_path)
+    compare_versions(BASE, NEW, client, fallback_root=tmp_path)
     monkeypatch.setenv("GITHUB_TOKEN", "t0k")
-    comparar_versoes(BASE, NOVA, cliente, raiz_reserva=tmp_path)
-    assert "authorization" not in vistas[0].headers
-    assert vistas[1].headers["authorization"] == "Bearer t0k"
+    compare_versions(BASE, NEW, client, fallback_root=tmp_path)
+    assert "authorization" not in seen_requests[0].headers
+    assert seen_requests[1].headers["authorization"] == "Bearer t0k"
 
 
 @pytest.mark.parametrize(
-    "falha",
+    "failure",
     [
-        lambda requisicao: httpx.Response(403),
-        lambda requisicao: httpx.Response(429),
-        lambda requisicao: (_ for _ in ()).throw(httpx.ConnectError("sem rede")),
+        lambda http_request: httpx.Response(403),
+        lambda http_request: httpx.Response(429),
+        lambda http_request: (_ for _ in ()).throw(httpx.ConnectError("sem rede")),
     ],
 )
-def test_erros_usam_reserva(tmp_path, falha):
-    comparacao = comparar_versoes(BASE, NOVA, cliente_http(falha), raiz_reserva=_reserva(tmp_path))
-    assert comparacao.reserva is True and len(comparacao.commits) == 1
-    assert MARCA_RESERVA in resumir_comparacao(comparacao)
+def test_errors_use_fallback(tmp_path, failure):
+    comparison = compare_versions(
+        BASE, NEW, http_client(failure), fallback_root=_fallback(tmp_path)
+    )
+    assert comparison.fallback is True and len(comparison.commits) == 1
+    assert FALLBACK_MARK in summarize_comparison(comparison)
 
 
-def test_motivo_do_limite_de_requisicoes_aparece_no_resumo(tmp_path):
-    cabecalhos = {
+def test_rate_limit_reason_appears_in_summary(tmp_path):
+    headers = {
         "x-ratelimit-limit": "60",
         "x-ratelimit-remaining": "0",
         "x-ratelimit-reset": "1793573929",
     }
-    cliente = cliente_http(lambda requisicao: httpx.Response(403, headers=cabecalhos))
-    comparacao = comparar_versoes(BASE, NOVA, cliente, raiz_reserva=_reserva(tmp_path))
-    motivo = comparacao.motivo_reserva
-    assert "GitHub limit of 60 req/h without token exhausted" in motivo
-    assert "x-ratelimit-remaining=0, resets at " in motivo
-    assert f"Fallback reason: {motivo}" in resumir_comparacao(comparacao)
+    client = http_client(lambda http_request: httpx.Response(403, headers=headers))
+    comparison = compare_versions(BASE, NEW, client, fallback_root=_fallback(tmp_path))
+    reason = comparison.fallback_reason
+    assert "GitHub limit of 60 req/h without token exhausted" in reason
+    assert "x-ratelimit-remaining=0, resets at " in reason
+    assert f"Fallback reason: {reason}" in summarize_comparison(comparison)
 
 
-def test_motivo_sem_rede_e_outros_status(tmp_path):
-    def sem_rede(requisicao):
+def test_no_network_reason_and_other_statuses(tmp_path):
+    def no_network(http_request):
         raise httpx.ConnectError("sem rede")
 
-    comparacao = comparar_versoes(
-        BASE, NOVA, cliente_http(sem_rede), raiz_reserva=_reserva(tmp_path)
+    comparison = compare_versions(
+        BASE, NEW, http_client(no_network), fallback_root=_fallback(tmp_path)
     )
-    assert comparacao.motivo_reserva.startswith("no network: ConnectError")
-    comparacao = comparar_versoes(
+    assert comparison.fallback_reason.startswith("no network: ConnectError")
+    comparison = compare_versions(
         BASE,
-        NOVA,
-        cliente_http(lambda requisicao: httpx.Response(500)),
-        raiz_reserva=_reserva(tmp_path),
+        NEW,
+        http_client(lambda http_request: httpx.Response(500)),
+        fallback_root=_fallback(tmp_path),
     )
-    assert comparacao.motivo_reserva == "GitHub responded 500"
+    assert comparison.fallback_reason == "GitHub responded 500"
 
 
-def test_erro_sem_reserva_vira_erro_legivel(tmp_path):
-    with pytest.raises(ErroComparacao, match="recorded fallback"):
-        comparar_versoes(
-            BASE, NOVA, cliente_http(lambda requisicao: httpx.Response(429)), raiz_reserva=tmp_path
+def test_error_without_fallback_becomes_readable_error(tmp_path):
+    with pytest.raises(ComparisonError, match="recorded fallback"):
+        compare_versions(
+            BASE, NEW, http_client(lambda http_request: httpx.Response(429)), fallback_root=tmp_path
         )
 
 
-def test_404_vira_erro_legivel_sem_reserva(tmp_path):
-    with pytest.raises(ErroComparacao, match="not found"):
-        comparar_versoes(
+def test_404_becomes_readable_error_without_fallback(tmp_path):
+    with pytest.raises(ComparisonError, match="not found"):
+        compare_versions(
             BASE,
-            NOVA,
-            cliente_http(lambda requisicao: httpx.Response(404)),
-            raiz_reserva=_reserva(tmp_path),
+            NEW,
+            http_client(lambda http_request: httpx.Response(404)),
+            fallback_root=_fallback(tmp_path),
         )
 
 
-def test_resumo_traz_commits_arquivos_e_trecho(tmp_path):
-    comparacao = comparar_versoes(
-        BASE, NOVA, cliente_http(lambda requisicao: resposta_json(API)), raiz_reserva=tmp_path
+def test_summary_brings_commits_files_and_snippet(tmp_path):
+    comparison = compare_versions(
+        BASE, NEW, http_client(lambda http_request: response_json(API)), fallback_root=tmp_path
     )
-    texto = resumir_comparacao(comparacao)
+    text = summarize_comparison(comparison)
     assert (
-        "feat: cupom" in texto
-        and "src/Pagamento.java" in texto
-        and "+desconto(c.getValor())" in texto
+        "feat: cupom" in text and "src/Pagamento.java" in text and "+desconto(c.getValor())" in text
     )
-    assert MARCA_RESERVA not in texto
+    assert FALLBACK_MARK not in text
+
+
+def test_repo_and_timeout_come_from_settings(tmp_path, monkeypatch):
+    from agent.settings import reset_settings_cache
+
+    seen_requests = []
+    client = http_client(
+        lambda http_request: (seen_requests.append(http_request), response_json(API))[1]
+    )
+    monkeypatch.setenv("GITHUB__REPO", "org/outro-repo")
+    reset_settings_cache()
+    compare_versions(BASE, NEW, client, fallback_root=tmp_path)
+    assert "/repos/org/outro-repo/compare/" in str(seen_requests[0].url)

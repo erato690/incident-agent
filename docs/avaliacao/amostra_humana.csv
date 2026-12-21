@@ -1,0 +1,9 @@
+id,scenario,message,model_main_cause,model_summary,model_evidence,human_cause_correct,human_evidence_faithful,human_comment
+inv_pool_esgotado,pool_esgotado,"O pedidos-api ficou lento e devolvendo 500 por volta das 14h de hoje, no pico do checkout. Alguém consegue ver o que houve?",,,,,,
+inv_banco_lento_com_deploy,banco_lento_com_deploy,Os pedidos estão com timeout desde as 15h47 e a galera está dizendo que foi o deploy que saiu 15h45. Dá pra investigar o que está acontecendo no pedidos-api?,,,,,,
+inv_deploy_com_bug,deploy_com_bug,O pagamentos-api começou a devolver 500 nas confirmações de pagamento por volta das 14h38. O que pode ser?,,,,,,
+inv_env_var_faltando,env_var_faltando,O estoque-worker está reiniciando sem parar desde as 16h20 e a fila de mensagens só cresce. Pode olhar?,,,,,,
+inv_certificado_expirado,certificado_expirado,"O auth-api passou a recusar todos os tokens às 21h, a partir da noite de ontem. Não houve deploy, que eu saiba. O que você acha?",,,,,,
+inv_vazamento_memoria,vazamento_memoria,O auth-api cai de tempos em tempos desde o meio-dia e volta sozinho. Como investigo?,,,,,,
+inv_gateway_fora,gateway_fora,O pagamentos-api não consegue cobrar desde as 9h10 e parou de repente por volta das 10h20. Parece algo nosso?,,,,,,
+inv_rate_limit,rate_limit,"Tem muito erro no pagamentos-api no fim da noite, a partir das 20h05, mas só em alguns momentos. O que pode ser?",,,,,,

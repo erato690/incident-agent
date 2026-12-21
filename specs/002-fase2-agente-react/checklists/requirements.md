@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain — 3 marcadores resolvidos no `/speckit-clarify` (Jev: FR-017; Rafael: FR-019, FR-024)
+- [x] No [NEEDS CLARIFICATION] markers remain — 3 marcadores resolvidos no `/speckit-clarify` (FR-017, FR-019, FR-024)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,4 +31,4 @@
 
 ## Notes
 
-- Os 3 marcadores são decisões entre opções definidas; resolver no `/speckit-clarify` (Jev primeiro).
+- Os 3 marcadores são decisões entre opções definidas; resolver no `/speckit-clarify`.

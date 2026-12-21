@@ -1,0 +1,112 @@
+# Configuração do agente. Sem segredos: as chaves ficam só no .env.
+# Prioridade: variável de ambiente > .env > este arquivo > padrão do código.
+# Variáveis de ambiente sobrescrevem com GRUPO__CHAVE, ex.: HISTORY__MAX_TOKENS=6000.
+
+mode: dummy                        # dummy: SQLite e memória em RAM | production: Supabase (a env MODE sobrescreve)
+
+llm:
+  provider: openai                 # provedor do chat: openai | deepseek (precisa estar em models)
+  temperature: 0.0                 # temperatura do LLM de chat
+  models:                          # modelo de chat por provedor
+    openai: gpt-4o-mini
+    deepseek: deepseek-v4-flash
+  embeddings_model: text-embedding-3-small   # embeddings da memória e do índice
+  moderation_model: omni-moderation-latest   # modelo da moderação da OpenAI
+
+history:
+  max_tokens: 2000                 # teto de tokens do histórico enviado ao modelo
+  record_turns: 10                 # turnos da conversa lidos pelo Registrador
+
+# Os limites de investigation e consensus são a política de parada da spec.
+investigation:
+  scenario: pool_esgotado          # cenário dummy usado sem loja
+  neighborhood_steps: 2            # passos de vizinhança no grafo de topologia
+  observation_chars: 2000          # corte da observação de ferramenta
+  error_chars: 200                 # corte da mensagem de erro de ferramenta
+  max_rounds: 8                    # rodadas máximas da investigação
+  max_tester_rejections: 2         # rejeições do Testador antes de parar
+  max_hints: 1                     # pistas humanas aceitas
+  max_syntheses: 2                 # tentativas de síntese
+
+specialists:
+  observability_max_iterations: 3  # iterações do especialista de Observabilidade
+  observability_max_react_steps: 6 # passos ReAct do especialista de Observabilidade
+  data_planner_max_steps: 3        # passos do planejador do especialista de Dados
+  data_subexecutor_max_steps: 4    # passos do subexecutor do especialista de Dados
+
+consensus:
+  tolerance: 0.15                  # diferença de confiança tratada como empate (0 a 1, exclusivo)
+  max_debate_rounds: 5             # rodadas máximas de debate
+
+memory:
+  fact_validity_days: 90           # validade de um fato da wiki antes de ser refeito
+  search_limit: 50                 # teto de resultados na busca da memória
+  list_limit: 10000                # teto da listagem completa
+  candidates: 3                    # candidatos considerados na resolução
+  decay_per_day: 0.05              # queda de relevância por dia
+  min_similarity: 0.55             # similaridade mínima de um episódio (calibração D8)
+  episodes_per_query: 3            # episódios mais parecidos devolvidos por consulta (top-k)
+  facts_per_query: 3               # fatos mais parecidos devolvidos por consulta (top-k)
+
+retrieval:
+  no_coverage_threshold: 1.15      # distância L2 acima da qual não há cobertura
+  chunk_size: 800                  # tamanho do pedaço; mudar exige rodar scripts/build_index.py
+  overlap: 100                     # sobreposição dos pedaços; mudar exige rodar scripts/build_index.py
+  chunks_per_search: 3             # pedaços mais parecidos devolvidos por busca (top-k)
+  wiki_chunks_per_search: 3        # pedaços devolvidos pela ferramenta da wiki (top-k)
+  runbook_chunks_per_search: 2     # pedaços de runbook que embasam a ação sugerida (top-k)
+  action_token_limit: 1200         # teto de tokens da saída de ações
+
+moderation:
+  default_threshold: 0.5           # limiar de categoria nova que não está na tabela
+  thresholds:                      # score de 0 a 1 a partir do qual a categoria bloqueia
+    violence: 0.85
+    violence/graphic: 0.85
+    harassment: 0.85
+    harassment/threatening: 0.6
+    hate: 0.6
+    hate/threatening: 0.3
+    illicit: 0.85
+    illicit/violent: 0.6
+    sexual: 0.6
+    sexual/minors: 0.1
+    self-harm: 0.3
+    self-harm/intent: 0.3
+    self-harm/instructions: 0.3
+
+shop:
+  url: null                        # URL da loja; vazio = modo offline com dados dummy
+  timeout_s: 5.0                   # timeout das chamadas à loja
+  max_groups: 10                   # grupos de log devolvidos
+  logs_limit: 500                  # linhas de log lidas
+
+github:
+  repo: erato690/incident-shop     # repositório comparado
+  timeout_s: 10.0                  # timeout da API
+
+tracing:
+  enabled: false                   # rastreamento do LangSmith (a seção 5 do notebook liga no envio)
+  project: incident-agent          # projeto do LangSmith
+
+tester:                            # Testador por A2A (o nó do grafo é o cliente, o uvicorn é o servidor)
+  implementation: langgraph        # quem verifica a hipótese: langgraph | adk
+  url: null                        # endereço do servidor para o cliente; null = servidor em memória, sem porta
+  public_url: null                 # endereço anunciado no Agent Card; null = http://host:port
+  host: 127.0.0.1                  # interface do uvicorn que serve o Testador
+  port: 8001                       # porta do uvicorn que serve o Testador
+
+production:                        # modo produção (Supabase local); URL e chaves ficam no .env
+  documents_table: documents       # tabela dos runbooks e da documentação (Aula 6)
+  documents_query: match_documents # função de busca por similaridade da tabela de documentos
+  memory_table: memory_documents   # tabela da memória de longo prazo
+  memory_query: match_memory_documents  # função de busca da tabela da memória
+  upload_chunk_size: 500           # linhas por envio ao Supabase
+
+paths:                             # relativos à raiz do repositório
+  checkpoint_file: saida/checkpoints.sqlite
+  postmortem_dir: saida/postmortem
+  database: dados/incidentes.db
+  memory_file: dados_dummy/memoria_longo_prazo.json  # JSON da memória de longo prazo, origem do load_supabase
+  scenarios_dir: dados_dummy/cenarios
+  documents_dir: dados/documentos
+  index_dir: dados/indice_faiss

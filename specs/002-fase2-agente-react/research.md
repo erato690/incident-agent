@@ -14,7 +14,7 @@
 - **Decision**: `montar_ferramentas(fonte, github)` cria as ferramentas por fábrica (closure); a
   `FonteLoja` já carrega o cenário configurado (id e janela de tempo). O modelo preenche só
   `servico` (e, em `comparar_versoes`, as tags).
-- **Rationale**: decisão do Jev (FR-017) e API sem estado do `incident-shop`. A fábrica também
+- **Rationale**: FR-017 e API sem estado do `incident-shop`. A fábrica também
   serve ao agente clássico, que não aceita contexto de execução.
 - **Alternatives**: `context_schema` do `create_agent` com `ToolRuntime` (moderno, mas não serve
   ao `initialize_agent`); argumento `cenario` na ferramenta (expõe o gabarito, rejeitado).

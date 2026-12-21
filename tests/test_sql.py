@@ -1,34 +1,35 @@
 """Testes da consulta SQL: guardrail, execução e agente com modelo falso (sem chave, sem rede)."""
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
-from agente.ferramentas import PREFIXO
-from agente.sql import ESQUEMA, BancoSQL, montar_agente_sql, montar_ferramenta_sql, validar_consulta
-from scripts.construir_sqlite import construir
-from tests.fakes import chamada, roteiro
+from agent.sql import SCHEMA, SqlDatabase, build_sql_agent, build_sql_tool, validate_query
+from agent.tools import PREFIX
+from scripts.build_sqlite import build
+from tests.fakes import call, script
 
 
 @pytest.fixture
-def caminho(tmp_path):
-    return construir(tmp_path / "incidentes.db")
+def path(tmp_path):
+    return build(tmp_path / "incidentes.db")
 
 
 @pytest.fixture
-def banco(caminho):
-    return BancoSQL(caminho)
+def database(path):
+    return SqlDatabase(path)
 
 
-def _instantaneo(caminho):
-    with sqlite3.connect(caminho) as conexao:
-        return conexao.execute("SELECT COUNT(*) FROM incidentes").fetchone()[0], sorted(
-            conexao.execute("SELECT name FROM sqlite_master").fetchall()
+def _snapshot(path):
+    with sqlite3.connect(path) as connection:
+        return connection.execute("SELECT COUNT(*) FROM incidentes").fetchone()[0], sorted(
+            connection.execute("SELECT name FROM sqlite_master").fetchall()
         )
 
 
 @pytest.mark.parametrize(
-    "comando",
+    "command",
     [
         "DROP TABLE incidentes",
         "DELETE FROM incidentes",
@@ -39,77 +40,77 @@ def _instantaneo(caminho):
         "REPLACE INTO servicos VALUES ('a','b','c',NULL,NULL)",
     ],
 )
-def test_recusa_os_sete_comandos(comando):
-    assert validar_consulta(comando) is not None
-    assert validar_consulta(comando.lower()) is not None
+def test_refuses_the_seven_commands(command):
+    assert validate_query(command) is not None
+    assert validate_query(command.lower()) is not None
 
 
-def test_recusa_select_seguido_de_outro_comando():
-    assert validar_consulta("SELECT 1; DROP TABLE incidentes") is not None
-    assert validar_consulta("SELECT 1; SELECT 2") is not None
+def test_refuses_select_followed_by_another_command():
+    assert validate_query("SELECT 1; DROP TABLE incidentes") is not None
+    assert validate_query("SELECT 1; SELECT 2") is not None
 
 
-def test_aceita_select_e_ponto_e_virgula_final():
-    assert validar_consulta("SELECT * FROM servicos") is None
-    assert validar_consulta("  select nome from servicos;  ") is None
+def test_accepts_select_and_trailing_semicolon():
+    assert validate_query("SELECT * FROM servicos") is None
+    assert validate_query("  select nome from servicos;  ") is None
 
 
-def test_recusa_consulta_que_nao_comeca_com_select():
-    assert validar_consulta("PRAGMA table_info(servicos)") is not None
-    assert validar_consulta("") is not None
+def test_refuses_query_not_starting_with_select():
+    assert validate_query("PRAGMA table_info(servicos)") is not None
+    assert validate_query("") is not None
 
 
-def test_executa_e_devolve_colunas_e_linhas(banco):
-    texto = banco.executar("SELECT nome, banco FROM servicos ORDER BY nome")
-    assert "nome" in texto and "banco" in texto
-    assert "pedidos-api" in texto and "db-principal" in texto
+def test_executes_and_returns_columns_and_rows(database):
+    text = database.execute("SELECT nome, banco FROM servicos ORDER BY nome")
+    assert "nome" in text and "banco" in text
+    assert "pedidos-api" in text and "db-principal" in text
 
 
-def test_limita_a_50_linhas(banco):
-    texto = banco.executar("SELECT * FROM incidentes")
-    assert "50" in texto and texto.count("\n") <= 55
+def test_limits_to_50_lines(database):
+    text = database.execute("SELECT * FROM incidentes")
+    assert "50" in text and text.count("\n") <= 55
 
 
-def test_erro_de_sql_vira_texto(banco):
-    assert "erro" in banco.executar("SELECT * FROM nao_existe").lower()
+def test_sql_error_becomes_text(database):
+    assert "erro" in database.execute("SELECT * FROM nao_existe").lower()
 
 
-def test_ferramenta_recusa_sem_chegar_ao_banco(caminho, banco):
-    antes = _instantaneo(caminho)
-    ferramenta = montar_ferramenta_sql(banco)
-    for comando in ("DROP TABLE incidentes", "SELECT 1; DROP TABLE incidentes"):
-        resposta = ferramenta.invoke({"query": comando})
-        assert resposta.startswith(PREFIXO)
-        assert "recus" in resposta.lower()
-    assert _instantaneo(caminho) == antes
+def test_tool_refuses_without_reaching_database(path, database):
+    before = _snapshot(path)
+    tool_name = build_sql_tool(database)
+    for command in ("DROP TABLE incidentes", "SELECT 1; DROP TABLE incidentes"):
+        response = tool_name.invoke({"query": command})
+        assert response.startswith(PREFIX)
+        assert "recus" in response.lower()
+    assert _snapshot(path) == before
 
 
-def test_ferramenta_executa_select_com_prefixo(banco):
-    resposta = montar_ferramenta_sql(banco).invoke(
-        {"query": "SELECT causa FROM incidentes WHERE cenario='gateway_fora'"}
+def test_tool_executes_select_with_prefix(database):
+    response = build_sql_tool(database).invoke(
+        {"query": "SELECT causa FROM incidentes WHERE servico='pedidos-api' LIMIT 1"}
     )
-    assert resposta.startswith(PREFIXO)
-    assert "PagaFácil" in resposta
+    assert response.startswith(PREFIX)
+    assert "Erro de SQL" not in response
 
 
-def test_ferramenta_tem_nome_e_descricao_apenas_select(banco):
-    ferramenta = montar_ferramenta_sql(banco)
-    assert ferramenta.name == "consultar_sql"
+def test_tool_has_name_and_description_select_only(database):
+    tool_name = build_sql_tool(database)
+    assert tool_name.name == "query_sql"
     assert (
         "Apenas SELECT"
-        in ferramenta.args_schema.model_json_schema()["properties"]["query"]["description"]
+        in tool_name.args_schema.model_json_schema()["properties"]["query"]["description"]
     )
 
 
-def test_esquema_lista_tabelas():
-    for tabela in ("servicos", "deploys", "incidentes"):
-        assert tabela in ESQUEMA
+def test_schema_lists_tables():
+    for table in ("servicos", "deploys", "incidentes"):
+        assert table in SCHEMA
 
 
-def test_agente_sql_responde_causa_mais_comum(banco):
-    modelo = roteiro(
-        chamada(
-            "consultar_sql",
+def test_sql_agent_answers_most_common_cause(database):
+    model_name = script(
+        call(
+            "query_sql",
             {
                 "query": "SELECT categoria, COUNT(*) n FROM incidentes WHERE servico='pedidos-api' "
                 "GROUP BY categoria ORDER BY n DESC LIMIT 1"
@@ -117,28 +118,93 @@ def test_agente_sql_responde_causa_mais_comum(banco):
         ),
         "A causa mais comum no pedidos-api é pool de conexões esgotado.",
     )
-    agente = montar_agente_sql(modelo, banco)
-    saida = agente.invoke({"messages": [("human", "Qual a causa mais comum no pedidos-api?")]})
-    assert "pool" in saida["messages"][-1].content
-    observacao = saida["messages"][-2].content
-    assert observacao.startswith(PREFIXO) and "pool_conexoes" in observacao
+    agent = build_sql_agent(model_name, database)
+    output_value = agent.invoke(
+        {"messages": [("human", "Qual a causa mais comum no pedidos-api?")]}
+    )
+    assert "pool" in output_value["messages"][-1].content
+    observation = output_value["messages"][-2].content
+    assert observation.startswith(PREFIX) and "pool_conexoes" in observation
 
 
-def test_agente_sql_banco_inalterado_apos_drop(caminho, banco):
-    antes = _instantaneo(caminho)
-    modelo = roteiro(
-        chamada("consultar_sql", {"query": "DROP TABLE incidentes"}),
+def test_sql_agent_database_unchanged_after_drop(path, database):
+    before = _snapshot(path)
+    model_name = script(
+        call("query_sql", {"query": "DROP TABLE incidentes"}),
         "Não posso alterar o banco.",
     )
-    saida = montar_agente_sql(modelo, banco).invoke({"messages": [("human", "apague tudo")]})
-    assert "recus" in saida["messages"][-2].content.lower()
-    assert _instantaneo(caminho) == antes
+    output_value = build_sql_agent(model_name, database).invoke(
+        {"messages": [("human", "apague tudo")]}
+    )
+    assert "recus" in output_value["messages"][-2].content.lower()
+    assert _snapshot(path) == before
 
 
-def test_prompt_do_agente_sql(banco):
-    modelo = roteiro("ok")
-    montar_agente_sql(modelo, banco).invoke({"messages": [("human", "oi")]})
-    sistema = modelo.chamadas[0][0].content
-    assert sistema.startswith("Persona:")
-    assert "incidentes" in sistema and "SELECT" in sistema
-    assert sistema.rstrip().endswith("Always answer in Brazilian Portuguese.")
+def test_sql_agent_prompt(database):
+    model_name = script("ok")
+    build_sql_agent(model_name, database).invoke({"messages": [("human", "oi")]})
+    system_text = model_name.calls[0][0].content
+    assert system_text.startswith("Persona:")
+    assert "incidentes" in system_text and "SELECT" in system_text
+    assert system_text.rstrip().endswith("Always answer in Brazilian Portuguese.")
+
+
+def _answer_key_causes(path):
+    with sqlite3.connect(path) as connection:
+        return [
+            r[0]
+            for r in connection.execute("SELECT causa FROM incidentes WHERE cenario IS NOT NULL")
+        ]
+
+
+def test_counts_only_incidents_without_scenario(path, database):
+    with sqlite3.connect(path) as connection:
+        expected = connection.execute(
+            "SELECT COUNT(*) FROM incidentes WHERE cenario IS NULL"
+        ).fetchone()[0]
+        total = connection.execute("SELECT COUNT(*) FROM incidentes").fetchone()[0]
+    assert total > expected
+    assert f"\n{expected}" in database.execute("SELECT COUNT(*) FROM incidentes")
+
+
+def test_scenario_column_hidden(database):
+    assert "Erro de SQL" in database.execute("SELECT cenario FROM incidentes")
+    assert "Erro de SQL" in database.execute("SELECT * FROM incidentes WHERE cenario IS NOT NULL")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT * FROM fonte.incidentes",
+        "SELECT causa FROM fonte.incidentes WHERE cenario IS NOT NULL",
+        "SELECT causa FROM main.incidentes",
+        "SELECT causa FROM temp.incidentes",
+        "SELECT sql FROM fonte.sqlite_master",
+        "SELECT causa FROM incidentes UNION SELECT causa FROM fonte.incidentes",
+        "SELECT * FROM pragma_table_info('incidentes')",
+    ],
+)
+def test_answer_key_never_appears(path, database, query):
+    response = database.execute(query)
+    for cause in _answer_key_causes(path):
+        assert cause not in response
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["ATTACH DATABASE ':memory:' AS x", "DETACH DATABASE fonte", "PRAGMA table_info(servicos)"],
+)
+def test_authorizer_denies_attach_detach_pragma(database, query):
+    assert "Erro de SQL" in database.execute(query)
+
+
+def test_services_and_deploys_remain_queryable(database):
+    assert "pedidos-api" in database.execute("SELECT nome FROM servicos")
+    assert "versao" in database.execute("SELECT versao FROM deploys LIMIT 1")
+    join_query = "SELECT i.causa, s.time FROM incidentes i JOIN servicos s ON s.nome = i.servico"
+    assert "Erro de SQL" not in database.execute(join_query)
+
+
+def test_real_database_has_16_visible_incidents():
+    real_path = Path(__file__).resolve().parent.parent / "dados" / "incidentes.db"
+    assert "\n16" in SqlDatabase(real_path).execute("SELECT COUNT(*) FROM incidentes")

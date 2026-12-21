@@ -33,4 +33,4 @@
 
 - Nomes de tecnologia nos requisitos (`StateGraph`, `ToolNode`, `AgentTool`, A2A, LangSmith, LangGraph
   Platform, Supabase com PGVector, Google ADK) são exigência literal da rubrica ou decisão já registrada no
-  `HANDOFF.md`, não escolha de implementação feita pela spec. Os critérios de sucesso não citam tecnologia.
+  desenho (`docs/desenho-etapa2/index.html`), não escolha de implementação feita pela spec. Os critérios de sucesso não citam tecnologia.

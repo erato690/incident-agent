@@ -17,8 +17,7 @@ CoALA em tabela; janela de contexto com busca (filtro de relevância e janela de
 na episódica com decaimento temporal); comparar ferramentas de memória (LangMem × Mem0 × Letta) e
 justificar o padrão próprio; chatbot com ConversationBufferMemory clássica e depois MemorySaver
 como padrão, com justificativa; intenção e entidades com AnaliseNLU em turnos reais; multi-turno
-com decomposição impresso. Considerar as notas em specs/notas/proximas-fases-causas-pendentes.md
-como opção de escopo a decidir (nível 3). Prompts em inglês; testes sem chave e sem rede; bateria
+com decomposição impresso. Prompts em inglês; testes sem chave e sem rede; bateria
 com a chave no notebook; seção 3 independente das anteriores. Fora do escopo: SQL e FAISS/RAG
 (Fase 4), auditor, post-mortem, Streamlit e LangSmith (Fase 5)."
 
@@ -78,7 +77,7 @@ Itens da rubrica atendidos (constitution, princípio IX):
   `incident-shop` (só nota).
 - Q: Como o agente consulta a memória de longo prazo durante a investigação? → A: Por uma
   ferramenta só leitura nova (`consultar_memoria`), que aparece na trajetória; o prompt orienta
-  chamá-la em "já aconteceu antes?" e no início das investigações. (Nível 2; Jev, confiança 0,96.)
+  chamá-la em "já aconteceu antes?" e no início das investigações. (Nível 2.)
 - Q: No mesmo incidente, o engenheiro confirma uma causa diferente da já registrada; o que fazer?
   → A (Rafael, D5): resolução de memória como no material do curso. Um modelo decide inserir um
   episódio novo ou atualizar um existente, com motivo registrado; atualizar arquiva o episódio

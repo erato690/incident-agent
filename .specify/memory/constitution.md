@@ -34,12 +34,14 @@ Razão: uma resposta sem lastro em produção leva a uma correção errada.
 
 ### III. Barreira de escopo
 
-- Toda mensagem MUST passar, antes de qualquer agente, pela máscara de segredos, pela checagem de mensagem
-  vazia, pela moderação e pelo NLU.
-- Saudação, fora do escopo, conteúdo proibido, pedido de ação e tentativa de injeção MUST receber resposta
-  fixa, sem chamar agente.
+- Toda mensagem MUST passar, antes de qualquer agente, pelas barreiras determinísticas (máscara de segredos,
+  mensagem vazia, padrões fixos de injeção e moderação) e pelo guardrail de entrada, um LLM que lê o histórico inteiro
+  da conversa.
+- Saudação, fora do escopo, conteúdo proibido, pedido de ação e tentativa de injeção, inclusive espalhada em
+  vários turnos, MUST receber resposta fixa, sem chamar agente.
 - O fluxo das demais mensagens MUST ser escolhido por um Agent Router com saída estruturada, lista fixa de
   rotas e rota de fallback.
+- A resposta da investigação MUST passar pelo guardrail de saída antes da entrega.
 
 Razão: economiza custo e impede que o sistema seja usado fora do propósito.
 
@@ -47,12 +49,12 @@ Razão: economiza custo e impede que o sistema seja usado fora do propósito.
 
 - Curto prazo: o estado do grafo do topo, persistido por checkpointer com `thread_id` igual ao `session_id`.
   O histórico enviado aos modelos MUST ser filtrado e cortado, preservando as observações das ferramentas.
-- Longo prazo: o `MemoriaLongoPrazo` existente MUST ser usado como componente pronto, sem reconstruir
+- Longo prazo: o `LongTermMemory` existente MUST ser usado como componente pronto, sem reconstruir
   indexação nem recuperação; muda só o backend do vector store.
 - Gravar causa ou fato MUST exigir aprovação humana com `interrupt` (aprovar, editar ou rejeitar) e PASS do
   auditor de fidelidade, que confere se o registro é o que o humano confirmou e o que a evidência sustenta.
   Cada gravação MUST registrar quem aprovou. A exceção é o fato tirado da documentação, gravado sem humano
-  com fonte `documentacao` e validade de 90 dias.
+  com fonte `documentation` e validade de 90 dias.
 - O grafo de topologia dos sistemas MUST ser montado em memória, sem modelo de linguagem, e MUST NOT usar
   as linhas do histórico de incidentes que são o gabarito dos cenários (`cenario IS NOT NULL`).
 
@@ -74,9 +76,9 @@ Razão: o professor avalia pelos padrões do curso e pela rubrica.
 
 ### VI. Modelos: escolha explícita entre DeepSeek e OpenAI
 
-- Dois provedores de chat, numa tabela única em `agente/config.py`: `deepseek` e `openai`, temperatura 0.
+- Dois provedores de chat, numa tabela única em `agent/config.py`: `deepseek` e `openai`, temperatura 0.
   Embeddings: OpenAI `text-embedding-3-small`.
-- A escolha MUST ser explícita e acontecer uma vez: argumento de `escolher_llm(provedor)`, senão a variável
+- A escolha MUST ser explícita e acontecer uma vez: argumento de `choose_llm(provider)`, senão a variável
   `LLM_PROVEDOR`, senão `openai`. Valor inválido ou chave ausente MUST gerar erro claro. Não há troca
   automática entre provedores.
 - O Testador em Google ADK MUST usar o mesmo provedor, por meio do `LiteLlm`.
@@ -110,7 +112,7 @@ Razão: JSON é verificável por código; o post-mortem é o registro final para
 
 - Uma spec por etapa da disciplina; cada requisito MUST apontar o item da rubrica (29 itens binários) ou a
   decisão do desenho que atende.
-- Funcionalidade que não atende item da rubrica nem decisão registrada no `HANDOFF.md` MUST NOT ser
+- Funcionalidade que não atende item da rubrica nem decisão registrada no desenho (`docs/desenho-etapa2/index.html`) MUST NOT ser
   construída antes da entrega.
 
 Razão: o prazo é curto e cada item é avaliado como demonstrou ou não demonstrou.
@@ -138,7 +140,7 @@ Razão: entregáveis definidos pela disciplina e segurança das chaves.
   Supervisor após reprovação e pausar para o humano MUST ser decididos por arestas em código, com tetos
   fixos: 8 rodadas de investigação, 5 rodadas de debate, 2 reprovações do Testador, 1 pista do humano e 1
   nova síntese após o Revisor.
-- A falha de um especialista MUST virar um achado com `status="falha"`, sem derrubar o fluxo.
+- A falha de um especialista MUST virar um achado com `status="failure"`, sem derrubar o fluxo.
 
 Razão: um modelo que decide quando parar pode não parar; regras em código são testáveis e auditáveis.
 
@@ -148,13 +150,14 @@ Camadas na ordem em que atuam.
 
 | # | Camada | Protege contra | Como |
 |---|--------|----------------|------|
-| 1 | Máscara e moderação | Segredo vazando para terceiros; ódio, assédio, violência | Máscara local de segredos e dados pessoais antes de qualquer serviço externo; moderação com limiar por categoria (`LIMIARES` em `agente/moderacao.py`), para jargão técnico como "OOMKilled" não gerar falso positivo |
-| 2 | NLU e Agent Router | Saudação, fora do escopo, pedido de ação, injeção | Resposta fixa sem chamar agente; rotas só da lista fixa, com fallback |
+| 1 | Máscara e moderação | Segredo vazando para terceiros; ódio, assédio, violência | Máscara local de segredos e dados pessoais antes de qualquer serviço externo; moderação com limiar por categoria (`THRESHOLDS` em `agent/moderation.py`), para jargão técnico como "OOMKilled" não gerar falso positivo |
+| 2 | Barreiras fixas, guardrail de entrada e Agent Router | Injeção, inclusive em vários turnos; conteúdo proibido; pedido de ação; saudação e fora do escopo | Padrões fixos de injeção; guardrail de entrada com LLM sobre o histórico inteiro, com recusa neutra ou encaminhamento a uma pessoa; Router com rotas só da lista fixa e fallback; toda recusa é resposta fixa, sem chamar agente |
 | 3 | Ferramentas por domínio | `DROP` ou `DELETE`; especialista fora do seu domínio | Só ferramentas de leitura, cada especialista só com as do seu domínio; SQL com filtro de comandos e `PRAGMA query_only = ON` |
 | 4 | Dados que voltam | Log com texto malicioso | Saída de ferramenta é dado, nunca instrução |
 | 5 | Coordenação | Laço sem fim, causa sem prova | Parada e tetos em código (princípio XI); Testador antes de afirmar causa; Revisor antes da resposta |
-| 6 | Escrita | Memória contaminada | `interrupt` com aprovação humana e auditor de fidelidade antes de gravar |
-| 7 | Concorrência | Duas execuções no mesmo estado | Mensagem na mesma sessão espera a investigação em andamento (enfileirar) |
+| 6 | Escrita | Memória contaminada | `interrupt` com aprovação humana e auditor de fidelidade antes de gravar; o texto livre da resposta à pausa (edição, pista) passa pela moderação e pelo guardrail de entrada, e texto barrado ou checagem que falha repete a pausa |
+| 7 | Saída | Segredo ou instrução interna na resposta; ordem para executar ação | Máscara de novo na resposta; checagem fixa de trechos dos prompts; guardrail de saída com LLM que troca a resposta por texto seguro |
+| 8 | Concorrência | Duas execuções no mesmo estado | Mensagem na mesma sessão espera a investigação em andamento (enfileirar) |
 
 - Teste obrigatório: "o container levou OOMKilled" MUST passar pelas camadas 1 e 2.
 
@@ -169,9 +172,11 @@ Camadas na ordem em que atuam.
 - Detalhe trivial e reversível que não muda comportamento pode ser decidido pelo agente. Mudança de
   comportamento, schema, dependência, arquitetura, escopo ou prazo é decisão do Rafael.
 - Documentação, commits e respostas em português.
-- Código limpo: nomes de domínio em português consistente (snake_case para funções e variáveis, PascalCase
-  para classes, MAIÚSCULAS para constantes); inglês só no que vem das bibliotecas ou dos nomes de padrão do
-  curso. Funções curtas; comentário só quando explica o porquê. O código em `agente/`, `app/`, `scripts/`,
+- Código limpo: todo identificador em inglês (pacotes, módulos, classes, funções, variáveis, campos de
+  modelo e chaves de estado), com snake_case para funções e variáveis, PascalCase para classes e MAIÚSCULAS
+  para constantes. Os prompts são em inglês e terminam pedindo resposta em português. Continuam em
+  português os dados (colunas do banco, chaves dos JSON de cenário, valores de modo de falha), o texto
+  mostrado ao usuário e a documentação. O glossário de termos fica em `docs/glossario.md`. Funções curtas; comentário só quando explica o porquê. O código em `agent/`, `app/`, `scripts/`,
   `tests/` e o notebook MUST passar em `ruff check` e `ruff format --check` sem avisos.
 - Toda regra dos princípios II, IV e XI MUST ter teste automatizado offline.
 - Antes de declarar uma tarefa concluída, os testes MUST passar e a seção do notebook correspondente MUST
@@ -186,4 +191,4 @@ Camadas na ordem em que atuam.
   princípio; MINOR adiciona princípio ou seção ou amplia regra; PATCH corrige redação.
 - O documento descreve só as regras em vigor; o histórico das versões fica no git.
 
-**Version**: 3.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-12-18
+**Version**: 3.2.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-12-19
