@@ -190,3 +190,7 @@ O teste de arquitetura (`tests/test_architecture.py`) cobre `agent/multiagent/`:
 - Glossário (termos em português e nomes no código): `docs/glossario.md`.
 - A versão de agente único está na branch `etapa-1-monolito`.
 - O relatório em PDF não fica no repositório.
+
+## Uso de IA
+
+Usei o Claude Code (Anthropic) como assistente de programação e de documentação: implementou código e testes, revisou diffs, montou as opções de cada decisão técnica e escreveu textos, sob a minha direção. O Google Gemini (Antigravity) serviu de revisor independente. Eu defini o escopo, a arquitetura e os critérios de aceite, escolhi entre as opções e revisei os resultados; a responsabilidade pelo conteúdo é minha. Os modelos usados pelo próprio sistema (OpenAI e Google ADK) e o detalhe do que conferi estão na seção "Uso de IA" do relatório.

@@ -112,7 +112,7 @@ Razão: JSON é verificável por código; o post-mortem é o registro final para
 
 - Uma spec por etapa da disciplina; cada requisito MUST apontar o item da rubrica (29 itens binários) ou a
   decisão do desenho que atende.
-- Funcionalidade que não atende item da rubrica nem decisão registrada no `HANDOFF.md` MUST NOT ser
+- Funcionalidade que não atende item da rubrica nem decisão registrada no desenho (`docs/desenho-etapa2/index.html`) MUST NOT ser
   construída antes da entrega.
 
 Razão: o prazo é curto e cada item é avaliado como demonstrou ou não demonstrou.

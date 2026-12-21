@@ -227,14 +227,12 @@ com store injetável.
 - [x] T068 [US6] Rodar `projeto.ipynb` com a chave para gravar as saídas reais e conferir que ele também roda do início ao fim sem chave
 - [x] T069 [P] [US6] Reescrever o `README.md` para a Etapa 2: o que é, como rodar (notebook, CLI, web, `langgraph dev`, modo produção), onde está a Etapa 1 (branch `etapa-1-monolito`)
 - [ ] T070 [US6] Escrever o relatório em `docs/relatorio.md` (fora do git) com a voz do Rafael: domínio e decomposição; decisões aula a aula; classificação LLM Call/Chain/Router; padrão de workflow; LangGraph contra outros orquestradores; ACP; padrão de cada mecanismo e os excluídos; trade-off da topologia; pattern-first como arquitetura hexagonal; guardrails e autonomia, decepção e responsabilização; resultados; limitações; fontes conferidas, inclusive IA. Gerar `nome_sobrenome_ai-agents_langgraph-multiagent.pdf`
-- [ ] T071 [US6] Roteiro do vídeo em `docs/roteiro-video.md`: delegação composta de volta, checkpoint humano exercitado e um guardrail acionado
 
 ---
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
 - [x] T072 [P] Atualizar `diagrams/` e `docs/desenho-etapa2/index.html` se a implementação mudou algum nó; reembutir os SVGs com `scripts/diagrams/embed_svgs.py`
-- [x] T073 [P] Atualizar o `HANDOFF.md` para o estado final (só o estado atual, sem histórico)
 - [x] T074 Rodar o `quickstart.md` do passo 1 ao 8 e corrigir o que falhar
 - [x] T075 Conferir a seção 0 do notebook contra a rubrica: cada um dos 29 itens com célula e saída (SC-001)
 

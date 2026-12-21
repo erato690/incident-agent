@@ -8,7 +8,7 @@
 
 **Input**: User description: "Etapa 2 do incident-agent: sistema multiagente em LangGraph (feature
 006-etapa2-multiagente), cobrindo as Partes 1 a 5 do enunciado em
-specs/notas/enunciado-langgraph-multiagente.md. Fonte das decisões: HANDOFF.md seção 'Decisões tomadas' e
+specs/notas/enunciado-langgraph-multiagente.md. Fonte das decisões:
 docs/desenho-etapa2/index.html. O agente da Etapa 1 deixa de existir na main e fica só na branch
 etapa-1-monolito; os componentes reaproveitados (memory.py, auditor.py, postmortem.py, actions.py, tools,
 barreiras, dados_dummy) evoluem. A Fatia 1 já escrita em agent/multiagent/ será conciliada depois com
@@ -24,7 +24,7 @@ três especialistas por domínio (Observabilidade, Dados e Código), um consenso
 um Testador que tenta derrubar a hipótese vencedora, um Sintetizador que escreve a análise e um Revisor que a
 confere. Escrever na memória de longo prazo exige aprovação humana e passa por um auditor de fidelidade.
 
-O desenho completo, com o motivo de cada decisão, está em `HANDOFF.md` ("Decisões tomadas") e em
+O desenho completo, com o motivo de cada decisão, está em
 `docs/desenho-etapa2/index.html`. Esta spec diz o que o sistema faz e como se comprova; o plano diz como.
 
 A rubrica (29 itens binários, `specs/notas/enunciado-langgraph-multiagente.md`) nomeia tecnologias

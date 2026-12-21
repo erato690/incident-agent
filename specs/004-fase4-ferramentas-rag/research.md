@@ -1,7 +1,6 @@
 # Research: Fase 4 — ferramentas externas, consulta SQL e RAG
 
-Rodada única de decisões (2026-11-05), preparada antes de codar. O Jev (jev-1.14.0) deu opinião,
-com a confiança entre parênteses. **Rafael decidiu em 2026-11-05: todas as opções recomendadas**
+Rodada única de decisões (2026-11-05), preparada antes de codar. **Rafael decidiu em 2026-11-05: todas as opções recomendadas**
 (ver "Decisões do Rafael" no fim).
 
 ## Mapeamento contra o material da aula
@@ -23,7 +22,7 @@ com a confiança entre parênteses. **Rafael decidiu em 2026-11-05: todas as op�
 | Sugestão sem execução | restrição de capacidade e humano no laço (só conceito) | aula 6 (42:16, 45:34) | Conceito |
 | Estatísticas do banco | `@tool` genérica | — | Sem desvio |
 
-O texto oficial da rubrica não está no material. Só há o resumo em `estudo/jev/avaliar.py`:
+O texto oficial da rubrica não está no material. Só há um resumo:
 "ferramentas hardcoded vs semanticas, tipos de API, text-to-query, agente de recuperacao FAISS,
 diagnostico de falha de recuperacao + query transformation".
 
@@ -44,12 +43,12 @@ diagnostico de falha de recuperacao + query transformation".
 ## Decisões pendentes (nível 3)
 
 ### D1 — Escopo
-- **A (rec.; Jev A 0,68):** rubrica completa mais todo o escopo combinado.
+- **A (rec.):** rubrica completa mais todo o escopo combinado.
 - **B:** só o escopo combinado. Perde text-to-query, FAISS e a falha de recuperação.
 - **C:** como A, mas sem a pergunta ao usuário e sem a validade dos fatos.
 
 ### D2 — Estatísticas do banco
-- **A (rec.; Jev A 0,67):** rota `GET /estatisticas_banco` no incident-shop (contrato 1.1.0),
+- **A (rec.):** rota `GET /estatisticas_banco` no incident-shop (contrato 1.1.0),
   `@tool` fixa no agente e `dados_dummy` regravado. É o que foi combinado e mostra a "API
   interna". Exige sessão no shop, push e redeploy no Railway. Custa cerca de +3 h.
 - **B:** tabela no estilo `pg_stat_user_tables` na SQLite local, consultada pelo text-to-query.
@@ -59,18 +58,18 @@ diagnostico de falha de recuperacao + query transformation".
 ### D3 — Conteúdo da SQLite
 - **B (rec. se D2 = A):** histórico de incidentes, serviços e deploys, para perguntas como
   "quantos incidentes o pedidos-api teve e qual a causa mais comum?". Não repete a rota.
-- **A (Jev A 0,38):** snapshot do db-principal por cenário (pedidos, estoque e estatísticas).
+- **A:** snapshot do db-principal por cenário (pedidos, estoque e estatísticas).
   Natural se D2 = B.
 - **C:** as duas bases (+1 h).
 
 ### D4 — Recusa de escrita no SQL
-- **B (rec.; Jev B 0,88):** só o que a aula ensina: lista negra, início `SELECT` e recusa de `;`
+- **B (rec.):** só o que a aula ensina: lista negra, início `SELECT` e recusa de `;`
   com um segundo comando.
 - **A:** como B, mais conexão `mode=ro` e `PRAGMA query_only`. É defesa extra, mas vai além da
   aula.
 
 ### D5 — Corpus e ferramenta de recuperação
-- **A (rec.; Jev A 0,74):**
+- **A (rec.):**
   - Corpus de 8 a 12 runbooks e páginas de documentação em markdown, escritos para o projeto.
     Inclui a documentação fictícia do PagaFácil e o runbook de reindexação.
   - `@tool` com `similarity_search_with_score` (aula 6), que mostra os scores.
@@ -79,7 +78,7 @@ diagnostico de falha de recuperacao + query transformation".
 - **C:** indexar episódios passados em vez de runbooks.
 
 ### D6 — "Pesquisa externa" da memória semântica (busca na web não foi ensinada)
-- **A (rec.; Jev A 0,51 × B 0,48):** a pesquisa é uma busca na documentação indexada no FAISS.
+- **A (rec.):** a pesquisa é uma busca na documentação indexada no FAISS.
   Se achar, grava o fato com fonte "documentacao", data e validade. Usa só peças da aula e roda
   sem rede.
 - **B:** `@tool` HTTP (padrão da aula 3) que baixa a página do PagaFácil publicada no repositório
@@ -88,7 +87,7 @@ diagnostico de falha de recuperacao + query transformation".
   é determinístico.
 
 ### D7 — Pergunta ao usuário (sem `interrupt` ensinado)
-- **A (rec.; Jev A 1,00):** a resposta traz a pergunta (padrão do "dado faltante"). No turno
+- **A (rec.):** a resposta traz a pergunta (padrão do "dado faltante"). No turno
   seguinte, o dado vira fato com fonte "usuario" só depois de confirmado, por uma ferramenta de
   gravação com trava, como `gravar_episodio`.
 - **B:** `interrupt` do LangGraph (não ensinado).
@@ -96,7 +95,7 @@ diagnostico de falha de recuperacao + query transformation".
   automático.
 
 ### D8 — Sugestão de ação
-- **A (rec.; Jev A 0,73):**
+- **A (rec.):**
   - Ferramenta semântica `sugerir_acao`: um LLM dentro da ferramenta, que é o exemplo de
     ferramenta semântica da aula 6.
   - Recebe o diagnóstico e o runbook.

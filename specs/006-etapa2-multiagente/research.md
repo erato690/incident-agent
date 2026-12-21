@@ -1,6 +1,6 @@
 # Research: Etapa 2 — sistema multiagente
 
-As decisões de arquitetura foram tomadas no desenho e estão em `HANDOFF.md` ("Decisões tomadas"), com o
+As decisões de arquitetura foram tomadas no desenho e estão em `docs/desenho-etapa2/index.html`, com o
 motivo de cada uma. Este arquivo registra só o que o plano precisou resolver além delas: pontos técnicos
 abertos e decisões que dependem do Rafael.
 
@@ -20,7 +20,7 @@ abertos e decisões que dependem do Rafael.
 
 ### R2. O que vai para o Supabase no modo produção
 
-- **Contexto**: o `HANDOFF.md` diz que memória e documentos vão para o Supabase. O `LongTermMemory`
+- **Contexto**: o desenho diz que memória e documentos vão para o Supabase. O `LongTermMemory`
   (`agent/memory.py`) cria o `InMemoryVectorStore` dentro do construtor e lê o registro interno do store
   (`self._store.store`) em três lugares, para atualizar metadados sem reembedar e listar episódios. Trocar
   o backend não é só passar outro store.
@@ -282,7 +282,6 @@ abertos e decisões que dependem do Rafael.
   - C. B com cada módulo dividido em regra pura e parte de framework.
   - D. Só declarar a limitação no relatório.
 - **Recomendação**: A, pelo prazo; o subagente de arquitetura estimou 3 a 5 h para A e 10 a 16 h para B.
-  O Jev não foi consultado (sem `TYPESAFE_API_KEY` na sessão).
 - **Decisão (Rafael, 2026-12-19)**: A. Na mesma rodada, remover as sobras da Etapa 1 que nada referencia:
   `scripts/rename/`, `scripts/generate_diagrams.py` com as imagens que só ele usa, imagens de `docs/img/`
   sem referência e `__pycache__` velhos.
@@ -307,7 +306,7 @@ abertos e decisões que dependem do Rafael.
     o relatório.
   - B. Só a evidência real, a análise de 3.6 e a reclassificação; as quatro tarefas viram limitação.
   - C. Parar e deixar como está.
-- **Recomendação**: A, por seguir o enunciado e a spec. Jev: A com confiança 0,33 (A 55 %, B 41 %).
+- **Recomendação**: A, por seguir o enunciado e a spec.
 - **Decisão (Rafael, 2026-12-20)**: seguir o plano e, no fim, rodar o notebook com o modelo real duas
   vezes, com o trace do LangSmith ligado.
 - **Motivo**: os itens parciais vêm de faltar execução real; duas rodadas com trace deixam a evidência no
@@ -391,4 +390,3 @@ abertos e decisões que dependem do Rafael.
 
 ## Pesquisa sem acesso
 
-- O Jev (TypeSafe) não foi consultado: a variável `TYPESAFE_API_KEY` não está definida nesta sessão.

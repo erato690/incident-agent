@@ -41,14 +41,13 @@ runbooks) ficam nas Fases 3 e 4, onde a constitution os coloca; a seção 2 apon
 
 - Q: Sem `LOJA_URL`, como as ferramentas sabem qual cenário gravado ler? → A: Cenário explícito
   na configuração do teste ou da conversa; a ferramenta injeta o cenário (e a janela de tempo dele)
-  na consulta, e o modelo nunca escolhe nem vê o id do cenário. (Decisão do
-  Jev, confiança 1,0.)
+  na consulta, e o modelo nunca escolhe nem vê o id do cenário.
 - Q: Qual memória o agente moderno usa nas conversas com vários turnos? → A: Histórico explícito
   por turno, como na Fase 1 (`{mensagem, historico}`); `MemorySaver` com resumo fica para a Fase 3.
-  (Decisão do Rafael; Jev ficou com confiança 0,48.)
+  (Decisão do Rafael.)
 - Q: Como a análise final do agente vira `AnaliseIncidente`? → A: O agente termina com uma
   mensagem contendo o JSON; o parser da Fase 1, validado contra o schema e com `with_retry` e
-  `with_fallbacks`, é aplicado à última mensagem. (Decisão do Rafael; Jev ficou com confiança 0,55.)
+  `with_fallbacks`, é aplicado à última mensagem. (Decisão do Rafael.)
 
 ## User Scenarios & Testing *(mandatory)*
 

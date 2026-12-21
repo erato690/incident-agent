@@ -14,17 +14,16 @@ namespaces do store diferentes (`("episodica", servico)` e `("semantica", assunt
 
 ## Decisões de nível 3 (Rafael, 2026-11-02)
 
-Análise do arquiteto (`ruflo-swarm:architect`, Sonnet, sem editar arquivos) e recomendação do
-Jev antes da escolha. Verificado no ambiente local: `InMemoryStore` com índice de embeddings,
+Análise do arquiteto (`ruflo-swarm:architect`, Sonnet, sem editar arquivos) antes da escolha. Verificado no ambiente local: `InMemoryStore` com índice de embeddings,
 `SummarizationMiddleware`, `MemorySaver` e `DeterministicFakeEmbedding` existem; `faiss`,
 `langchain_community` e `langgraph.checkpoint.sqlite` não estão instalados.
 
-| # | Decisão | Arquiteto | Jev | Escolha do Rafael |
-|---|---|---|---|---|
-| D1 | Escopo das notas | nenhuma (0,85) | nenhuma (0,98) | Wiki semântica com pesquisa externa e pergunta ao usuário fica fora da Fase 3; nesta fase só a interface semântica. Estatísticas do banco: Fase 4 com contrato 1.1.0 do `incident-shop` (só nota) |
-| D2 | Onde mora a memória de longo prazo | `InMemoryStore` + JSON (0,65) | idem (0,74) | `InMemoryStore` do LangGraph salvo em JSON, atrás de interface pequena (registrar/consultar), namespaces separados para episódica e semântica |
-| D3 | Busca na episódica | embeddings + decaimento (0,85) | idem (0,86) | Embeddings da OpenAI (`text-embedding-3-small`), cosseno do store, decaimento temporal, filtro por serviço; embedding falso nos testes |
-| D4 | Curto prazo no pipeline | grafo fino (0,80) | grafo fino (0,55) | Grafo fino do LangGraph em volta do pipeline LCEL com `MemorySaver`; `thread_id = uuid4` gerado ao abrir a sessão; metadados da sessão (criada_em, servico, cenario, turnos); resumo quando o histórico cresce |
+| # | Decisão | Arquiteto | Escolha do Rafael |
+|---|---|---|---|
+| D1 | Escopo das notas | nenhuma (0,85) | Wiki semântica com pesquisa externa e pergunta ao usuário fica fora da Fase 3; nesta fase só a interface semântica. Estatísticas do banco: Fase 4 com contrato 1.1.0 do `incident-shop` (só nota) |
+| D2 | Onde mora a memória de longo prazo | `InMemoryStore` + JSON (0,65) | `InMemoryStore` do LangGraph salvo em JSON, atrás de interface pequena (registrar/consultar), namespaces separados para episódica e semântica |
+| D3 | Busca na episódica | embeddings + decaimento (0,85) | Embeddings da OpenAI (`text-embedding-3-small`), cosseno do store, decaimento temporal, filtro por serviço; embedding falso nos testes |
+| D4 | Curto prazo no pipeline | grafo fino (0,80) | Grafo fino do LangGraph em volta do pipeline LCEL com `MemorySaver`; `thread_id = uuid4` gerado ao abrir a sessão; metadados da sessão (criada_em, servico, cenario, turnos); resumo quando o histórico cresce |
 
 ### Em que fase entra a memória semântica completa
 
@@ -33,11 +32,11 @@ pela arquitetura CoALA. A Fase 4 ("Ferramentas externas e RAG") pede ferramentas
 APIs conforme o tipo de uso (Web API) e um agente de recuperação. A pesquisa externa e a busca na
 wiki são ferramentas desse tipo. Por isso a wiki completa (pesquisar fora quando falta ou venceu,
 perguntar ao usuário e gravar) entra na **Fase 4**, que usa a interface `FatoSemantico` entregue
-aqui. A nota `specs/notas/proximas-fases-causas-pendentes.md` foi ajustada.
+aqui.
 
 ## Decisões de nível 1 e 2
 
-- Consulta à memória episódica por ferramenta só leitura `consultar_memoria` (nível 2; Jev 0,96).
+- Consulta à memória episódica por ferramenta só leitura `consultar_memoria` (nível 2).
 - Causa diferente confirmada no mesmo incidente: substituída pela decisão D5 (episódio antigo
   arquivado, episódio novo ativo); a lista `historico_causas` foi removida.
 
@@ -134,7 +133,7 @@ por função; o projeto mantém o `InMemoryStore` do LangGraph (decisão D2) com
 
 ## D6. Revisão das decisões fechadas sem o Rafael (Rafael, 2026-11-02)
 
-Regra nova do `~/.claude/CLAUDE.md`: o Jev só aconselha. As decisões de comportamento desta fase
+As decisões de comportamento desta fase
 foram revistas contra o material de memória do curso e levadas ao Rafael numa rodada.
 
 | # | Decisão | Escolha do Rafael | Motivo |
@@ -286,7 +285,7 @@ emitem `LangChainDeprecationWarning`:
 **Opções:** A) manter as duas classes como padrão e registrar a depreciação; B) conversa via
 `create_agent(checkpointer=MemorySaver)`, exigindo middleware (não visto no curso) ou reescrita
 do pipeline, 1 a 2 dias de retrabalho; C) A com histórico próprio no lugar do
-`InMemoryChatMessageHistory`. Jev: A (confiança 0,49; A 0,66, B 0,28, C 0,06).
+`InMemoryChatMessageHistory`.
 
 **Decisão do Rafael:** A. As duas classes são as peças ensinadas no curso para a memória de
 conversa, e nenhuma peça ensinada cobre o pipeline inteiro (máscara, moderação, compreensão,

@@ -10,7 +10,7 @@ duas decisões novas (F5-D1 e F5-D2) tomadas pela recomendação; ver `research.
 **Input**: ordem do conductor (2026-11-05): "Ao fechar a Fase 4, siga direto para a Fase 5 no
 mesmo ritmo [...] Corte de escopo se faltar tempo, nesta ordem: Streamlit só com a tela de uso;
 verificador sem falácias; D6 sem gravar o fato. Não corte LangSmith, relatório nem notebook."
-Somam-se a rubrica da Fase 5, a nota `specs/notas/fase5-organizacao-entrega.md` e a constitution
+Somam-se a rubrica da Fase 5 e a constitution
 (princípios V, VIII e X).
 
 ## Contexto
@@ -58,11 +58,11 @@ curto e longo prazo. A Fase 5 junta e verifica o que já existe. Acrescenta:
 - Q: Agente final com `create_openai_tools_agent` + `AgentExecutor` ou com `create_agent`? → A
   (constitution V): `create_agent` é o padrão, porque é o que as aulas usam. A versão clássica
   entra numa célula curta (importada do `langchain-classic`), com a justificativa.
-- Q: O que acontece quando o auditor reprova? → A (F5-D1, recomendação; Jev A 0,91; enviada ao
+- Q: O que acontece quando o auditor reprova? → A (F5-D1, recomendação; enviada ao
   Rafael): a resposta é entregue com aviso "reprovada pelo auditor" e os motivos, e o veredito
   fica no registro do turno. Não há nova tentativa.
-- Q: Que API usar na avaliação no LangSmith, que não foi ensinada? → A (F5-D2, recomendação; Jev
-  A 0,85; enviada ao Rafael):
+- Q: Que API usar na avaliação no LangSmith, que não foi ensinada? → A (F5-D2, recomendação;
+  enviada ao Rafael):
   - SDK oficial: tracing por variável de ambiente, `Client.create_dataset` e `create_examples`;
   - `evaluate()` com avaliadores próprios em Python.
   - A gravação no LangSmith, conta do Rafael, só acontece depois da confirmação dele (ação
