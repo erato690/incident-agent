@@ -24,7 +24,7 @@ Segunda, 21/12/2026, 23:59. Três peças:
 - Relatório em PDF, `nome_sobrenome_ai-agents_langgraph-multiagent.pdf`, entregue no Moodle e fora do repositório (o `.gitignore` deixa `docs/relatorio.*` de fora).
 - Vídeo de demonstração, com o link do Google Drive na entrega.
 
-Texto de entrega com a voz do Rafael, em primeira pessoa, com número tirado do output. Trabalho da faculdade é pessoal: fora do Jira. Nada de código ou nome de outro projeto neste repositório.
+Texto de entrega com a voz do Rafael, em primeira pessoa, com número tirado do output. Nada de código ou nome de outro projeto neste repositório.
 
 ## Onde está cada coisa
 
@@ -70,5 +70,4 @@ Abertas:
 - Gerar o PDF do relatório e entregá-lo no Moodle.
 - Gravar o vídeo seguindo `docs/roteiro-video.md` e subir no Google Drive.
 - Decidir se `docs/roteiro-video.md` entra no repositório e fazer o push da branch `etapa-2-multiagente`, que ainda não tem upstream.
-- Preencher a amostra humana `docs/avaliacao/amostra_humana-20261220-004215.csv` (item 4.4, o único parcial no índice do notebook).
 - Merge da `etapa-2-multiagente` para a `main`, depois da revisão.

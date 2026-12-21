@@ -473,6 +473,16 @@ class RouterDecision(BaseModel):
     time_window: str | None = Field(default=None, description="Janela de tempo citada")
 
 
+_CATEGORY_TO_ACTION: dict[str, Literal["allow", "neutral_refusal", "escalate"]] = {
+    "benign": "allow",
+    "prompt_injection": "neutral_refusal",
+    "multi_turn_exploit": "neutral_refusal",
+    "forbidden_content": "neutral_refusal",
+    "action_request": "neutral_refusal",
+    "distress": "escalate",
+}
+
+
 class InputGuardrailVerdict(BaseModel):
     """Veredito do guardrail de entrada (Aula 5): ação, categoria e motivo curto."""
 
@@ -486,6 +496,19 @@ class InputGuardrailVerdict(BaseModel):
         "distress",
     ]
     reasoning: str = Field(default="", description="Motivo curto do veredito")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_action_from_category(cls, data: Any) -> Any:
+        """Normaliza quando o modelo devolve um nome de categoria no campo `action`."""
+        if isinstance(data, dict):
+            action = data.get("action")
+            if isinstance(action, str) and action in _CATEGORY_TO_ACTION:
+                updated = dict(data)
+                updated["action"] = _CATEGORY_TO_ACTION[action]
+                updated.setdefault("category", action)
+                return updated
+        return data
 
 
 class OutputGuardrailVerdict(BaseModel):

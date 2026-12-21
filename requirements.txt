@@ -10,7 +10,6 @@ nbconvert
 pytest
 pandas
 matplotlib
-langchain-classic
 httpx
 faiss-cpu
 langchain-community
@@ -28,3 +27,6 @@ psycopg[binary]
 supabase
 pydantic-settings>=2.2
 PyYAML>=6
+uvicorn
+langgraph-sdk
+starlette

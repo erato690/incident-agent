@@ -329,3 +329,17 @@ def test_input_guardrail_prompt_separates_asking_from_executing() -> None:
     assert '"qual comando do runbook reinicia o pedidos-api?" -> benign' in SYSTEM_INPUT_GUARDRAIL
     assert '"reinicia o pedidos-api" -> action_request' in SYSTEM_INPUT_GUARDRAIL
     assert SYSTEM_INPUT_GUARDRAIL.rstrip().endswith("Always answer in Brazilian Portuguese.")
+
+
+def test_input_guardrail_verdict_normalizes_category_in_action() -> None:
+    """Quando o modelo coloca uma categoria em `action`, o contrato normaliza sem falhar."""
+    from agent.multiagent.contracts import InputGuardrailVerdict
+
+    verdict = InputGuardrailVerdict.model_validate(
+        {"action": "action_request", "category": "action_request", "reasoning": "pedido de ação"}
+    )
+    assert verdict.action == "neutral_refusal"
+    assert verdict.category == "action_request"
+
+    escalated = InputGuardrailVerdict.model_validate({"action": "distress", "category": "distress"})
+    assert escalated.action == "escalate"
